@@ -287,6 +287,26 @@ drawer are inlined by the assembler.
      one). Type **no id list** — the pack reads its registry from the markup — and **no
      width** on a label background — the pack fits it. Every message declares
      `data-kind="call"`, `"reply"` or `"self"`. Keep `#seqLegend` and keep it true.
+   - **Diagram pack — lines a reader can follow** (ADR 0412):
+     - **A line stops where its traffic stops.** A blocked attempt ends with its arrowhead on
+       the boundary that blocks it (a wall, a firewall), never on the box behind it: a line
+       drawn through a wall reads as "it gets in".
+     - **A command is not traffic.** When a control channel acts for the reader (a cloud API
+       that runs a script on a VM or creates a job), draw that line dashed (`active`) and the
+       network traffic solid, with a legend inside the SVG that says which is which.
+     - **Every line is labelled at every step.** Show each line's label from step 0. A step
+       about one path keeps its lines and labels; the other paths' lines go `dimmed` and their
+       labels are hidden. A label shown only in "its" step leaves the overview unreadable.
+     - **The label sits on its line**, centred on a segment long enough to show the line on
+       both sides; on a short segment, put it just above the line, never over it.
+     - **Right angles, no crossings.** Route each line with straight segments (`M … L … L …`)
+       and place the boxes so no two lines cross: move a box before you bend a line around
+       another.
+     - **One code per path.** With two or more paths, start each label with the path letter
+       and its order (`A1`, `B2`, `C3`) and explain the letters in the legend. Never number
+       two paths ①②③ in one picture.
+     - Ids stay literal (step 2 below): a scene that sets nine lines writes nine `setArrow`
+       calls and nine `setLabel` calls, not a loop over a map.
    - **Panels and supporting diagrams:** declare every `.wt-panel` in the pack copy's
      `§HTML` with class `hidden`. For a UML picture, copy a skeleton from
      `references/uml-kit.html`: `<svg class="uml" data-uml="<type>">` plus its `.uml-cap`.
@@ -461,6 +481,7 @@ If you need to "add" a panel mid-walkthrough, declare it once in the initial HTM
 | `← Previous` leaves stale state | Scene functions must fully describe state, not deltas. |
 | Same element never highlighted in the conflict step | Pick concrete data so at least one element is hit by every problematic path. |
 | Flying-label rect too small / clipped text (diagram mode) | Measure your label text length; widen the `<rect>` to fit comfortably. The sequence pack fits its own labels. |
+| A blocked line drawn through the wall; unlabelled or crossing lines (diagram mode) | Stop it at the wall; label every line at every step; right-angle routes, no crossings; path codes `A1`/`B2`; dashed = a command, solid = traffic, with a legend (ADR 0412). |
 | Invented term definitions instead of CONTEXT.md | Source from the project glossary; author a fallback only when the term is absent (ADR 0017). |
 | A helper builds `data-term` dynamically (string-concatenating the key into the attribute) | `check-walkthrough.py` scans for the literal attribute, so the run fails — and a helper defeats the referential-integrity guarantee anyway. Keep spans literal; for DRY use one const per term holding the COMPLETE span. |
 | Over-marking — every other word is drillable | Mark only terms *beyond* the reader's stated prerequisites. |

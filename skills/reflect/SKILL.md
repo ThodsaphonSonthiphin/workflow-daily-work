@@ -115,7 +115,9 @@ never "improve X"). The user replies which numbers to apply (all / some / none).
 - **Route A (owned skill):** edit the skill SOURCE, never the installed cache.
   Then, by where the skill lives:
     - **A plugin in this repo** (e.g. `dev-workflows`, `ado-backlog`,
-      `github-backlog`): edit under `C:\Repo2\workflow daily work` and bump the
+      `github-backlog`): edit under the workflow-daily-work checkout — find it,
+      do not assume a path (it differs per PC: `C:\Repo2\workflow daily work`
+      on one, `C:\Repo\workflow-daily-work` on another) — and bump the
       OWNING plugin version in BOTH its own
       `plugins/<plugin>/.claude-plugin/plugin.json` and its entry in the
       repo-root `.claude-plugin/marketplace.json` (keep the two identical).
@@ -168,9 +170,10 @@ never "improve X"). The user replies which numbers to apply (all / some / none).
        likely declined (Claude Code will not re-prompt) — re-enable it in Claude
        Code settings.
 
-Note: writes into `C:\Repo2\workflow daily work` and other non-glasshull paths
-are blocked for the Write/Edit tools by the mobile-app write-guard hook — use
-PowerShell here-strings or Bash for those.
+Note: on a PC with the mobile-app write-guard hook, writes into the
+workflow-daily-work checkout and other non-glasshull paths are blocked for the
+Write/Edit tools — use PowerShell here-strings or Bash for those. Where no such
+hook is installed, Write/Edit work.
 
 ## Stage 5 — Record & commit offer
 
