@@ -305,6 +305,11 @@ drawer are inlined by the assembler.
      - **One code per path.** With two or more paths, start each label with the path letter
        and its order (`A1`, `B2`, `C3`) and explain the letters in the legend. Never number
        two paths ①②③ in one picture.
+     - **Draw every boundary the reader names.** A network, a subnet, a tenant: each is a
+       `<rect class="zone">` with a `<text class="zone-title">` just inside its top edge
+       (name and range from a measured listing, such as `az network vnet subnet list`),
+       nested as in the real system and drawn before the boxes. A zone has no states; a
+       boundary that must turn red stays an `.arrow`-classed rect in `ARROWS` (ADR 0413).
      - Ids stay literal (step 2 below): a scene that sets nine lines writes nine `setArrow`
        calls and nine `setLabel` calls, not a loop over a map.
    - **Panels and supporting diagrams:** declare every `.wt-panel` in the pack copy's
@@ -482,6 +487,7 @@ If you need to "add" a panel mid-walkthrough, declare it once in the initial HTM
 | Same element never highlighted in the conflict step | Pick concrete data so at least one element is hit by every problematic path. |
 | Flying-label rect too small / clipped text (diagram mode) | Measure your label text length; widen the `<rect>` to fit comfortably. The sequence pack fits its own labels. |
 | A blocked line drawn through the wall; unlabelled or crossing lines (diagram mode) | Stop it at the wall; label every line at every step; right-angle routes, no crossings; path codes `A1`/`B2`; dashed = a command, solid = traffic, with a legend (ADR 0412). |
+| `comp-sub` / `comp-title` text outside a `.comp` group (diagram mode) | It renders unstyled (the selectors are `.comp .comp-sub`). Use `.zone-title` for a boundary name and `.flow-label` for line text (ADR 0413). |
 | Invented term definitions instead of CONTEXT.md | Source from the project glossary; author a fallback only when the term is absent (ADR 0017). |
 | A helper builds `data-term` dynamically (string-concatenating the key into the attribute) | `check-walkthrough.py` scans for the literal attribute, so the run fails — and a helper defeats the referential-integrity guarantee anyway. Keep spans literal; for DRY use one const per term holding the COMPLETE span. |
 | Over-marking — every other word is drillable | Mark only terms *beyond* the reader's stated prerequisites. |
