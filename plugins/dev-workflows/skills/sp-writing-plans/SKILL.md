@@ -148,6 +148,10 @@ After writing the complete plan, look at the spec with fresh eyes and check the 
 
 **3. Type consistency:** Do the types, method signatures, and property names you used in later tasks match what you defined in earlier tasks? A function called `clearLayers()` in Task 3 but `clearFullLayers()` in Task 7 is a bug.
 
+**4. Value provenance:** every value that a later step checks or runs — an expected number, ID, option value, command, path, build context, test input — comes from a read of its source while you write the plan: the live system, the file's own comment (for example a Dockerfile's build-context line), the code that computes it. Put each test input through the rule the plan specifies. Mark a value you could not read `(unverified)`.
+
+**5. Recovery round-trip:** where a log line, alert or error tells a person what to type or run to recover, follow it once on paper: the value the message shows, used exactly as told, must fix the problem.
+
 If you find issues, fix them inline. No need to re-review — just fix and move on. If you find a spec requirement with no task, add the task.
 
 ## Execution Handoff
