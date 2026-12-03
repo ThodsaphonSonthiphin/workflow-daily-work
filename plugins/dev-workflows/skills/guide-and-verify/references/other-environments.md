@@ -15,7 +15,7 @@ Every step ends with one line:
 | Value | Written as | On the Task it becomes |
 |---|---|---|
 | travels | `travels with <release unit> — source: <doc link or measurement>` | a check line: what to look at after the deploy |
-| do again | `do again in <environment>[, <environment>] — because <why it does not travel>; value there: <value, or "same", or "in <settings file>">` | a do line, with that environment's value |
+| do again | `do again in <environment>[, <environment>] — because <why it does not travel>; value there: <each environment's value, "same" with the value or file it names, or "in <settings file>">` | a do line, with that environment's value |
 | do again, unproven | `do again in <environment> (unproven) — <what is not known>` | a do line: check first whether it is already there |
 | this environment only | `this environment only — because <test data / probe / placeholder>` | a Do not line |
 
@@ -41,14 +41,22 @@ Every step ends with one line:
   "travels" leaves the next environment broken; a wrong "do again" costs one check. Example: a
   Power Platform environment variable's current value **is** exported with its solution unless
   "Remove from this solution" is chosen - believing it does not travel is the mistake this rule
-  exists for.
-- **A secret's value is never written** - not in the step, not in the line, not on a Task. Name
-  where it lives: `value there: <secret name> in <vault of that environment>`. The person types the value into the vault themselves; it never goes into the runbook, a Task or a chat.
+  exists for. A value that is set per environment (a mailbox, a URL, a timeout) is *do again* in
+  every later environment, even where the release would carry this environment's value: a carried
+  value is wrong wherever it must differ. Name each environment's value on the line (`value there:
+  Test <value>, Production <value>`), and write "same" only with the value or file it names
+  (`same: 1800`, `the same holidays.csv`), never alone.
+- **A secret's value is never written** - not in the step, not in the line, not on a Task, not in
+  a before-snapshot. Name where it lives: `value there: <secret name> in <vault of that
+  environment>`; a snapshot or a read before a rotation records the secret's name and version, and
+  the value stays in the vault. The person types the value into the vault themselves; it never goes
+  into the runbook, a Task or a chat. When they paste it to you, do not repeat it: tell them to
+  type it in themselves.
 - **A settings file wins over a typed value.** When the project deploys with a settings file or a
   pipeline that sets per-environment values (a Power Platform deployment settings file, a
   parameters file), the value goes into that file and the line says `value there: in <file>`;
   the Task then only checks it after the deploy. When it has none, the line names the value, and
-  the Environment Story draft carries one finding: *"<n> values are typed by hand in
+  the draft (a new Story's, or the Task's under a found Story) carries one finding: *"<n> values are typed by hand in
   <environment> and can drift; consider a settings file."* Do not build the file.
 - **A Corrected step** carries its own line. When the failed step's line already has a Task, the
   corrected line names the same Task, and the outcome log says the Task needs the new wording -
@@ -75,6 +83,9 @@ Environments: done here in <environment>; after this: <environment>, <environmen
 
 A system outside every chain (a vendor portal where someone must allow the Production IP) may be
 named on a line; its Task goes under the Environment Story of the matching environment.
+
+When no environment follows this one in its chain, the header says `after this: none`, every line
+is `this environment only — because no environment follows`, and there is nothing to hand off.
 
 ## Hand the next environment its work
 
@@ -107,7 +118,8 @@ Run this when the last step's outcome is recorded, and at the end of the classif
    - <each this-environment-only line> — <its reason>
    ```
 
-   Put the drift finding (above) on the Story's draft when a value is typed by hand.
+   Put the drift finding (above) on the new Story's draft, or on the Task's draft under a found
+   Story, when a value is typed by hand.
 4. **Ask once.** Show the whole draft - the Story (found `#<id>`, or new with its parent) and every
    Task - and wait for an explicit yes. Writing to the board reaches other people: a vague reply,
    a changed subject and silence are not a yes.
@@ -134,14 +146,18 @@ Run this when the last step's outcome is recorded, and at the end of the classif
    }
    ```
 
-   - `"format": "Markdown"` only when the project writes work items in Markdown.
+   - `"format": "Markdown"`, because the draft is Markdown - unless the project's work-item format
+     is HTML: then write the draft as HTML and leave `format` out.
    - StackRank: read the Story's open children (read only); new Tasks get the highest value + 1,
      + 2 … in runbook order; with no child, start at the Story's own StackRank + 1.
    - A new Story takes two runs: first the Story under the area's parent (`"parent": {"id":
-     <area parent>}`, the Story as the one item), then the Tasks under the new Story's id.
+     <area parent>}`, the Story as the one item, with a StackRank one below the lowest of the open
+     Stories under that parent, so it does not sort behind the board's "Show more items"), then the
+     Tasks under the new Story's id, from its StackRank + 1.
 6. **Write back.** From `backlog_result.json`, append ` → Task #<id>` to every do-again and
-   unproven line of that source ticket (all point to its one Task). Change nothing else on the
-   line. Add one dated outcome-log line:
+   unproven line of that source ticket, one Task for each environment the line names, in the
+   line's order (` → Task #1215, Task #1216`). Change nothing else on the line. Add one dated
+   outcome-log line per Story:
    `<date> <time>Z — Environment Story #<id> (<environment>): Task #<id> created for <source ticket>; <n> do, <n> check, <n> Do not lines.`
 
 **GitHub tracker.** The Environment Story is a milestone named `<area> - <environment>`;
