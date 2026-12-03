@@ -184,7 +184,8 @@ Rules that make the shape work:
   *do again (unproven)*. A value set per environment is *do again* in every later environment, each value named. A secret's value is never written - not in a step, a line, a snapshot or a Task: name where it lives, and the person types it into the vault themselves, never into the runbook or a chat. Before the
   first step, read the project's `## Environments` section and write the runbook's header line
   `Environments: done here in <environment>; after this: …`. `references/other-environments.md`
-  has the rules and how to ask when the section is missing.
+  has the rules and how to ask when the section is missing, without holding the runbook for the
+  answer.
 
 Keep the prose short. The person is reading this with a console open in the other window.
 

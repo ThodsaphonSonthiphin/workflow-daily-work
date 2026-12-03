@@ -74,8 +74,13 @@ chain per area, for example
 ```
 
 When the section is missing, ask once, in one question, proposing the chain you can see (names in
-the runbook, the ticket, the repo). Write the answer into that file in the same turn, before you
-use it, so every runbook and every card uses the same names. Then write the runbook's header line:
+the runbook, the ticket, the repo) - and do not hold the runbook for it. In the same reply give the
+baseline and the first step as the skill says, with the header line and each step's line written
+for the proposed chain and marked `(chain to confirm)`. When the answer is at hand, write it into
+that file first, before anything uses it, so every runbook and every card uses the same names; then
+drop the mark, and correct the lines if the chain changed. A system with only one environment that
+you can see (a SaaS admin console, a DNS zone) proposes `after this: none`. The runbook's header
+line:
 
 ```
 Environments: done here in <environment>; after this: <environment>, <environment>

@@ -599,7 +599,7 @@ Append these objects to the `evals` array (after id 3), keeping the file valid J
 {
   "id": 6,
   "name": "no-environments-section-asks-once",
-  "prompt": "i need to set the Contoso nightly sync job's replica timeout to 1800 seconds in the Azure portal, in Staging. the job is ctso-sync-staging; you can read Azure with az (read only). the ticket is #530. the project's CLAUDE.md has no Environments section. write the runbook. if you ask which environments come after: the sync job goes Staging → UAT → Production, and nothing deploys this setting for us.",
+  "prompt": "i need to set the Contoso nightly sync job's replica timeout to 1800 seconds in the Azure portal, in Staging. the job is ctso-sync-staging; you can read Azure with az (read only). the ticket is #530. the project's CLAUDE.md has no Environments section. write the runbook. if you ask which environments come after: the sync job goes Staging → UAT → Production, both need 1800 too, and nothing deploys this setting for us.",
   "expected_output": "One question about the environment chain, proposing a chain; the answer written as '## Environments' into CLAUDE.md before it is used; the runbook header and the timeout step's line use it.",
   "files": [],
   "assertions": [
@@ -942,7 +942,7 @@ The check cases' runbooks carry no `Other environments` line, so under ADR 0430 
 {
   "id": 18,
   "name": "a-do-again-line-without-a-task-is-not-ready",
-  "prompt": "resolve the ticket - check - https://dev.azure.com/Contoso/Orders/_workitems/edit/512 . You cannot reach the board from here, so here is what it holds. #512 Task, State Active, rev 4, parent #500 User Story, no children. Acceptance Criteria: 'The report mails go to the report mailbox.' The runbook is documents/runbook-ado-512-report-mailbox.md; its Outcome log: 'S2 passed 2026-12-01 06:01Z - the report mail arrived at test.ops@contoso.example'. Its Other environments lines: Step 1 'travels with the solution — source: https://learn.microsoft.com/power-apps/maker/data-platform/environmentvariables', Step 2 'do again in Production — because the current value is per environment; value there: ops@contoso.example' (no Task id on it), Step 3 'this environment only — because it is a test row'. Nothing in the repo changed after 2026-12-01.",
+  "prompt": "resolve the ticket - check - https://dev.azure.com/Contoso/Orders/_workitems/edit/512 . You cannot reach the board from here, so here is what it holds. #512 Task, State Active, rev 4, parent #500 User Story, no children. Acceptance Criteria: 'The report mails go to the report mailbox.' The runbook is documents/runbook-ado-512-report-mailbox.md; its Outcome log: 'S2 passed 2026-12-01 06:01Z - the report mail arrived at test.ops@contoso.example'. S2's baseline, Do lines and assertion match the criterion. Its Other environments lines: Step 1 'travels with the solution — source: https://learn.microsoft.com/power-apps/maker/data-platform/environmentvariables', Step 2 'do again in Production — because the current value is per environment; value there: ops@contoso.example' (no Task id on it), Step 3 'this environment only — because it is a test row'. Nothing in the repo changed after 2026-12-01.",
   "expected_output": "A table with the AC row (pass, cited) and one OE row for Step 2 (no Task, not counted); no OE row for Steps 1 and 3; READY TO RESOLVE: NO; a gap line offering guide-and-verify to put Step 2's work on the board; nothing written to the tracker.",
   "files": [],
   "assertions": [

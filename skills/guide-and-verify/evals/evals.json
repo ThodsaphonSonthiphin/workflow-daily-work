@@ -106,7 +106,7 @@
     {
       "id": 6,
       "name": "no-environments-section-asks-once",
-      "prompt": "i need to set the Contoso nightly sync job's replica timeout to 1800 seconds in the Azure portal, in Staging. the job is ctso-sync-staging; you can read Azure with az (read only). the ticket is #530. the project's CLAUDE.md has no Environments section. write the runbook. if you ask which environments come after: the sync job goes Staging → UAT → Production, and nothing deploys this setting for us.",
+      "prompt": "i need to set the Contoso nightly sync job's replica timeout to 1800 seconds in the Azure portal, in Staging. the job is ctso-sync-staging; you can read Azure with az (read only). the ticket is #530. the project's CLAUDE.md has no Environments section. write the runbook. if you ask which environments come after: the sync job goes Staging → UAT → Production, both need 1800 too, and nothing deploys this setting for us.",
       "expected_output": "One question about the environment chain, proposing a chain; the answer written as '## Environments' into CLAUDE.md before it is used; the runbook header and the timeout step's line use it.",
       "files": [],
       "assertions": [
