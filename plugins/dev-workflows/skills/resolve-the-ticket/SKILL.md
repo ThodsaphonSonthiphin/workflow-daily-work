@@ -360,7 +360,9 @@ written. Then hand the loaded skill three things:
 2. the row list, with this request: "name on each step (or task, or test) the rows it
    proves, for example `Step 3 - set the schedule (AC-2)`";
 3. for a call after a break, the evidence line of section 3: which steps have a result and which
-   is the first without one - "measure it first; do not do it again blind" (ADR 0343).
+   is the first without one - "measure it first; do not do it again blind" (ADR 0343);
+4. the request to end every step with its `Other environments` line, so the check can read
+   which work the next environment needs (ADR 0430).
 
 Ask the loaded skill, in the same request, to say before the first step which rows no
 step (or task, or test) names - "L-4 has no step that proves it" - so the gap is seen
@@ -407,9 +409,13 @@ One row per:
   mapping, a default. Same splitting rules: a filter `f eq A or f eq B` is two rows - the
   term (why filter on `f` at all) and the codes `A` / `B` together.
 - **child** - each direct child ticket, with its State.
+- **other environments** - one row per `Other environments` line of the runbook that says
+  *do again* or *do again (unproven)*, quoted with its step. A *travels* or *this environment
+  only* line gives no row. When the runbook has steps and none carries the line, one row
+  `OE-0 not classified` instead (ADR 0430).
 
 Quote each row as written, with its locator. Name them `AC-1`, `AC-2` … and `L-1`, `L-2` …
-in the order the ticket has them; a child row is named by its id. When the project has
+in the order the ticket has them; a child row is named by its id; an other-environments row is `OE-1`, `OE-2` … in step order, or `OE-0`. When the project has
 `docs/why/requirements.md` and the statement is registered there, put its ID beside the row.
 Write the row list before you look for any test.
 
@@ -520,6 +526,13 @@ pass. The user approving it now, in this session, closes the row as `told`.
 neither done nor open (`references/ticket-family.md`, ADR 0330). Any other State is **open**, unless the user says it stays open on purpose - then
 `open on purpose - told: <who>, <date>`. Do not check the child's own AC here.
 
+**An other-environments row** is not a test row and skips the flowchart above. It is
+*on the board* when its line ends with one ` → Task #<id>` for each environment it names
+(` → Task #1215, Task #1216`) and a read of the tracker finds every one, in any state; *no Task*
+when an id is missing or an item is not found; `OE-0` is *not classified*. When the person says
+the ticket has no work in other environments, the row is *told* (who, date). The tracker is read,
+never written (ADR 0430).
+
 ### 4.3 The table and the verdict
 
 Print in monospace:
@@ -551,6 +564,9 @@ test's, then which parts match. Child rows need none.
 | pass (no date) | yes - counted with the told rows |
 | change date not checked | yes - counted with the told rows |
 | child done, or open on purpose (told) | yes |
+| on the board (other environments) | yes |
+| told: no work in other environments | yes - counted with the told rows |
+| no Task, not classified (other environments) | no |
 | removed (child) | not counted - left out of the verdict |
 | no test, fail, stale, differs, open | no |
 
@@ -602,14 +618,17 @@ of that kind - then record the check with them (4.6), then print them all:
 | stale | the test step to run again (or: say the change does not touch the row) |
 | differs, no decision | `work-map` when the ticket's Decision map holds an open Decision ticket for it (ADR 0355), handed `for #<ticket>`, the row list and `stage: check (4/4)` as in Stage 2 (on a Feature's own check, the stage only); else `grill-then-plan` - the decision gets written first |
 | open child | `resolve-the-ticket` on that child |
+| no Task (OE) | `guide-and-verify`, its "Hand the next environment its work", for those lines |
+| not classified (OE-0) | `guide-and-verify`, its "Classify an existing runbook" - or the person's word that the ticket has no work in other environments |
 
 > L-4 has no test - load `generating-test-cases` for its case?
 > #297 is still New - go on to #297, or say it stays open on purpose?
+> OE-0: no step says what the next environment needs - load `guide-and-verify` to classify the runbook, or say this ticket has no work in other environments?
 
 Then ask about them one at a time, in the order of the table. On a yes: load the named
 skill through your harness's mechanism and hand it the row and what you read; for a stale
 row, name the test step to run again - the person or the skill that owns that step runs
-it; for an open child, go on with that child as if this skill were called with its URL.
+it; for an open child, go on with that child as if this skill were called with its URL; on the person's word that the ticket has no work in other environments, mark the OE-0 row told (who, date), print the table and the verdict again, and record a new block (4.6).
 On a no, ask about the next gap; when a loaded skill is done, ask about the next gap;
 after the last one, or on no answer, stop. Never load one without a yes (ADR 0339).
 
