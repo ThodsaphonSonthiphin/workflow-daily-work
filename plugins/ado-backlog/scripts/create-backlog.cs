@@ -67,14 +67,19 @@ bool dryRun = !string.Equals(
     StringComparison.OrdinalIgnoreCase); // default = DRY RUN unless explicitly "false"
 
 string baseUrl = $"https://dev.azure.com/{org}";
-Console.WriteLine($"org={org}  project={project}  mode={(dryRun ? "DRY RUN (validateOnly)" : "REAL - will create work items")}");
+Console.WriteLine($"org={org}  project={project}  mode={(printPatch ? "PRINT PATCH (offline)" : dryRun ? "DRY RUN (validateOnly)" : "REAL - will create work items")}");
 
 bool hasParent = root.TryGetProperty("parent", out var parentNode)
                  && parentNode.ValueKind == JsonValueKind.Object;
 // A parent with an "id" and no "fields" is an existing work item: link to it, create nothing.
-int? existingParentId = hasParent && !parentNode.TryGetProperty("fields", out _)
-                        && parentNode.TryGetProperty("id", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number
-    ? pidEl.GetInt32() : null;
+JsonElement pidEl = default;
+if (hasParent && !parentNode.TryGetProperty("fields", out _)
+    && !(parentNode.TryGetProperty("id", out pidEl) && pidEl.ValueKind == JsonValueKind.Number && pidEl.TryGetInt32(out _)))
+    throw new InvalidOperationException(
+        "parent: give either an integer \"id\" (an existing item) or \"type\" and \"fields\" (a new one)");
+int? existingParentId = hasParent && !parentNode.TryGetProperty("fields", out _) ? pidEl.GetInt32() : null;
+if (hasParent) CheckFormat(parentNode);
+foreach (var it in root.GetProperty("items").EnumerateArray()) CheckFormat(it);
 string? existingParentUrl = existingParentId is null ? null : $"{baseUrl}/_apis/wit/workItems/{existingParentId}";
 
 // ---- 1b) PRINT PATCH: show what would be sent, no auth, no network ----------
@@ -85,14 +90,14 @@ if (printPatch)
         Console.WriteLine($"PATCH parent existing #{existingParentId} -> link only");
     else if (hasParent)
         Console.WriteLine($"PATCH parent {parentNode.GetProperty("type").GetString()}: " +
-            BuildPatchJson(parentNode.GetProperty("fields"), null, areaPath, assignedTo, IsMarkdown(parentNode)));
+            BuildPatchJson(parentNode.GetProperty("fields"), null, areaPath, assignedTo, IsMarkdown(parentNode), readable: true));
     foreach (var item in root.GetProperty("items").EnumerateArray())
     {
         Console.WriteLine($"PATCH item {GetKey(item)} {item.GetProperty("type").GetString()}: " +
-            BuildPatchJson(item.GetProperty("fields"), itemParent == "" ? null : itemParent, areaPath, assignedTo, IsMarkdown(item)));
+            BuildPatchJson(item.GetProperty("fields"), itemParent == "" ? null : itemParent, areaPath, assignedTo, IsMarkdown(item), readable: true));
         if (TryGetTaskFields(item, out var tf))
             Console.WriteLine($"PATCH item {GetKey(item)} estimate Task: " +
-                BuildPatchJson(tf, "<item-url>", areaPath, assignedTo, false));
+                BuildPatchJson(tf, "<item-url>", areaPath, assignedTo, false, readable: true));
     }
     Console.WriteLine("PRINT PATCH done. No network call was made.");
     return;
@@ -218,13 +223,23 @@ static bool TryGetTaskFields(JsonElement item, out JsonElement fields)
         && task.TryGetProperty("fields", out fields);
 }
 
+static void CheckFormat(JsonElement node)
+{
+    if (!node.TryGetProperty("format", out var f)) return;
+    string? v = f.ValueKind == JsonValueKind.String ? f.GetString() : f.GetRawText();
+    if (!(f.ValueKind == JsonValueKind.String
+          && (string.Equals(v, "Markdown", StringComparison.OrdinalIgnoreCase)
+              || string.Equals(v, "HTML", StringComparison.OrdinalIgnoreCase))))
+        throw new InvalidOperationException($"format must be \"Markdown\" or \"HTML\", got \"{v}\"");
+}
+
 static bool IsMarkdown(JsonElement node)
     => node.TryGetProperty("format", out var f) && f.ValueKind == JsonValueKind.String
        && string.Equals(f.GetString(), "Markdown", StringComparison.OrdinalIgnoreCase);
 
 // Build a JSON-Patch body from a "fields" object; optionally add area path, assignee, parent link,
 // and a Markdown format op for each multi-line field the node sets.
-static string BuildPatchJson(JsonElement fields, string? parentUrl, string? areaPath, string? assignedTo, bool markdown)
+static string BuildPatchJson(JsonElement fields, string? parentUrl, string? areaPath, string? assignedTo, bool markdown, bool readable = false)
 {
     var ops = new List<object>();
     bool hasAssigned = false;
@@ -255,7 +270,10 @@ static string BuildPatchJson(JsonElement fields, string? parentUrl, string? area
             path = "/relations/-",
             value = new { rel = "System.LinkTypes.Hierarchy-Reverse", url = parentUrl }
         });
-    return JsonSerializer.Serialize(ops);
+    // readable = the offline print: show <, >, &, quotes and non-ASCII as themselves. The wire stays default-escaped.
+    return readable
+        ? JsonSerializer.Serialize(ops, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+        : JsonSerializer.Serialize(ops);
 }
 
 static StringContent BuildPatch(JsonElement fields, string? parentUrl, string? areaPath, string? assignedTo, bool markdown)

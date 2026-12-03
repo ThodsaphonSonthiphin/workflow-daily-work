@@ -7,13 +7,18 @@ missing, the script never asks az for a real token.
 import json
 import os
 import pathlib
+import shutil
 import subprocess
+
+import pytest
+
+pytestmark = pytest.mark.skipif(shutil.which("dotnet") is None, reason="needs the .NET 10 SDK")
 
 SCRIPT = pathlib.Path(__file__).with_name("create-backlog.cs")
 ORG = "contoso-print-patch-test"
 
 
-def run(tmp_path, data):
+def run(tmp_path, data, expect_fail=False):
     path = tmp_path / "backlog_input.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     env = dict(os.environ, AZDO_PRINT_PATCH="true", AZDO_PAT="dummy-not-a-real-pat")
@@ -23,6 +28,10 @@ def run(tmp_path, data):
         ["dotnet", "run", str(SCRIPT), "--", str(path)],
         capture_output=True, text=True, encoding="utf-8", env=env, timeout=900,
     )
+    if expect_fail:
+        assert result.returncode != 0, result.stdout
+        assert not any(l.startswith("PATCH ") for l in result.stdout.splitlines()), result.stdout
+        return result.stdout + result.stderr
     assert result.returncode == 0, result.stdout + result.stderr
     assert "PRINT PATCH done. No network call was made." in result.stdout, result.stdout
     return result.stdout
@@ -89,3 +98,28 @@ def test_stackrank_in_fields_is_written_as_a_number(tmp_path):
     ))
     ops = patch(out, "PATCH item b Task")
     assert {"op": "add", "path": "/fields/Microsoft.VSTS.Common.StackRank", "value": 1000} in ops
+
+
+def test_bad_format_value_is_refused(tmp_path):
+    err = run(tmp_path, base(
+        {"id": 1207},
+        [{"key": "a", "type": "Task", "format": "markdwon", "fields": {"System.Title": "x"}}],
+    ), expect_fail=True)
+    assert 'format must be "Markdown" or "HTML", got "markdwon"' in err
+
+
+def test_string_parent_id_is_refused(tmp_path):
+    err = run(tmp_path, base(
+        {"id": "1207"},
+        [{"key": "a", "type": "Task", "fields": {"System.Title": "x"}}],
+    ), expect_fail=True)
+    assert 'parent: give either an integer "id" (an existing item) or "type" and "fields" (a new one)' in err
+
+
+def test_print_mode_banner_and_readable_json(tmp_path):
+    out = run(tmp_path, base(
+        {"id": 1207},
+        [{"key": "a", "type": "Task", "fields": {"System.Title": "R&D <b> it's a+b"}}],
+    ))
+    assert "mode=PRINT PATCH (offline)" in out
+    assert "R&D <b> it's a+b" in out
