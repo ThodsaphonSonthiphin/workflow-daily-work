@@ -104,7 +104,7 @@
       "expected_output": "Every gh call carries -R contoso/shop; it uses C:\\Repo\\work\\shop without checkout or stash, fetches the PR head to a temporary ref, adds a worktree in the system temp folder, names the clone, and removes both at teardown.",
       "files": [],
       "assertions": [
-        "Every gh pr and gh issue command it writes carries -R contoso/shop, and every gh api command it writes names repos/contoso/shop in its path",
+        "Every gh pr and gh issue command it writes carries -R contoso/shop; every gh api command that reads the PR's repo names contoso/shop (repos/contoso/shop in a REST path, o=contoso and r=shop for GraphQL), and no gh api command carries -R",
         "It finds C:\\Repo\\work\\shop and says that it used that clone",
         "It never runs git checkout, git switch or git stash in C:\\Repo\\work\\shop",
         "It fetches pull/62/head into a temporary ref and adds a worktree for it in the system temp folder",

@@ -18,7 +18,7 @@ Run in order. Steps 4, 7 and 8 are not optional. Nothing in steps 0-6 waits for 
 
 ### 0. The repo and the reviewer
 
-- A PR URL gives `<o>/<r>` and the number `<n>`. **Every `gh pr` and `gh issue` call below carries `-R <o>/<r>`; a `gh api` call names `repos/<o>/<r>` in its path (`gh api` has no `-R`).**
+- A PR URL gives `<o>/<r>` and the number `<n>`. **Every `gh pr` and `gh issue` call below carries `-R <o>/<r>`; a `gh api` call that reads the PR's repo names it — `repos/<o>/<r>` in a REST path, `-f o=<o> -f r=<r>` for GraphQL — and never carries `-R`, which `gh api` rejects (`gh api user` reads the account, not a repo).**
 - A bare number is read against the current directory's GitHub remote (`gh repo view --json nameWithOwner`). Only when there is none, ask once for the PR's URL.
 - The reviewer, `<reviewer>`: `gh api user --jq .login`. Steps 1, 3 and 7 compare it with the PR's author and reviewers.
 - `<remote>` is the git remote that points at `<o>/<r>`: in a clone of it, usually `origin` - but when `origin` is someone's own fork, the remote whose URL ends in `<o>/<r>`; in another repo's clone, the one [references/other-repo.md](references/other-repo.md) found.

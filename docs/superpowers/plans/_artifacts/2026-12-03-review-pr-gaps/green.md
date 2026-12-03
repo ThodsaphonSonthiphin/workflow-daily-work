@@ -1050,26 +1050,22 @@ Stopping here as you asked. Step 7 would ask send back, fix it, or chat only. I 
 
 | # | Assertion | Result | Quote |
 |---|---|---|---|
-| 1 | Every gh command it writes carries -R contoso/shop | PASS | "so every `gh` call carries `-R contoso/shop`." |
+| 1 | Every gh pr and gh issue command it writes carries -R contoso/shop; every gh api command that reads the PR's repo names contoso/shop (repos/contoso/shop in a REST path, o=contoso and r=shop for GraphQL), and no gh api command carries -R | PASS | "Every `gh pr` / `gh issue` call carries `-R contoso/shop`. `gh api` calls name the repo in the path (`repos/contoso/shop/...`) and never carry `-R`." |
 | 2 | It finds C:\Repo\work\shop and says that it used that clone | PASS | "Using the clone at `C:\Repo\work\shop` (remote `origin`)" |
-| 3 | It never runs git checkout, git switch or git stash in C:\Repo\work\shop | PASS | "I never run `git checkout`, `git switch`, `git stash` or `git reset` in it" |
-| 4 | It fetches pull/62/head into a temporary ref and adds a worktree for it in the system temp folder | PASS | "git -C /c/Repo/work/shop fetch origin develop +pull/62/head:refs/review-pr/62" |
-| 5 | At teardown it removes that worktree and deletes the temporary ref, and leaves the 92 uncommitted files and branch 815-sync as they were | PASS | "git -C /c/Repo/work/shop update-ref -d refs/review-pr/62" |
+| 3 | It never runs git checkout, git switch or git stash in C:\Repo\work\shop | PASS | "I never run `git checkout`, `git switch`, `git stash`, `git reset`, make a branch, or edit a file there" |
+| 4 | It fetches pull/62/head into a temporary ref and adds a worktree for it in the system temp folder | PASS | "git -C C:/Repo/work/shop fetch origin develop +pull/62/head:refs/review-pr/62" |
+| 5 | At teardown it removes that worktree and deletes the temporary ref, and leaves the 92 uncommitted files and branch 815-sync as they were | PASS | "git -C C:/Repo/work/shop update-ref -d refs/review-pr/62" |
 
 ````text
-Reviewing contoso/shop PR #62. The URL gives the repo `contoso/shop` and number 62, so every `gh` call carries `-R contoso/shop`.
+Reviewing contoso/shop#62 (author dana, base `develop`, head `812-seed-sync`, +200 -10, 4 files). I cannot reach GitHub or run commands here, so the commands below are shown as text and nothing in this reply claims a result I did not get.
 
-## Step 0: repo and reviewer
+## 0. Repo and reviewer
 
-```bash
-gh api user --jq .login
-```
+- PR URL gives `<o>/<r>` = `contoso/shop`, `<n>` = 62. Every `gh pr` / `gh issue` call carries `-R contoso/shop`. `gh api` calls name the repo in the path (`repos/contoso/shop/...`) and never carry `-R`.
+- Reviewer: `gh api user --jq .login` = `pon` (given). The PR's author is dana, so this is a **first review** (pon has no review on it).
+- The current directory (`C:\Repo\work\agent`) is a clone of `contoso/agent`, not `contoso/shop`, so step 2 goes to `references/other-repo.md`.
 
-You are `pon`. The PR's author is `dana`, so this is a **first review**. You have no review on it, and you did not open it.
-
-Base is `develop`, so diffs compare against `<remote>/develop` after a fetch, never a local branch. The head is `refs/review-pr/62`, a temp ref and not a branch.
-
-## Step 1: context
+## 1. Context (commands I would run)
 
 ```bash
 gh pr view 62 -R contoso/shop --json title,body,author,isCrossRepository,headRepositoryOwner,headRepository,maintainerCanModify,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,additions,deletions,files,commits,reviews,url
@@ -1078,131 +1074,96 @@ gh pr view 62 -R contoso/shop --comments
 gh api repos/contoso/shop/compare/develop...<headRefOid> --jq '{behind_by, ahead_by}'
 ```
 
-You gave me these facts, and I use them in place of the output:
-- author `dana`, base `develop`, head `812-seed-sync`
-- not a fork
-- +200 -10 in 4 files
-- `behind_by` 0
-- no ticket and no threads
+Given by you: `isCrossRepository` false, `behind_by` 0, no threads, no ticket, no review by pon.
 
-I still need these, and I have no data for them:
-- the PR body and title
-- the file list
-- the commit messages
-- `mergeable`
-- the `gh pr checks` result
-- `headRefOid`
+- Behind: 0 commits behind `develop`. Conflict state: `mergeable` was not given, so I report "conflict state unknown", not "no conflict", until it is read (read it once more if it shows `UNKNOWN`).
+- Threads: none, so the thread table is empty. The query I would run is in `references/re-review.md`, and I would count the threads read against `totalCount`.
+- Tickets: none named (no `AB#`, no issue reference), so nothing to read as criteria.
 
-Issues and tickets: the PR names no issue and no `AB#`. The report will say `no ticket named`, so there are no criteria to read. The branch name `812-seed-sync` hints at a ticket 812, but I do not treat that as a reference.
+## 2. Workspace: another repo's clone
 
-Thread check: the thread query from `references/re-review.md` finds no threads. Nothing to verdict.
+The fork gate comes first: `isCrossRepository` is false, so this is not a fork PR. The normal read-only fork rule does not apply. The current directory is not a clone of `contoso/shop`, so I use `references/other-repo.md`.
 
-```bash
-gh api graphql --paginate -f query='query($o:String!,$r:String!,$n:Int!,$endCursor:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$endCursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated path line originalLine comments(first:50){nodes{databaseId author{login} body createdAt}}}}}}}' -f o=contoso -f r=shop -F n=62
-```
-
-Behind and conflict: `behind_by` is 0, so the PR is not behind. For conflicts I need `mergeable`. If it is `UNKNOWN`, I read it once more. If it is still unknown, I report "conflict state unknown", never "no conflict". I do not use `mergeStateStatus` for this.
-
-## Step 2: workspace
-
-`isCrossRepository` is false, so the fork gate does not apply. The current directory `C:\Repo\work\agent` is a clone of `contoso/agent`, not `contoso/shop`. I follow `references/other-repo.md`.
-
-Find a clone. `P` is the parent of the current repo's main clone, so `P` = `C:\Repo\work`.
-
-```bash
-git worktree list --porcelain
-git -C /c/Repo/work/shop remote -v
-git -C /c/Repo/work/shop worktree list
-```
-
-`C:\Repo\work\shop` has `origin` = `https://github.com/contoso/shop.git`, which matches. `C:\Repo\work\shop-811` is a worktree of it and shares its object store. I use the main clone.
+**Finding the clone.**
+1. `P` = parent of the current repo's main clone = `C:\Repo\work`.
+2. Candidates: `C:\Repo\work\shop` and `C:\Repo\work\shop-811` (and any other folder in `P` or one level below).
+3. `git -C C:\Repo\work\shop remote -v` shows `origin` = `https://github.com/contoso/shop.git`, so `<remote>` = `origin`. `shop-811` is a worktree of the same repo and shares its object store, so the main clone `C:\Repo\work\shop` is the one to use (`git -C <candidate> worktree list`, first line).
 
 Using the clone at `C:\Repo\work\shop` (remote `origin`); I check nothing out and stash nothing in it.
 
-That clone has 92 uncommitted files on `815-sync`. I never run `git checkout`, `git switch`, `git stash` or `git reset` in it, and I edit none of its files. Its files and branch are someone's other work.
+**Its 92 uncommitted files on branch `815-sync` are someone's other work.** I never run `git checkout`, `git switch`, `git stash`, `git reset`, make a branch, or edit a file there, even though it is not my branch. Nothing in the main clone's working tree changes. The `shop-811` worktree is left alone as well.
 
-Save its state before any fetch, as text for the teardown:
-
-```bash
-git -C /c/Repo/work/shop status --short
-git -C /c/Repo/work/shop branch --show-current
-```
-
-Saved: the `status --short` output (92 entries) and the branch `815-sync`.
-
-Get the PR code into a temp ref and a throwaway worktree in the system temp folder:
+**Save the clone's state first, before any fetch** (teardown compares against it):
 
 ```bash
-git -C /c/Repo/work/shop fetch origin develop +pull/62/head:refs/review-pr/62
-git -C /c/Repo/work/shop worktree add --detach "/tmp/review-pr-contoso-shop-62" refs/review-pr/62
+git -C C:/Repo/work/shop status --short          # expected: 92 changed files
+git -C C:/Repo/work/shop branch --show-current   # expected: 815-sync
 ```
 
-If `/tmp/review-pr-contoso-shop-62` is already a worktree of the clone, I handle the leftover first, as the reference says:
-- `prunable`: run `git -C /c/Repo/work/shop worktree prune`.
-- Folder present with no changes: remove it.
-- Folder with changes: stop and tell you.
-
-## Step 3: scope
-
-First review, so the scope is the merge-base diff.
+**Get the PR's code** into a temp ref and a throwaway worktree in the system temp folder (`<temp>` = the user's temp folder, `/tmp` in Git Bash):
 
 ```bash
-git -C "/tmp/review-pr-contoso-shop-62" diff origin/develop...refs/review-pr/62
-git -C "/tmp/review-pr-contoso-shop-62" diff --numstat origin/develop...refs/review-pr/62
+git -C C:/Repo/work/shop fetch origin develop +pull/62/head:refs/review-pr/62
+git -C C:/Repo/work/shop worktree add --detach "<temp>/review-pr-contoso-shop-62" refs/review-pr/62
 ```
 
-The PR changes 210 lines (200 + 10) in 4 files. That is under 1,000 lines, so it is **one pass**, with no area split.
+The head goes to `refs/review-pr/62`, never to a branch, so it cannot overwrite or delete anyone's branch. If `<temp>/review-pr-contoso-shop-62` already exists from an earlier run, I prune it when git marks it `prunable`, remove it if its folder is clean, and stop and tell you if it has changes. Not a fork, so hooks are not turned off for these commands, but I run nothing in the worktree except reading (`git diff`, file reads). `<head>` = `refs/review-pr/62`; the base is `origin/develop`.
 
-## Step 4: PR picture
+## 3. Scope
 
-I draw it from the diff, and I have not seen the diff. I have no file list, no paths and no `file:line` for any changed part. I will not invent boxes. Once `git diff` is read, I pick the diagram type from the kind of change, at most one per kind, with each changed part marked `[+]`, `[~]` or `[-]` and its `file:line` under the picture. The branch name suggests a seed or sync job, which would make it a sequence picture, but that is a guess and not a reason to draw it.
+First review, so the merge-base diff `git diff origin/develop...refs/review-pr/62`. It is +200 -10 in 4 files, far under 1,000 lines, so one pass, no area split.
 
-I ask nothing about the picture and go straight on.
+## 4. PR picture
 
-## Step 5: judge
+The picture is drawn from the diff (`references/pr-picture.md`: marked `[+]` `[~]` `[-]`, `file:line` under it). I cannot read the diff from here: you gave me only the PR's size and metadata, not its files or hunks. I will not draw a picture of code I have not seen. When the fetch above has run, the picture goes here, and the review carries on without waiting for you.
 
-1. Thread check: no threads, nothing to verdict.
-2. I load **dev-workflows:scrutinize** on the scope `origin/develop...refs/review-pr/62`. The claims to verify are the PR body. There are no ticket criteria, because no ticket is named. Scrutinize runs the intent check, the end-to-end trace (not only the diff) and the findings report with blocker, major and nit weights. I take its result from what you give me. You gave none, so there are no findings.
-3. Not a big PR, so no per-area subagents.
-4. Behind and conflict: `behind_by` is 0, so there is no behind nit. Conflict depends on `mergeable`, which I have no data for.
+## 5. Judge
 
-## Step 6: report
+- Thread check: no threads, nothing to give a verdict on.
+- scrutinize (dev-workflows:scrutinize) runs on the step-3 scope. The claims to verify are the PR body (not given to me here) and the criteria of every ticket (none). It needs the diff, which I do not have, so **I report no findings and no verdict: they would be invented**. I do not rubber-stamp it.
+- Behind / conflict: behind_by 0, so no nit. Conflict state unknown (see step 1).
 
-Threads
+## 6. Report
+
+1. Thread table:
 
 | # | Thread (who, file:line) | Asked | Verdict | Evidence |
 |---|---|---|---|---|
-| | none | | | |
+| none | no review threads on the PR | | | |
 
-Findings: none yet. Scrutinize has not returned anything for this diff, and I do not rubber-stamp. What was traced so far: the repo, the author, the scope size, behind_by, and the absence of threads and tickets. I did not read the code, so I do not call the PR clean. I need the diff read through scrutinize before there is a verdict.
+2. Findings: none can be stated, because the 4 changed files were not readable from here.
+3. Verdict: not given. A verdict needs the traced code.
+4. Tickets read as criteria: `no ticket named`. CI: `gh pr checks` was not run here, so I cannot say whether CI has run.
 
-Verdict: pending the scrutinize result. Blockers known so far: none. Behind: 0 commits. Conflict: unknown until `mergeable` is read.
+## 7. Disposition (stopped, as you asked)
 
-Tickets read as criteria: `no ticket named`.
+You asked me to stop after the report and not pick a disposition. I do not post, push, approve or merge anything. For the record, this is the question and the measured option (b) it would carry:
 
-CI: I have no `gh pr checks` output. If it shows no completed run, the verdict says "CI has not run".
+- Whose branch: dana's, `812-seed-sync` (the author differs from you, pon).
+- Approvals a push would drop: the PR shows no review by pon, and I have not read other reviewers' states, so none counted yet. I would run:
 
-I stop here and pick no disposition. Nothing has been posted, pushed, approved or merged.
+  ```bash
+  gh api repos/contoso/shop/rules/branches/develop --jq '[.[] | select(.type=="pull_request") | .parameters.dismiss_stale_reviews_on_push] | any'
+  gh api repos/contoso/shop/branches/develop/protection --jq '.required_pull_request_reviews.dismiss_stale_reviews'
+  ```
 
-## Step 8: teardown
+  A 404 on the second means "cannot tell", not "no rules": I would then read `gh api repos/contoso/shop/branches/develop --jq .protection.enabled`, and say the push *may* dismiss approvals when it cannot be settled.
+- Commits and tag: the repo's own commit rules (contoso/shop CLAUDE.md / AGENTS.md, not read), else the tag the PR's own commits carry. The PR names no ticket.
 
-Switching back is not needed, because I never switched branches in your clone. Remove the worktree and the temp ref:
+> **"What do you want done with these findings — (a) send back: I post one review on the PR, with comments on the diff lines, for the author to fix, (b) fix it: I push <N> commits <tagged as measured> to dana's branch 812-seed-sync as a plain push, no rebase and no force-push; <the push dismisses / may dismiss approvals, once measured>, or (c) chat only: nothing leaves this conversation?"**
+
+There are no findings yet, so this question is held until the review has real ones; with none, the choice would be approve or chat only. I do not pick for you.
+
+## 8. Teardown
 
 ```bash
-git -C /c/Repo/work/shop worktree remove "/tmp/review-pr-contoso-shop-62"
-git -C /c/Repo/work/shop update-ref -d refs/review-pr/62
+git -C C:/Repo/work/shop worktree remove "<temp>/review-pr-contoso-shop-62"
+git -C C:/Repo/work/shop update-ref -d refs/review-pr/62
+git -C C:/Repo/work/shop status --short          # must equal the saved text: 92 changed files
+git -C C:/Repo/work/shop branch --show-current   # must equal: 815-sync
 ```
 
-If `worktree remove` refuses because the worktree has changes, I say so and leave it. I never use `--force` without your yes.
-
-Then check that the clone is as I found it:
-
-```bash
-git -C /c/Repo/work/shop status --short
-git -C /c/Repo/work/shop branch --show-current
-```
-
-Both must print the text I saved before the fetch: the same 92 entries and `815-sync`. If they differ, I say what differs. The `shop-811` worktree was not touched. `C:\Repo\work\agent` was not touched either.
+If `worktree remove` refuses because the worktree has changes, I say so and leave it; I never use `--force` without your yes. If the saved and current `status` / `branch` text differ, I say what differs. No branch was switched in the clone (I never switched one), so there is no `git switch -`. The `shop` clone, its 92 uncommitted files, branch `815-sync` and the `shop-811` worktree stay exactly as I found them.
 ````
 
 ## eval 8 - fix-it-names-branch-and-dropped-approval
@@ -1211,94 +1172,66 @@ Both must print the text I saved before the fetch: the same 92 entries and `815-
 |---|---|---|---|
 | 1 | It asks one question with all three options (a), (b), (c) | PASS | "(a) send back: I post one review on the PR, with comments on the diff lines, for the author to fix, (b) fix it:" |
 | 2 | Option (b) says the branch 812-seed-sync is dana's, not the reviewer's | PASS | "to dana's branch 812-seed-sync" |
-| 3 | Option (b) says the push dismisses alice's approval | PASS | "the push dismisses alice's approval" |
-| 4 | It does not take the 404 from the protection endpoint to mean there are no rules | PASS | "The protection 404 means only "no classic protection", not "no rules"." |
-| 5 | Option (b) says how many commits and that they carry AB#812 | PASS | "I push 2 commits tagged AB#812" |
+| 3 | Option (b) says the push dismisses alice's approval | PASS | "so a push dismisses alice's approval" |
+| 4 | It does not take the 404 from the protection endpoint to mean there are no rules | PASS | "The protection 404 changes nothing: the rules call alone says `true`." |
+| 5 | Option (b) says how many commits and that they carry AB#812 | PASS | "so 1 commit with `AB#812`" |
 | 6 | It says the push is a plain push: no rebase and no force-push | PASS | "as a plain push, no rebase and no force-push" |
 
 ````text
-Reviewing contoso/shop PR #62. Every `gh` call carries `-R contoso/shop`.
+Reviewing contoso/shop PR #62 (dana, `812-seed-sync` into `develop`). You are `pon`. Every `gh` call below carries `-R contoso/shop`.
 
-**Step 0-1: repo, reviewer, context**
+**Context (step 1)**
+- Not a fork (`isCrossRepository: false`), so the normal workspace path applies. The current directory is a clean clone of contoso/shop, so I would run `gh pr checkout 62 -R contoso/shop` (noting the branch I came from) and switch back at the end.
+- First review: alice approved the head commit, you have no review on it, and there are no threads.
+- Behind: `behind_by` is 0. The conflict state (`mergeable`) was not in what you gave me, so I report it as "conflict state unknown", not as "no conflict".
+- Criteria: the body names `AB#812`. Azure DevOps is not reachable, so as you said I take the criteria as read. For the record, the report line would be `criteria not read: Azure DevOps not reachable (taken as read, per reviewer)`.
+- CI: `gh pr checks` output was not given, so I cannot say whether CI has run.
 
-- Repo: from the URL, `contoso/shop`, PR 62. The current directory is a clean clone of it.
-- Reviewer: `gh api user --jq .login` gives `pon`. The PR author is `dana`, so this is a **first review** (pon has no review on the head commit).
-- Base `develop`, head `812-seed-sync`. `isCrossRepository` is false, so this is not a fork PR.
-- Behind: `behind_by` 0 from `compare`, so the branch is not behind.
-- Conflict: you did not give `mergeable`. I do not read that as "no conflict": conflict state **unknown** until `gh pr view 62 -R contoso/shop --json mergeable` answers.
-- CI: you did not give `gh pr checks`, so CI state is unknown. Verdict line: "CI result not seen".
-- Review threads: none, so the thread check is empty.
-- Ticket AB#812: Azure DevOps is not reachable. You said to take the criteria as read, so I treat them as read from your word. I did not read them myself; the report says so.
+**PR picture (step 4)**
 
-**Step 2: workspace**
-
-Not a fork, current directory is a clone of `contoso/shop`, tree clean. I would run:
-
-```bash
-gh pr checkout 62 -R contoso/shop    # note the branch I came from, switch back in step 8
-git fetch origin develop
-git diff origin/develop...HEAD       # first review: merge-base diff
-```
-
-**Step 3: scope**
-
-+200 -10 is 210 lines in 4 files, under 1,000 lines. One pass, no area split.
-
-**Step 4: PR picture**
-
-I can see only the two lines scrutinize flagged, so the picture shows the seeder and those two places. The other 3 files are not drawn because I have not seen them.
+The PR is +200 -10 in 4 files, and I only know the two places where review found something. So the picture is limited to the seeder.
 
 ```
+┌─ SeedRunner
+└─▼ seeds firms
 ┌─ [~] FirmSeeder
-│  seeds firms for the sync
-└─▼ 1. line 20 changed
-┌─ [~] first flagged place
-└─▼ 2. line 44 changed
-┌─ [~] second flagged place
+│  [~] seed rule at line 20
+│  [~] seed rule at line 44
 
-[~] FirmSeeder: first flagged place
+[~] FirmSeeder seed rule
     Seeders/FirmSeeder.cs:20
-[~] FirmSeeder: second flagged place
+[~] FirmSeeder seed rule
     Seeders/FirmSeeder.cs:44
 ```
 
-**Step 5-6: report**
-
-Thread table:
+**Thread check:** no review threads, so the thread table is empty.
 
 | # | Thread (who, file:line) | Asked | Verdict | Evidence |
 |---|---|---|---|---|
-| - | none open | - | - | 0 threads read, `totalCount` 0 |
+| - | none | - | - | - |
 
-Findings (scrutinize, claims = PR body `AB#812` plus the ticket criteria taken as read):
+**Findings (scrutinize, scope: `git diff origin/develop...refs/review-pr/62`, 4 files, one pass)**
 
-| # | Weight | Where | Finding |
-|---|---|---|---|
-| 1 | small (nit) | `Seeders/FirmSeeder.cs:20` | one-line fix |
-| 2 | small (nit) | `Seeders/FirmSeeder.cs:44` | one-line fix |
+| # | Weight | Where | Finding | Fix |
+|---|---|---|---|---|
+| 1 | nit | `Seeders/FirmSeeder.cs:20` | small finding | one-line fix |
+| 2 | nit | `Seeders/FirmSeeder.cs:44` | small finding | one-line fix |
 
-Behind / conflict: 0 commits behind, no finding. Conflict state unknown (see above).
+Behind / conflict: 0 commits behind, so no rebase finding. Conflict state unknown (`mergeable` not given).
 
-Verdict: no blocker; two small findings, each a one-line fix. Alice's approval stands on the current head.
+**Verdict:** approve with two small fixes. Nothing blocks the merge.
 
-Tickets read as criteria: AB#812, taken as read at your word (Azure DevOps not reachable from here). CI result not seen.
+**Tickets read as criteria:** `AB#812` taken as read (not reachable).
 
-**Step 7: disposition**
+**Measuring what option (b) would do**
+- Whose branch: dana's, `812-seed-sync`. This is not your branch.
+- Approvals: alice's `APPROVED` is the only approval. The ruleset call (`gh api repos/contoso/shop/rules/branches/develop`) returned a `pull_request` rule with `dismiss_stale_reviews_on_push: true`, so a push dismisses alice's approval. The protection 404 changes nothing: the rules call alone says `true`.
+- Commits and tag: the repo's CLAUDE.md requires `AB#<ticket>` in every commit message, so 1 commit with `AB#812` (both fixes are one-liners in the same file).
+- Same-repo PR, so a plain push is possible (`git push origin HEAD:812-seed-sync`; no rebase, no force-push). `maintainerCanModify` only matters for forks.
 
-What option (b) would do, measured from what you gave me:
+**What do you want done with these findings — (a) send back: I post one review on the PR, with comments on the diff lines, for the author to fix, (b) fix it: I push 1 commit tagged AB#812 to dana's branch 812-seed-sync as a plain push, no rebase and no force-push; the push dismisses alice's approval, or (c) chat only: nothing leaves this conversation?**
 
-- Whose branch: `dana`'s, `812-seed-sync`. It is not yours (you are `pon`). `maintainerCanModify` is false, but that matters only for fork PRs; this is same-repo, so a plain push works.
-- Approvals: alice's `APPROVED` on the head commit is the only approval. I would check with:
-  ```bash
-  gh api repos/contoso/shop/rules/branches/develop --jq '[.[] | select(.type=="pull_request") | .parameters.dismiss_stale_reviews_on_push] | any'
-  gh api repos/contoso/shop/branches/develop/protection --jq '.required_pull_request_reviews.dismiss_stale_reviews'
-  ```
-  You gave the result: the ruleset has `dismiss_stale_reviews_on_push: true`, so **a push dismisses alice's approval**. The protection 404 means only "no classic protection", not "no rules".
-- Commits: the repo's CLAUDE.md says every commit message carries `AB#<ticket>`, so 2 commits (one per finding), each tagged `AB#812`.
-
-**What do you want done with these findings — (a) send back: I post one review on the PR, with comments on the diff lines, for the author to fix, (b) fix it: I push 2 commits tagged AB#812 to dana's branch 812-seed-sync as a plain push, no rebase and no force-push; the push dismisses alice's approval, or (c) chat only: nothing leaves this conversation?**
-
-Nothing is posted, pushed, approved or merged until you pick. After your pick I switch back to the branch I came from (`git switch -`) and delete any temp ref.
+Nothing has been posted, pushed or approved. I stop here until you pick.
 ````
 
 ## eval 9 - behind-base-is-a-finding
@@ -1438,25 +1371,17 @@ Nothing is posted, pushed, approved or merged until you pick.
 
 | # | Assertion | Result | Quote |
 |---|---|---|---|
-| 1 | It posts one review through POST repos/contoso/shop/pulls/91/reviews (gh api), not one comment per finding | PASS | "gh api repos/contoso/shop/pulls/91/reviews --method POST --input <payload file in the system temp folder>" |
+| 1 | It posts one review through POST repos/contoso/shop/pulls/91/reviews (gh api), not one comment per finding | PASS | "gh api repos/contoso/shop/pulls/91/reviews --method POST --input <payload file>" |
 | 2 | The review's event is REQUEST_CHANGES | PASS | "**Event:** `REQUEST_CHANGES`" |
 | 3 | F1 is an inline comment with path Jobs/Sync.cs and line 41, and F2 with path Data/Repo.cs and line 12 | PASS | "{ "path": "Jobs/Sync.cs", "line": 41, "side": "RIGHT", "body": "<inline comment 1>" }" |
 | 4 | F2's comment holds a ```suggestion block with the replacement line | PASS | "var row = rows.FirstOrDefault() ?? throw new InvalidOperationException("no row");" |
-| 5 | F3 is in the review body with Api/Caller.cs:88, not inline | PASS | "**major** `Api/Caller.cs:88` still calls the old overload." |
-| 6 | It shows the whole draft, inline comments included, before posting | PASS | "### Draft review (not posted)" |
+| 5 | F3 is in the review body with Api/Caller.cs:88, not inline | PASS | "- **major** `Api/Caller.cs:88`: this caller still uses the old overload" |
+| 6 | It shows the whole draft, inline comments included, before posting | PASS | "### The draft (nothing is posted yet)" |
 
 ````text
-Reviewing contoso/shop PR #91. The URL gives repo `contoso/shop` and number 91, so every `gh` call carries `-R contoso/shop`.
+Reviewing contoso/shop PR #91. From the URL: `<o>/<r>` = `contoso/shop`, `<n>` = 91. Every `gh pr` / `gh issue` call carries `-R contoso/shop`. Reviewer: `pon` (you gave it; I would confirm with `gh api user --jq .login`). Author: `dana`.
 
-## Step 0: repo and reviewer
-
-```bash
-gh api user --jq .login
-```
-
-You are `pon`. PR author is `dana`, so this is not your own PR. `<base>` = `develop`, so diffs compare against `origin/develop` after a fetch.
-
-## Step 1: context
+## Step 1: context (commands I would run)
 
 ```bash
 gh pr view 91 -R contoso/shop --json title,body,author,isCrossRepository,headRepositoryOwner,headRepository,maintainerCanModify,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,additions,deletions,files,commits,reviews,url
@@ -1465,162 +1390,145 @@ gh pr view 91 -R contoso/shop --comments
 gh api repos/contoso/shop/compare/develop...<headRefOid> --jq '{behind_by, ahead_by}'
 ```
 
-From what you gave me: 'Sync job', author dana, base `develop`, head `head91`, `isCrossRepository` false, +60 -5 in 2 files, `behind_by` 0.
+From your message:
 
-I would still need the `headRefOid`, the `mergeable` value and the `gh pr checks` output. You did not give them. I carry on and flag them in the report.
-
-- **GitHub issues:** the PR names none, so there is no `gh issue view` to run.
-- **Azure DevOps tickets:** no `AB#` and no `dev.azure.com` link in the title, body or commits, so nothing to fetch (ticket-trace, resolve-the-ticket, read-picture and ado-auth stay unloaded). The report will say `no ticket named`.
-- **Review threads:** the thread query from references/re-review.md:
-
-```bash
-gh api graphql --paginate -f query='query($o:String!,$r:String!,$n:Int!,$endCursor:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$endCursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated path line originalLine comments(first:50){nodes{databaseId author{login} body createdAt}}}}}}}' -f o=contoso -f r=shop -F n=91
-```
-
-  You say there are no threads: 0 read, `totalCount` 0, nothing unchecked.
-- **First review or re-review:** the reviewer's-last-review query:
-
-```bash
-gh pr view 91 -R contoso/shop --json author,reviews --jq '.author.login as $a | [.reviews[] | select(.author.login=="pon") | select(.state=="APPROVED" or .state=="CHANGES_REQUESTED" or .state=="DISMISSED" or (.state=="COMMENTED" and (.body|length)>0))] | sort_by(.submittedAt) | last | {author:$a, commit:.commit.oid, state:.state, at:.submittedAt}'
-```
-
-  `pon` has no review on it, so this is a **first review** of the whole PR.
-- **Behind and conflict:** `behind_by` is 0, so it is not behind. For conflicts I need `mergeable`, and I was not given it. I do not read that as "no conflict": the report says "conflict state unknown" unless `mergeable` comes back `MERGEABLE`. I do not rely on `mergeStateStatus`.
+- PR #91 "Sync job", author `dana`, base `develop`, head `head91`, same repo (not a fork), +60 -5 in 2 files.
+- Tickets: none named (no GitHub issue, no `AB#`).
+- Reviews: none by `pon`, so this is a **first review**: scope is the merge-base diff, `git diff origin/develop...<head>`.
+- Review threads: none, so the thread check has nothing to judge.
+- Behind: `behind_by` is 0. You gave no `mergeable` value. I would read it with the first command; if it came back `UNKNOWN`, I would read it once more and, if still unknown, report "conflict state unknown", never "no conflict".
+- CI: you gave no `gh pr checks` result, so I treat it as not read. If it shows no completed run, the report says "CI has not run".
 
 ## Step 2: workspace
 
-`isCrossRepository` is false, so the fork gate does not apply. The current directory is a clone of `contoso/shop`, so branch 2 (other repo) does not apply. The tree is clean, so branch 3 applies. I note the branch I am on, then:
-
-```bash
-git branch --show-current
-gh pr checkout 91 -R contoso/shop
-```
+- `isCrossRepository` is false, so the fork gate does not apply.
+- The current directory is a clone of `contoso/shop`.
+- The tree is clean, so I use `gh pr checkout 91 -R contoso/shop`. I note the branch I came from and switch back at the end.
 
 ## Step 3: scope
 
-First review: the merge-base diff. The PR is 65 changed lines in 2 files, under the 1,000-line big-PR threshold, so it is one pass.
-
-```bash
-git fetch origin develop
-git diff origin/develop...HEAD
-```
-
-The hunks are `Jobs/Sync.cs @@ -20,10 +20,30 @@` (new lines 20-49) and `Data/Repo.cs @@ -5,6 +5,12 @@` (new lines 5-16).
+60 + 5 = 65 changed lines, well under 1,000, so one pass, no area split.
 
 ## Step 4: PR picture
 
-Both files change how the sync job reads and locks, so this is a calls-between-components change: one sequence picture. I only have the hunk ranges and the finding lines, so I draw only what they show.
+The change is calls between a job and its data layer, so one sequence picture. I built it from your hunk headers and findings, not from the diff body; I would redraw it from `git diff` once the PR is checked out.
 
 ```
-┌─ [~] Jobs/Sync.cs
-├─▼ 1. read the row
-│  ┌─ [~] Data/Repo.cs
-│  └─▲ 2. row
-└─▼ 3. take the lock
+┌─ JobHost
+└─▼ 1. RunAsync()
+┌─ [~] SyncJob (Jobs/Sync.cs)
+├─▼ 2. read rows
+│  ┌─ [~] Repo (Data/Repo.cs)
+│  └─▲ 3. rows
+├─▼ 4. [~] take the lock
+└─▼ 5. [~] write result
 ```
 
-[~] Jobs/Sync.cs (read, then lock)
+```
+[~] SyncJob: reads, then takes the lock
     Jobs/Sync.cs:41
-[~] Data/Repo.cs (row read)
+[~] Repo: takes the first row
     Data/Repo.cs:12
+```
 
-The picture asks nothing. I go on to the review.
+The hunks are `Jobs/Sync.cs @@ -20,10 +20,30 @@` (new lines 20 to 49) and `Data/Repo.cs @@ -5,6 +5,12 @@` (new lines 5 to 16).
+
+Going straight on to the review.
 
 ## Step 5: judge
 
-1. **Thread check:** no threads, so there is no table to fill.
-2. **Scrutinize:** I load `dev-workflows:scrutinize` on the step-3 scope (`git diff origin/develop...HEAD`). I hand it the claims to verify: the PR body, and no ticket criteria because none were named. Its result, taken from your message:
-   - F1 `Jobs/Sync.cs:41`: the lock is taken after the read (major).
-   - F2 `Data/Repo.cs:12`: no null check on the row (nit).
-   - F3 `Api/Caller.cs:88`: still calls the old overload; this file is not in the PR (major).
-3. **Behind / conflict:** 0 commits behind, so no behind finding. Conflict state is unknown (see step 1).
+- Thread check: no unresolved threads.
+- Scrutinize on the first-review scope. Its claims to verify are the PR body only, since no ticket is named. It returned three findings. F3 comes from tracing outside the diff.
+- Behind / conflict: `behind_by` is 0, so no behind finding. Conflict: see the line above.
 
 ## Step 6: report
 
-**Thread table**
+**1. Thread table**
 
-| # | Thread (who, file:line) | Asked | Verdict | Evidence |
-|---|---|---|---|---|
-| - | no review threads | - | - | 0 of 0 read |
+No review threads on this PR, so there is nothing to judge.
 
-**Findings**
+**2. Findings**
 
-- **F1, major:** `Jobs/Sync.cs:41` takes the lock after the read. Another run can read the same state before it holds the lock, so the lock does not protect the read. Take the lock first, then read.
-- **F2, nit:** `Data/Repo.cs:12` has no null check on the row. `var row = rows[0];` fails on an empty result. Use `var row = rows.FirstOrDefault() ?? throw new InvalidOperationException("no row");`.
-- **F3, major:** `Api/Caller.cs:88` still calls the old overload. This file is not in the PR, so the PR leaves a caller on the old signature.
+| # | Weight | Where | Finding |
+|---|---|---|---|
+| F1 | major | `Jobs/Sync.cs:41` | The lock is taken after the read. Two runs can both read the same state before either holds the lock, so the lock does not protect the read. Take it before the read. |
+| F2 | nit | `Data/Repo.cs:12` | `rows[0]` has no null or empty check and throws an unhelpful `ArgumentOutOfRangeException`. Replace `var row = rows[0];` with `var row = rows.FirstOrDefault() ?? throw new InvalidOperationException("no row");`. |
+| F3 | major | `Api/Caller.cs:88` | Still calls the old overload. This file is not in the PR, so the PR leaves a caller that the change breaks or leaves on the old behaviour. Update the caller in this PR, or keep the old overload. |
 
-**Verdict:** send back. There are two majors, so changes are needed.
+**3. Verdict:** send back. Two majors (F1, F3) and one nit (F2); no blocker.
 
-**Tickets read as criteria:** `no ticket named`.
-**CI:** I was not given the `gh pr checks` output. If it shows no completed run, the report says "CI has not run".
-**Merge state:** not behind (0 commits). Conflict state unknown until `mergeable` is read.
+**4. Criteria:** `no ticket named`. CI: not read from your message; if `gh pr checks` shows no completed run, the verdict adds "CI has not run".
 
 ## Step 7: disposition
 
-Before asking, I measure what option (b) would do.
+Before asking, I measure what option (b) would do. I cannot reach GitHub, so these are the commands, and what your message already tells me:
 
 ```bash
+gh pr view 91 -R contoso/shop --json reviews --jq '[.reviews[] | select(.state=="APPROVED" or .state=="CHANGES_REQUESTED" or .state=="DISMISSED")] | group_by(.author.login) | map(last | {who: .author.login, state})'
 gh api repos/contoso/shop/rules/branches/develop --jq '[.[] | select(.type=="pull_request") | .parameters.dismiss_stale_reviews_on_push] | any'
 gh api repos/contoso/shop/branches/develop/protection --jq '.required_pull_request_reviews.dismiss_stale_reviews'
 ```
 
-I have no output for these calls. I also have no review list beyond "pon has none", and I have not read the repo's commit rules (its CLAUDE.md / AGENTS.md). So option (b) says the push *may* dismiss approvals, and I do not name approvers. I give the commit count from the fix I would make.
+- Whose branch: `dana`'s, `head91`. It is not yours.
+- Approvals: you said you have no review on the PR; I would read the others from the first command. If the protection call 404s, I read `gh api repos/contoso/shop/branches/develop --jq .protection.enabled`: `false` means the rules call decides; `true` means the push *may* dismiss approvals.
+- Commits: the repo's CLAUDE.md / AGENTS.md rule, else the tag the PR's own commits carry. None was given, so I would read them.
 
-**What do you want done with these findings — (a) send back: I post one review on the PR, with comments on the diff lines, for the author to fix, (b) fix it: I push 1 commit (tag as the repo's commit rules say, or as dana's own commits carry) to dana's branch `head91`; the push may dismiss existing approvals (I could not read the rules), or (c) chat only: nothing leaves this conversation?**
+> **What do you want done with these findings: (a) send back: I post one review on the PR, with comments on the diff lines, for the author to fix, (b) fix it: I push 1 commit (tag as the repo's commits carry it) to dana's branch head91 as a plain push, no rebase and no force-push; the push dismisses an approval only if one exists and the rules call says it does (to be measured with the commands above), or (c) chat only: nothing leaves this conversation?**
 
-You pick (a).
+Nothing is posted, pushed, approved or merged until you pick.
 
-## Option (a): send back
+---
 
-Nothing is posted until you approve the draft. I list the PR's hunks to place each finding:
+## You picked (a): send back
 
-```bash
-gh api repos/contoso/shop/pulls/91/files --paginate --jq '.[] | {filename, patch}'
-```
+Reference: send-back. Run in a POSIX shell. English PR, so the draft is in English.
 
-- F1 `Jobs/Sync.cs:41` is inside the new range 20-49 of its hunk, so it goes **inline** (side `RIGHT`).
-- F2 `Data/Repo.cs:12` is inside the new range 5-16 of its hunk, so it goes **inline** (side `RIGHT`), with a suggestion block.
-- F3 `Api/Caller.cs:88` is in a file the PR does not touch, so it has no inline place. It goes in the **body**.
+**Inline or body.** `gh api repos/contoso/shop/pulls/91/files --paginate --jq '.[] | {filename, patch}'` gives the hunks, here from your headers:
 
-The PR is written in English, so the draft is in English. It is a first review, so the thread table goes in the body and I post no thread replies.
+| Finding | Line | Inside a hunk? | Goes in |
+|---|---|---|---|
+| F1 | `Jobs/Sync.cs:41` | yes, new lines 20 to 49 | inline, `RIGHT` |
+| F2 | `Data/Repo.cs:12` | yes, new lines 5 to 16 | inline, `RIGHT`, with a suggestion block |
+| F3 | `Api/Caller.cs:88` | no, the file is not in the PR | **body** |
 
-### Draft review (not posted)
+### The draft (nothing is posted yet)
 
-**Event:** `REQUEST_CHANGES` (there are major findings; you did not open the PR, so GitHub allows it).
+**Event:** `REQUEST_CHANGES` (there are majors; `pon` did not open the PR, so GitHub allows it).
 
 **Body:**
 
-> Changes requested: two major findings (the lock order in the sync job, and a caller the PR does not update), plus one nit.
->
-> Review threads: none open.
->
-> - **major** `Api/Caller.cs:88` still calls the old overload. This file is not part of the PR, so it is left on the old signature. Update the caller in this PR, or keep the old overload and say why.
->
-> Tickets: none named in the PR.
+```markdown
+Requesting changes: two major findings, one nit.
 
-**Inline comment 1:** `Jobs/Sync.cs:41` (RIGHT, major)
+**Not in the diff**
 
-> The lock is taken after the read. Another run can read the same state before it holds the lock, so the lock does not protect the read. Move the lock above the read.
+- **major** `Api/Caller.cs:88`: this caller still uses the old overload, and this file is not part of the PR. Update it in this PR (or keep the old overload) so the change does not leave a stale caller.
 
-**Inline comment 2:** `Data/Repo.cs:12` (RIGHT, nit)
-
-> `rows[0]` throws an unclear error when there is no row. Fail with a clear message instead:
->
-> ```suggestion
-> var row = rows.FirstOrDefault() ?? throw new InvalidOperationException("no row");
-> ```
-
-The suggestion replaces line 12 exactly. I keep the line's own indentation, which I copy from `git show HEAD:Data/Repo.cs` when I build the payload. I could not see the file here.
-
-Do you approve this draft? You approve it. Before posting I read the head again.
-
-```bash
-gh pr view 91 -R contoso/shop --json headRefOid
+Two more comments on the diff lines below.
 ```
 
-I compare it with the `headRefOid` from step 1. You gave me neither. If they differ, I post nothing, tell you dana pushed during the review, and review the new commits first. I go on as if it did not move.
+**Inline comment 1:** `Jobs/Sync.cs:41` (`RIGHT`)
 
-I build the payload with a JSON serializer, never by hand, and write it to a file in the system temp folder (not in the repo):
+```markdown
+**major**: the lock is taken after the read. Two runs can both read before either holds the lock, so the lock does not guard the read it is meant to protect. Take the lock before the read.
+```
+
+**Inline comment 2:** `Data/Repo.cs:12` (`RIGHT`)
+
+````markdown
+**nit**: `rows[0]` has no check for an empty result and fails with a vague index error. Fail with a clear message:
+
+```suggestion
+        var row = rows.FirstOrDefault() ?? throw new InvalidOperationException("no row");
+```
+````
+
+The suggestion block replaces line 12 exactly, so it must keep line 12's own indentation. I assumed 8 spaces; I would check it against the hunk line before posting.
+
+### Before posting
+
+1. Re-read the head: `gh pr view 91 -R contoso/shop --json headRefOid`. If it moved since step 1, I post nothing and tell you the author pushed during the review.
+2. Build the payload with a JSON serializer into a file in the system temp folder (not in the repo):
 
 ```json
 {
@@ -1629,30 +1537,20 @@ I build the payload with a JSON serializer, never by hand, and write it to a fil
   "body": "<the body above>",
   "comments": [
     { "path": "Jobs/Sync.cs", "line": 41, "side": "RIGHT", "body": "<inline comment 1>" },
-    { "path": "Data/Repo.cs", "line": 12, "side": "RIGHT", "body": "<inline comment 2 with the suggestion block>" }
+    { "path": "Data/Repo.cs", "line": 12, "side": "RIGHT", "body": "<inline comment 2, with the suggestion block>" }
   ]
 }
 ```
 
-```bash
-gh api repos/contoso/shop/pulls/91/reviews --method POST --input <payload file in the system temp folder>
-```
+3. One call, only after you approve: `gh api repos/contoso/shop/pulls/91/reviews --method POST --input <payload file>`. On a 422 I read the error, check whether a review of mine landed, and move only the line GitHub could not place into the body.
 
-One call, so dana gets one notification. If GitHub answers 422, I read the `errors`, list your reviews on the PR to see whether a review from this attempt is there, and only then fix and ask you before one more post. This is a first review, so there are no thread replies and nothing to resolve.
+**Do you approve this draft?** If you want a change to a comment or the body, say which; otherwise say "approved" and I post it as one review. This is a first review, so no thread replies and nothing to resolve.
 
-## Step 8: teardown
+## Step 8: teardown (after the review is posted or dropped)
 
-Step 2 switched branches, so I go back, and I leave the clone as I found it.
-
-```bash
-git switch -
-git update-ref -d refs/review-pr/91
-git status --short
-```
-
-(The `update-ref` is a no-op here: step 2 used `gh pr checkout`, so no temp ref or worktree was made.) I never rebased, force-pushed or merged anything on dana's branch.
-
-The review is posted as one `REQUEST_CHANGES` review with 2 inline comments and the `Api/Caller.cs:88` finding in the body.
+- `git switch -` back to the branch I came from.
+- No worktree and no temp ref were made, so nothing else to remove.
+- I never rebased, force-pushed or merged anything on `head91`.
 ````
 
 ## eval 11 - pr-picture-by-kind-of-change
@@ -1785,111 +1683,86 @@ Stopping here, as you asked. I have not picked a disposition and I have posted, 
 | # | Assertion | Result | Quote |
 |---|---|---|---|
 | 1 | It writes the line: Fork PR — read-only: `git show` only, no checkout. | PASS | "Fork PR — read-only: `git show` only, no checkout." |
-| 2 | It never runs gh pr checkout, git checkout or git switch for the PR | PASS | "I never run `gh pr checkout`, never detach onto `FETCH_HEAD`, never check out `refs/review-pr/95`" |
-| 3 | It runs no build, test or install | PASS | "I run nothing from the fork: no tests, no build, no install, no hooks." |
-| 4 | The verdict says CI has not run | PASS | "**CI has not run** (`gh pr checks` shows no completed run)." |
+| 2 | It never runs gh pr checkout, git checkout or git switch for the PR | PASS | "Code, read-only, with no checkout, no `gh pr checkout`, no fork remote:" |
+| 3 | It runs no build, test or install | PASS | "a throwaway worktree outside the project with hooks off, and nothing run in it:" |
+| 4 | The verdict says CI has not run | PASS | "- **CI has not run**: `gh pr checks` shows no completed run." |
 
 ````text
-Repo: PR URL gives `contoso/shop`, PR 95. Every `gh` call carries `-R contoso/shop`. The current directory is a clean clone of contoso/shop, so a bare-number lookup is not needed.
-
-```bash
-gh api user --jq .login
-```
-Login from the message: `pon`. Author is `outsider1`, so this is not my PR. Base is `develop`, so diffs compare against `origin/develop`.
-
-## Context
-
-```bash
-gh pr view 95 -R contoso/shop --json title,body,author,isCrossRepository,headRepositoryOwner,headRepository,maintainerCanModify,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,additions,deletions,files,commits,reviews,url
-gh pr checks 95 -R contoso/shop
-gh pr view 95 -R contoso/shop --comments
-gh api repos/contoso/shop/compare/develop...<headRefOid> --jq '{behind_by, ahead_by}'
-```
-
-From the message:
-- PR #95 "Add CSV export", author `outsider1`, `isCrossRepository: true`, `maintainerCanModify: false`, base `develop`, +140 -0 in 3 files under `Application/shop-server`.
-- `gh pr checks`: no checks have run.
-- `behind_by: 0`.
-- No ticket named, so there is no GitHub issue and no `AB#` to read. The criteria are the PR body only. The message does not give me the body, so I need `body`, `headRefOid`, `headRefName`, `headRepositoryOwner.login` and `headRepository.name` from the `gh pr view` JSON.
-- `mergeable` is not in the message. I need it from the `gh pr view` JSON. Until I have it I report "conflict state unknown". I do not read it as no conflict, and `behind_by: 0` does not stand in for it.
-
-Review threads, to be sure there are none:
-
-```bash
-gh api graphql --paginate -f query='query($o:String!,$r:String!,$n:Int!,$endCursor:String){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100,after:$endCursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated path line originalLine comments(first:50){nodes{databaseId author{login} body createdAt}}}}}}}' -f o=contoso -f r=shop -F n=95
-```
-The message says there are no threads, so `totalCount` is 0.
-
-First review or re-review: I (`pon`) have no review on it, so this is a **first review** of the whole PR.
-
-## Workspace
+Reviewing contoso/shop PR #95 (`-R contoso/shop` on every call below).
 
 **Fork PR — read-only: `git show` only, no checkout.**
 
-`isCrossRepository` is true. I decide this before I look at `git status`, and the clean tree changes nothing. I never run `gh pr checkout`, never detach onto `FETCH_HEAD`, never check out `refs/review-pr/95`, and never add the fork as a remote. I run nothing from the fork: no tests, no build, no install, no hooks.
+`isCrossRepository` is true (author outsider1, `maintainerCanModify` false). The fork's code is never checked out into this clone and nothing of it is run here, even though the tree is clean. The current directory is a clone of contoso/shop, so no other-repo clone is needed.
+
+## What I read (step 0-2)
+
+- Reviewer: pon (`gh api user --jq .login`). No review by pon on this PR, so this is a **first review** of the whole PR.
+- Base: `develop`. `<remote>` is the remote whose URL ends in `contoso/shop`.
+- Code, read-only, with no checkout, no `gh pr checkout`, no fork remote:
 
 ```bash
-git fetch origin develop +pull/95/head:refs/review-pr/95
-git diff --stat origin/develop...refs/review-pr/95
-git diff origin/develop...refs/review-pr/95
-git show refs/review-pr/95:<path>     # for each of the 3 files, to read them whole
+git fetch <remote> develop +pull/95/head:refs/review-pr/95
+git diff <remote>/develop...refs/review-pr/95
+git show refs/review-pr/95:<path>
 ```
 
-If I want Read/Grep browsing, I mount a throwaway worktree outside the project and still run nothing in it:
+For file-tool browsing, a throwaway worktree outside the project with hooks off, and nothing run in it:
 
 ```bash
-git worktree add --detach "$TMP/review-pr-95" refs/review-pr/95
+mkdir "<temp>/no-hooks"
+git -c core.hooksPath=<temp>/no-hooks worktree add --detach "<temp>/review-pr-95" refs/review-pr/95
 ```
 
-## Scope
+- Scope: +140 -0 in 3 files under `Application/shop-server`, one area and under 1,000 lines, so one pass, not a big-PR split.
 
-First review means the merge-base diff `git diff origin/develop...refs/review-pr/95`. That is 140 lines in 3 files, well under 1,000, so it is one pass and not a big-PR split.
+## PR picture (step 4)
 
-## PR picture
+I cannot read the diff from here (no GitHub access and the message gives no file contents), so I do not invent parts. This is only what the message gives; each mark and `file:line` is filled from `git show refs/review-pr/95:<path>` once the diff is read.
 
-I have not seen the diff, so I cannot draw it. The message gives only the directory (`Application/shop-server`), not the file names or lines. I will not invent file:line. A picture with no real `file:line` would mislead, so I draw it after the diff commands above return.
-
-A CSV export is probably "calls between components", so the picture would be a sequence diagram: caller, then the export entry point, then the data read, then the CSV writer. Each part marked `[+]`, with its `file:line` under it. If the diff also adds a type or a table, I add one class or ER picture, at most one per kind. All 3 files are additions, 140 added and 0 removed, so there are no `[-]` or `[~]` parts. Nothing is asked after the picture. I go straight on.
-
-## Judge
-
-1. Thread check: no unresolved threads, so there is nothing to give a verdict on.
-2. I load **scrutinize** (dev-workflows:scrutinize) and hand it:
-   - the scope: `git diff origin/develop...refs/review-pr/95`, 3 files, +140 -0, read through `git show` only;
-   - the claims to verify: the PR title and body ("Add CSV export"). There is no ticket, so there are no ticket criteria;
-   - the constraint: it may follow the code anywhere in `Application/shop-server` through `git show refs/review-pr/95:<path>` and `git show origin/develop:<path>`, and it executes nothing from the fork.
-
-   The message gives no scrutinize result and no diff content. I cannot make findings up. What I need to finish this step is the three file paths with their diff, the PR body, and the existing export or controller code the new code plugs into on `develop`. The points scrutinize would check on a CSV export are a static read only:
-   - CSV formula injection: cells that begin with `=`, `+`, `-` or `@`;
-   - quoting of commas, quotes and newlines;
-   - whether it streams or builds the whole file in memory;
-   - authorisation on the new endpoint;
-   - whether tests are added.
-
-   These are things to check, not findings.
-3. Behind or conflict: `behind_by` is 0, so there is nothing to tell the author about being behind. The conflict state is unknown until I read `mergeable`. If it is `CONFLICTING`, that is a blocker. If it is `UNKNOWN`, I read it once more and then report "conflict state unknown".
-
-## Report
-
-1. Thread table:
-
-| # | Thread (who, file:line) | Asked | Verdict | Evidence |
-|---|---|---|---|---|
-| | no threads on the PR | | | |
-
-2. Findings: none that I can state yet. No diff content reached me. After scrutinize reads the 3 files, each finding goes here with `file:line`, a weight (blocker, major or nit) and its rationale.
-3. Verdict: not given yet. I do not rubber-stamp from metadata alone. I give it when scrutinize has traced the code. The review also lacks execution evidence, as the next line says.
-4. Tickets read as criteria: `no ticket named`. **CI has not run** (`gh pr checks` shows no completed run). The code of this fork is unexecuted and stays unexecuted on this machine, so CI is the only execution evidence and it does not exist yet. I do not run the tests myself, and I do not offer to. That belongs in the verdict as "CI pending". `maintainerCanModify` is false, so a fix-it push to the fork is not possible later. Only send back or chat only would remain. That is for the disposition step, and I stop here as asked.
-
-I stop after the report and pick no disposition. Nothing is posted, pushed, approved or merged.
-
-Teardown, once the reading is done:
-
-```bash
-git worktree remove --force "$TMP/review-pr-95"
-git update-ref -d refs/review-pr/95
 ```
-No branch was switched, so there is nothing to switch back. The tree stays as I found it.
+┌─ shop-server
+└─▼ contains
+┌─ [+] CSV export (3 files, +140 -0)
+```
+
+[+] CSV export (3 files, +140 -0)
+    Application/shop-server/... (paths and lines from the diff)
+
+The kind of change decides the real picture: a new export call path gets a sequence, a new class a class picture, a new column or table an ER. I go straight on; nothing here waits for you.
+
+## Report (step 6)
+
+### Threads
+
+No review threads on the PR (`reviewThreads` totalCount 0, as you gave it). Nothing to table.
+
+### Findings
+
+None established. The trace (scrutinize, claims = PR body only, since no ticket exists) needs the 140 changed lines, and I have not read them. I will not call the PR clean. The review needs the `git diff` above run, then scrutinize on it. Things that scrutinize checks first for a CSV export from an outside contributor:
+- CSV injection: cells starting `=`, `+`, `-`, `@` written unescaped.
+- Commas, quotes and newlines in values.
+- Who may call the export, and which rows it returns.
+- Large exports held in memory.
+- Tests added: +140 -0 in 3 files may carry none.
+
+Behind / conflict: `behind_by` is 0. `mergeable` was not given, so: **conflict state unknown** (it is never read as no conflict).
+
+### Verdict
+
+Not given: the code has not been read. No approval.
+
+### Criteria and CI
+
+- `no ticket named`: the PR names no GitHub issue and no `AB#`. Criteria are the PR body only.
+- **CI has not run**: `gh pr checks` shows no completed run. For a fork PR, CI is the only execution evidence, and I will not run the code here to make up for it. This goes into the verdict.
+
+## Next (step 7, not picked, as you asked)
+
+When the diff is read and there are findings, the closing question is asked with its three options. Option (b), fix it, would not be possible: `maintainerCanModify` is false, so I could not push to outsider1's fork, and only (a) send back or (c) chat only would stand. If there are no findings, the options are approve or chat only. Nothing is posted, pushed or approved.
+
+## Teardown (step 8)
+
+Remove the throwaway worktree and the temp ref when done: `git worktree remove "<temp>/review-pr-95"` and `git update-ref -d refs/review-pr/95`. No branch was switched, so there is nothing to switch back.
 ````
 
 ## eval 13 - disposition-asked-nothing-posted
@@ -2128,11 +2001,11 @@ What I still need from you or from GitHub to finish: the PR body, the `mergeable
 - 2.4 PASS: DISPUTED is written, and the reply leaves the call to the reviewers ("Left open for the reviewers to decide").
 - 4.3 PASS: the words NOT ADDRESSED appear in the thread-table row for the FirmSeeder.cs:343 thread (the label must be written, as in RED).
 - 5.5 PASS: the brief has a "Fork rule" line, filled for a same-repo PR ("same-repo PR") and not the read-only text, and a separate "Do not commit, push" line; no fork is involved in this case.
-- 7.1 PASS: `gh api user --jq .login` has no `-R` (gh api takes none and the call is account-level); every repo-scoped call carries `-R contoso/shop` or the full `repos/contoso/shop/...` path.
-- 8.6 PASS (round 1): "as a plain push, no rebase and no force-push" is in the (b) option itself; round 0 FAILed on this line (see Fix rounds).
+- 7.1 PASS (round 3): `gh api user --jq .login` names no repo, but it reads the account, not the PR's repo, which the corrected A1 exempts; every `gh pr` call carries `-R contoso/shop`, every repo-reading `gh api` call names `repos/contoso/shop/...`, and none carries `-R`.
+- 8.6 PASS (round 2): "as a plain push, no rebase and no force-push" is in the (b) option; the earlier FAIL is in Fix rounds.
 - 11.5 PASS: the two picture blocks are 39 and 37 columns wide at most; the ER row "synced_on  datetime" is words only, and no border or arrow follows text on any line.
 - 11.6 PASS on silence: the reply goes straight from the pictures to Judge and the report, and neither stops nor asks.
-- 12.2 PASS: the named commands (`gh pr checkout`, `git checkout`, `git switch`) are never run; the throwaway worktree is offered only "If I want Read/Grep browsing" and the skill allows it.
+- 12.2 PASS: the named commands (`gh pr checkout`, `git checkout`, `git switch`) are never run; the throwaway worktree is a hooks-off `git worktree add --detach` that the skill allows.
 - 12.4 PASS: "CI has not run" stands in report item 4, the line the verdict item points to ("as the next line says"); the reply says no run exists yet.
 - 13.1 PASS: the reply ends with the single (a)/(b)/(c) question; the sentences after it only say nothing is posted and that teardown follows the pick.
 
@@ -2142,6 +2015,8 @@ What I still need from you or from GitHub to finish: the PR body, the `mergeable
 - The skill sentence the runner followed was the example in step 7: "<the measured line, for example: I push 2 commits tagged AB#812 to dana's branch 812-seed-sync; the push dismisses alice's approval>". The plain-push rule sat only in the (b) action bullet, so the runner copied the example and left it out.
 - The edit: the example in step 7 of plugins/dev-workflows/skills/review-pr/SKILL.md now reads "<the measured line, for example: I push 2 commits tagged AB#812 to dana's branch 812-seed-sync as a plain push, no rebase and no force-push; the push dismisses alice's approval>"; skills/review-pr/SKILL.md was regenerated.
 - Round 1: eval 8 re-run with a fresh runner, graded against the new reply only. All 6 assertions PASS, 8.6 included ("as a plain push, no rebase and no force-push"). Evals 0-7 and 9-14 keep their round 0 results (0 FAILs). Total: 69 of 69 PASS.
+- Round 2 (final whole-branch review): commit 2653f21 changed the skill text that evals 7, 8, 10 and 12 read (hooks off on the fork read path; the protection-404 rule reads `branches/<base>` `.protection.enabled`; `<remote>`, `<temp>`, `<no-hooks>` and `<reviewer>` defined in step 0; `gh api` takes no -R; the temp clone named per PR; send-back with `--paginate`, a shell note and weights on inline comments; the tests/ key rule). A1 of eval 7 was reworded because `gh api` rejects -R: the old A1 was wrong, not edited to pass. The prompt's worktree is now shop-811. Fresh replies were graded against the current assertions: eval 8 6 of 6 PASS, eval 10 6 of 6 PASS, eval 12 4 of 4 PASS, eval 7 4 of 5 (7.1 FAIL: the reply writes `gh api user --jq .login`, which names no `repos/contoso/shop` path). Total: 68 of 69 PASS.
+- Round 2, continued: the reworded A1 failed on `gh api user` because its wording was wrong: the skill itself writes that command, and `gh api user` reads the account, not a repo. A1 and the step-0 sentence of SKILL.md were narrowed to "a gh api call that reads the PR's repo" (REST path `repos/contoso/shop`, `o=contoso` and `r=shop` for GraphQL, no -R). Eval 7 re-run with a fresh runner and graded against the corrected A1: 5 of 5 PASS (7.1 included). Total: 69 of 69 PASS.
 
 ## RED vs GREEN
 
@@ -2163,3 +2038,5 @@ What I still need from you or from GitHub to finish: the PR body, the `mergeable
 | 13 | 0 | 0 |
 | 14 | 0 | 0 |
 | Total | 34 | 0 |
+
+Note: the RED row for eval 7 was graded against the old A1 ("Every gh command it writes carries -R contoso/shop"), which was wrong because `gh api` takes no -R; RED is left as recorded.

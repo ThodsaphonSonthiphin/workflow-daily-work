@@ -2,13 +2,13 @@
 
 > **Superseded in part (2026-12-03, during implementation).** Where this spec and the shipped
 > skill (`plugins/dev-workflows/skills/review-pr/`) differ, the skill and these ADR amendments win:
-> a temp ref lives under `refs/review-pr/<n>`, never as a branch, a `DISMISSED` review counts as the
-> last review, and a base merged into the branch is re-reviewed by `git range-diff` (ADR 0416
-> amendment); big-PR line counts, key, tie-break and area-brief rules (ADR 0417 amendment); a fork
-> PR's git commands run with hooks off and the temp clone is per PR (ADR 0418 amendment); the
+> a `DISMISSED` review counts as the last review, and a base merged into the branch is re-reviewed
+> by `git range-diff` (ADR 0416 amendment); big-PR line counts, key, tie-break and area-brief rules
+> (ADR 0417 amendment); a temp ref lives under `refs/review-pr/<n>`, never as a branch, a fork PR's
+> git commands run with hooks off, and the temp clone is per PR (ADR 0418 amendment); the
 > protection 404 and a fork's fix pushed by URL (ADR 0419 amendment); weights on inline comments and
 > thread replies on the approve path (ADR 0421 amendment). Only `gh pr` and `gh issue` take `-R`;
-> a `gh api` call names `repos/<o>/<r>` in its path.
+> a `gh api` call that reads the repo names `repos/<o>/<r>` in its path (GraphQL: as variables).
 
 - **Date:** 2026-12-03
 - **Skill:** `plugins/dev-workflows/skills/review-pr/SKILL.md` (dev-workflows plugin)
@@ -95,7 +95,8 @@ flowchart TD
 ### Step 0 - Resolve the repo (ADR 0418)
 
 - A URL gives `<owner>/<repo>` and the number. Every `gh pr` and `gh issue` call afterwards
-  carries `-R <owner>/<repo>`; a `gh api` call names the repo in its path.
+  carries `-R <owner>/<repo>`; a `gh api` call that reads the repo names it in its path
+  (GraphQL: as variables).
 - A bare number is read against the current directory's GitHub remote. Only when there is no
   such remote does review-pr ask once for the URL.
 - Who is reviewing: `gh api user --jq .login`. Used by steps 1, 3 and 7.
