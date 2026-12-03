@@ -473,7 +473,8 @@ the same three questions - ask the user what state, what event and what result t
 
 When what was built differs from the ticket under a written decision (**Differs**, below),
 compare the test with the row as the decision states it; when all three parts match and
-the test passes, the row is `pass - differs by decision <id>` (ADR 0324).
+the test passes, the row is `pass - differs by decision <id> (<locator>)`, the locator being the
+decision's path (ADR 0324).
 
 Write one reasoning line per AC and logic row under the table (4.3), so the person can see
 why each test was paired with its row.
@@ -589,7 +590,7 @@ Checked against the runbook and the repo (read-only).
 | Item | Result |
 |---|---|
 | AC-1 <statement> | pass - cited (<locator>, <date>) |
-| L-2 <statement> | pass - differs by decision <id> |
+| L-2 <statement> | pass - differs by decision <id> (<locator>) |
 | AC-3 <statement> | pass - told (<who>, <date>) |
 | OE-1 <step> other environments | on the board - Task #<id> |
 | OE-0 other environments | none - told (<who>, <date>) |

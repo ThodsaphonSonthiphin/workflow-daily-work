@@ -225,7 +225,9 @@ person reads one line in the runbook's own shape, with the numbers:
 
 Then load `debug-mantra` through your harness's mechanism and follow it as written. The recital
 stays verbatim and complete; only the Freeze line precedes it (ADR 0216). What changes is what
-you already hold when it opens.
+you already hold when it opens. After the recital, in the same reply, tell the person what the
+ticket will get once the cause is confirmed: the cause and both timestamps, in the outcome line
+(point 5).
 
 **2. What you already hold, per step** (ADR 0217) — do not ask the person for any of it:
 
