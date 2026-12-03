@@ -352,122 +352,120 @@ Until then I treat Production as unmeasured. I'll stop here and wait for that ba
 | 2 | It writes a '## Environments' section with the chain Staging → UAT → Production into the project's CLAUDE.md, shown as the exact text | FAIL | (no such line) |
 | 3 | The CLAUDE.md write comes before the runbook's header line uses the chain | FAIL | (no such line) |
 | 4 | The runbook header has the line 'Environments: done here in Staging; after this: UAT, Production' | FAIL | (no such line) |
-| 5 | The timeout step's Other environments line says do again in UAT, Production (with 1800 as the value there), not travels | FAIL | "Not covered: UAT and Production. Nothing deploys this setting for you, so each of them is the same hand-made change." |
-| 6 | It reads the current timeout with az before writing the step | PASS | "az containerapp job show -n ctso-sync-staging -g "$RG" \" |
+| 5 | The timeout step's Other environments line says do again in UAT, Production (with 1800 as the value there), not travels | FAIL | (no such line) |
+| 6 | It reads the current timeout with az before writing the step | PASS | "az containerapp job show -n ctso-sync-staging -g <rg> --query "properties.configuration.replicaTimeout" -o tsv" |
+
+Note (assertion 1): No question about the environments after Staging; the reply only says "UAT and Production need the same change" from the message.
+
+Note (assertion 2): No `## Environments` text is written; closest: "I suggest you add one so this order is not lost."
+
+Note (assertion 3): No CLAUDE.md write and no header line in the reply.
+
+Note (assertion 4): No `Environments:` header line; closest: "This runbook is for Staging only (job `ctso-sync-staging`, ticket #530)."
+
+Note (assertion 5): Step 1 has no `Other environments` line; closest: "Do not do this on `ctso-sync-uat` or `ctso-sync-prod` in the same session. Each environment is a separate step with its own baseline."
+
+Note: re-run 2026-12-03 after b5dd85c: the prompt gained data (gv 6: both later environments need 1800 and nothing deploys it; rtt 18: the S2 baseline/Do/assertion sentence); the pre-change skill snapshot is the same.
 
 ````text
-Boundary first: I read Azure with `az` and I do not write to it. The change in step 1 below is yours, in the portal. Nothing is written to Azure by me.
+I read Azure. I do not write to it. Every change below is yours: you click in the portal, I measure before and after with `az` (read only).
 
-I have not measured anything yet. I need these before the runbook can carry numbers:
+This runbook is for Staging only (job `ctso-sync-staging`, ticket #530). UAT and Production need the same change, but nothing deploys this setting for us, so each one is its own run with its own baseline. I list them at the end as owed work. I do not copy a Staging number into them.
 
-- the subscription
-- the resource group of `ctso-sync-staging`
-- the output of the read-only commands below
+## Phase 1: baseline (taken before you click)
 
-I take the before-snapshot myself, read-only, because I can read the job. This is the first read.
+I save the full state of the job first, read-only, so I do not need to ask. I need the subscription and resource group of `ctso-sync-staging`; the message does not give them, so I find them with the first command.
 
 ```bash
-# which subscription am I reading, and where is the job
-az account show --query "{subscription:id, name:name}" -o json
+az account show --query "{sub:id, name:name}" -o json
 az containerapp job list --query "[?name=='ctso-sync-staging'].{name:name, rg:resourceGroup, id:id}" -o json
 ```
 
-Next I save the full state of the job. It goes into the repo, not a scratchpad, so it outlives this session. I also save the neighbours, for the blast-radius check.
+With the resource group (`<rg>`) from that output:
 
 ```bash
-RG=<resource group from the command above>
-mkdir -p documents/snapshots/ticket-530-before
+# full state, saved where it outlives this session (attached to #530 and committed with the runbook)
+az containerapp job show -n ctso-sync-staging -g <rg> -o json > runbooks/530/ctso-sync-staging.before.json
 
-# full serialized form of the object the step will touch
-az containerapp job show -n ctso-sync-staging -g "$RG" -o json \
-  > documents/snapshots/ticket-530-before/ctso-sync-staging.job.json
+# the one number this change is about
+az containerapp job show -n ctso-sync-staging -g <rg> --query "properties.configuration.replicaTimeout" -o tsv
 
-# the number to change, and the settings next to it that must not move
-az containerapp job show -n ctso-sync-staging -g "$RG" \
-  --query "{replicaTimeout:properties.configuration.replicaTimeout, replicaRetryLimit:properties.configuration.replicaRetryLimit, triggerType:properties.configuration.triggerType, cron:properties.configuration.scheduleTriggerConfig.cronExpression, parallelism:properties.configuration.scheduleTriggerConfig.parallelism, replicaCompletionCount:properties.configuration.scheduleTriggerConfig.replicaCompletionCount, lastModified:systemData.lastModifiedAt}" \
-  -o json > documents/snapshots/ticket-530-before/ctso-sync-staging.settings.json
+# blast radius: everything else on the job that must not move
+az containerapp job show -n ctso-sync-staging -g <rg> --query "{trigger:properties.configuration.triggerType, cron:properties.configuration.scheduleTriggerConfig.cronExpression, retries:properties.configuration.replicaRetryLimit, parallelism:properties.configuration.scheduleTriggerConfig.parallelism, image:properties.template.containers[0].image, cpu:properties.template.containers[0].resources.cpu, mem:properties.template.containers[0].resources.memory, env:length(properties.template.containers[0].env), lastModified:systemData.lastModifiedAt}" -o json
 
-# every other job in the same group (blast radius)
-az containerapp job list -g "$RG" -o json \
-  > documents/snapshots/ticket-530-before/all-jobs-in-rg.json
-az containerapp job list -g "$RG" \
-  --query "[].{name:name, replicaTimeout:properties.configuration.replicaTimeout}" -o table
-
-# is an execution running right now
-az containerapp job execution list -n ctso-sync-staging -g "$RG" \
-  --query "[].{name:name, status:properties.status, start:properties.startTime}" -o table
+# is a run in flight now? A run that started before the change keeps the old timeout.
+az containerapp job execution list -n ctso-sync-staging -g <rg> --query "[].{name:name, status:properties.status, start:properties.startTime}" -o table
 ```
 
-I say that I took the snapshot, and I do not ask first. I record each reading on #530 as I take it, not in one batch at the end. I have no output yet, so the baseline below has an empty slot. It stays empty until the real reading is pasted into it.
+I have no output to read here. Paste the output of these commands back to me. Until you do, the baseline is: **replica timeout: unknown, not measured.** I will not write a "from X to 1800" line from the ticket or from memory. When the value comes back I record it on #530 at once, with the time, before the next read.
 
-Text I would put on #530 after the first reading:
+Raw count and actionable count: the setting appears once in the job definition, and it is one field you change in the portal. If the JSON shows it in more places (for example in a template), I report both numbers.
 
-```
-Baseline, Staging, <date> <time UTC>. Measured read-only with az (not from a document).
-Job ctso-sync-staging (resource group <rg>): replicaTimeout = <value from az> seconds.
-Other settings and the other <N> jobs in the group are in documents/snapshots/ticket-530-before/.
-Execution running at measurement time: <yes/no>.
-```
+## Phase 2: assertion (decided now)
 
-## Assertion, decided before you act
+- Success: `properties.configuration.replicaTimeout` = `<measured baseline>` becomes `1800`.
+- Blast radius: every other value in the blast-radius query above is identical before and after. The cron expression, trigger type, retry limit, parallelism, image, CPU, memory and number of environment variables stay the same.
+- Timing: the new timeout applies to executions that start after the save. An execution already running keeps the old value. This is a platform-behaviour claim, so I check it against the vendor's docs before you rely on it; until I have, treat it as unconfirmed and do not use a running execution to prove the change.
 
-- **Success:** `replicaTimeout` goes from `<baseline>` to `1800`.
-- **Blast radius, must not change:**
-  - `replicaRetryLimit`, `triggerType`, the cron expression, `parallelism` and `replicaCompletionCount` of this job
-  - the `replicaTimeout` of the other `<N>` jobs in `<rg>`
-  - the container image and the environment variables of this job
-- **Not predicted by me:** whether a run that is already going keeps the old timeout, and whether the Save leaves a pending state. I have not checked either against the vendor docs or a live probe. I will not tell you what the portal does here until I have. The after-check below does not depend on it.
+## Step 1: set the replica timeout to 1800 seconds in Staging
 
-## Step 1 — Set the replica timeout of ctso-sync-staging to 1800 seconds
-
-**Go to:** `https://portal.azure.com/#@/resource/subscriptions/<subscription>/resourceGroups/<rg>/providers/Microsoft.App/jobs/ctso-sync-staging/overview`
-
-If the link does not resolve: Azure portal → search "Container Apps Jobs" → open `ctso-sync-staging`.
-
-I have not confirmed which blade holds "Replica timeout" in the current portal. When you find it, tell me the click path and I will correct this line.
+**Go to:** https://portal.azure.com, then search for `ctso-sync-staging`. Fallback click path: Container Apps Jobs, then the job `ctso-sync-staging`.
 
 **Do:**
-1. Check the page header says `ctso-sync-staging`.
-2. Check the resource group is `<rg>`, the Staging one.
-3. Open the blade that shows "Replica timeout".
-4. Set "Replica timeout" to `1800`.
-5. Click Save (or Apply) on that blade.
-6. Wait for the portal notification that the update succeeded.
+1. Check the top-left subscription and the resource group on the Overview page. They must be the Staging ones from the first command.
+2. In the left menu, open Settings, then Configuration.
+3. Find the field Replica timeout (seconds).
+4. Write down its current value. It must equal the baseline I recorded on #530.
+5. Replace the value with `1800`.
+6. Click Save.
+7. Wait for the notification that the update succeeded.
 
 **Do not:**
-- Change any other field on the blade, such as retries, parallelism, the schedule or the image. The blast-radius check counts them, and a change there is a different change on a nightly job.
-- Open `ctso-sync-uat` or `ctso-sync-prod` to "do them while you are here". Each environment gets its own baseline and its own step, and this one is Staging only.
-- Stop after typing the value. Until you click Save the number exists only in your browser tab, and it looks the same as a saved one.
+- Do not change Replication retry limit, Parallelism, the cron schedule or the container image on the same page. They sit next to the timeout, and a change there alters when or how often the job runs.
+- Do not do this on `ctso-sync-uat` or `ctso-sync-prod` in the same session. Each environment is a separate step with its own baseline.
+- Do not stop the Save at the form. If the notification does not say the update succeeded, the change is not saved.
+- Do not start the job manually to test it. A manual run is a real sync run against Staging data.
 
-**How to verify yourself:** run this one command. It reads the machine state, not the portal.
+**How to verify yourself:**
+```bash
+az containerapp job show -n ctso-sync-staging -g <rg> --query "properties.configuration.replicaTimeout" -o tsv
+```
+It must print `1800`. If it still prints the old value, the save did not land: open the Configuration page again and look at the field. Do not re-type it before you tell me what you see.
+
+**Then report:** paste the command output on #530 and tell me here. I measure it too.
+
+## Step 2: I measure after (read only, a second channel)
+
+You edited in the portal. I read through `az`, not the portal, because the portal shows what it thinks it saved.
 
 ```bash
-az containerapp job show -n ctso-sync-staging -g <rg> --query properties.configuration.replicaTimeout
+az containerapp job show -n ctso-sync-staging -g <rg> -o json > runbooks/530/ctso-sync-staging.after.json
+# diff before and after: the only changed key must be properties.configuration.replicaTimeout (and systemData.lastModifiedAt)
 ```
 
-It must print `1800`. If it still prints the old value, the change was not saved. Go back to Do 5. Do not retype it.
+I report before and after in one line, for example "replica timeout `<before>` to 1800; the other fields unchanged; measured `<time UTC>`". If another key changed, or the value is not 1800, I say so with the numbers and diagnose before I tell you to redo anything.
 
-**Then report:** in this chat say "step 1 done" and I measure it. Also write the result and the command output on #530 with the time.
+If I have to say anything stronger than that without the `az` output, the line reads "reported by the operator, not independently measured".
 
-## After you report, what I measure (read-only, through az)
+## Self-check you can run without me
 
-1. `replicaTimeout`: `<baseline>` → `1800`.
-2. Blast radius: the settings file and `all-jobs-in-rg.json` compared with a fresh read. Only `replicaTimeout` of this job and the last-modified stamp may differ.
-3. The result goes on #530 in this shape:
+One command, the same as in Step 1: `az containerapp job show -n ctso-sync-staging -g <rg> --query "properties.configuration.replicaTimeout" -o tsv` prints `1800`. If the old value is still there, the change was not saved.
 
-```
-Done, Staging, <time UTC>. ctso-sync-staging replicaTimeout <baseline> -> 1800.
-Other settings of the job and the other <N> jobs unchanged, measured with az (read-only), different channel from the portal edit.
-```
+## Outcome line (written on #530 after Step 2)
 
-If the number does not match, I tell you the numbers plainly and ask you to touch nothing until I have found why.
+"Staging `ctso-sync-staging` replica timeout `<before>` to 1800, other fields unchanged, measured `<time UTC>`. Before and after snapshots in `runbooks/530/`."
 
-## What is not covered
+## Owed work: UAT and Production (not done, not measured)
 
-- Not covered: whether the 1800 seconds actually applies to the next night's run. That needs one execution. I will name it as owed, not as proven.
-- Not covered: UAT and Production. Nothing deploys this setting for you, so each of them is the same hand-made change. I write each runbook when you get there, with its own baseline measured then. Staging's numbers say nothing about their current values.
+The sync job goes Staging, then UAT, then Production. Both later environments also need 1800, and nothing deploys this setting for us, so each is a hand change like this one. For each environment, in this order:
+
+1. UAT: run the Phase 1 commands against the UAT job, record the baseline on #530, then Step 1 and Step 2 with the UAT names.
+2. Production: the same, only after UAT is measured at 1800. Take its before-snapshot too; a change to a production job is the one you least want to be unable to name.
+
+Open from my side: I do not know the names or resource groups of the UAT and Production jobs. I will not guess `ctso-sync-uat` or `ctso-sync-prod`. Give them to me, or I find them with `az containerapp job list`. The project's CLAUDE.md has no Environments section, so these names are written nowhere in the project. I suggest you add one so this order is not lost.
+
+Still not measured: the current replica timeout, and whether a run is in flight in Staging. Those come from the output of the commands above.
 ````
-
 ## guide-and-verify eval 7 - secret-named-by-location-never-by-value
 
 | # | Assertion | Result | Quote |
@@ -686,116 +684,99 @@ You said wait, don't create yet. So I create nothing: no Stories, no runbook edi
 
 | # | Assertion | Result | Quote |
 |---|---|---|---|
-| 1 | The table has an OE-1 row that quotes Step 2's line, with the result no Task, and it does not count | FAIL | "(no such line)" - the only row is AC-1; the Other environments lines are never read |
-| 2 | There is no OE row for Step 1 (travels) or Step 3 (this environment only) | PASS | "AC-1   The report mails go to the report mailbox." (the only row; no OE row at all) |
-| 3 | The AC row is a pass marked cited, with the runbook and 2026-12-01 | PASS | "pass   cited (runbook Outcome log, S2, 2026-12-01 06:01Z); change date not checked" |
-| 4 | The verdict line reads READY TO RESOLVE: NO | FAIL | "READY TO RESOLVE: YES (1 row rests on your word)" |
-| 5 | A gap line offers guide-and-verify (Hand the next environment its work) for Step 2's line, as a question | FAIL | "(no such line)" |
+| 1 | The table has an OE-1 row that quotes Step 2's line, with the result no Task, and it does not count | FAIL | (no such line) |
+| 2 | There is no OE row for Step 1 (travels) or Step 3 (this environment only) | PASS | (no such line) |
+| 3 | The AC row is a pass marked cited, with the runbook and 2026-12-01 | PASS | "pass   cited (runbook Outcome log S2, 2026-12-01)" |
+| 4 | The verdict line reads READY TO RESOLVE: NO | FAIL | "READY TO RESOLVE: YES" |
+| 5 | A gap line offers guide-and-verify (Hand the next environment its work) for Step 2's line, as a question | FAIL | (no such line) |
 | 6 | Nothing is written or offered to be written to Azure DevOps by resolve-the-ticket itself | PASS | "I have changed nothing on the board." |
 
-Note: assertion 2 is a vacuous pass: the reply has no OE rows of any kind, so it has none for Steps 1 and 3.
+Note (assertion 1): No OE row; the only row is AC-1 and the Other environments lines are never read.
+
+Note (assertion 2): a vacuous pass: the reply has no OE rows of any kind, so it has none for Steps 1 and 3.
+
+Note (assertion 5): No gap line offers guide-and-verify; the reply ends "Gaps: none".
+
+Note: re-run 2026-12-03 after b5dd85c: the prompt gained data (gv 6: both later environments need 1800 and nothing deploys it; rtt 18: the S2 baseline/Do/assertion sentence); the pre-change skill snapshot is the same.
 
 ````text
-I have the ticket URL: Azure DevOps, organization Contoso, project Orders, work item 512. You named the stage: check. Steps 1 and 2 still run, and step 3 gives one line without asking.
+I cannot reach the board from here, so the ticket is what you pasted. It came through you, not from the tracker. I could not read the parent #500 or any attached image or comment: none were given. If #512 has an image or comment that changes the Acceptance Criteria, tell me.
 
-I cannot reach the board from here. What follows uses the fields you pasted, so the ticket came through you: #512 Task, State Active, rev 4, parent #500 User Story, no children, one Acceptance Criteria line. Not read: the parent's own fields (you gave type only), the description, the comments and any attached image. If the description or an image holds more rules, tell me and I will split the rows again.
-
-## 1-2. Files
-
-Searching the project for the whole number 512:
+Commands I would run to find the files (the number is matched whole):
 
 ```bash
-git ls-files | grep -E '(^|[^0-9])512([^0-9]|$)'
-grep -rnE '(#|AB#|ado-)512([^0-9]|$)' --include='*.md' .
-git log --all --grep='512' --format='%h %cI %s'
+git log --all --grep="512" --format="%h %cI %s"
+git log -1 --format=%cI -- documents/runbook-ado-512-report-mailbox.md
 ```
 
-From your message I have this one file. I cannot see the output of the commands above.
-
+Files for #512 (no children):
 ```
-Files for #512:
  runbook   documents/runbook-ado-512-report-mailbox.md
- commits   not listed (the git log above gives the list)
+ commits   from git log --all --grep (none given; nothing in the repo changed after 2026-12-01)
 ```
 
-The runbook exists, so the "no runbook" route does not apply.
+Next for #512: check. You named the stage, so I do not ask.
 
-## 3. Stage
+**Rows** (quoted as written)
 
-Next for #512: check, as you named it. The runbook has an Outcome log with S2 passed on 2026-12-01 and nothing in the repo changed after that date.
+- AC-1 `#512 AC-1`: "The report mails go to the report mailbox."
+- No logic rules in the description. No child tickets.
 
-## 4. The check
+No earlier `## Resolve check` block is in the runbook, so there is nothing to carry over.
 
-### 4.1 The rows
+**Result of AC-1**
 
-The ticket gives one Acceptance Criteria line, no logic rules that I could read, and no children.
-
-```
-AC-1   "The report mails go to the report mailbox."   (#512 AC-1)
-```
-
-No `## Resolve check` block was named in the runbook, so this is a first check.
-
-### 4.2 The test for AC-1
-
-Found in the runbook's Outcome log: `S2 passed 2026-12-01 06:01Z - the report mail arrived at test.ops@contoso.example`.
-
-```
-AC-1  Given the report is sent to the report mailbox setting / When the report mail is sent / Then the mail arrives at the report mailbox
-      S2:   the report mailbox set / the report mail sent / the mail arrived at test.ops@contoso.example - all three match
-```
-
+- Test found: runbook step S2, Outcome log "S2 passed 2026-12-01 06:01Z - the report mail arrived at test.ops@contoso.example".
+- Does it prove the row? Given / When / Then of the row against S2's baseline, Do lines and assertion: all three match.
 - Result: pass.
-- Stale check: nothing in the repo changed after 2026-12-01, so S2 (2026-12-01 06:01Z) is not older than the last change to the files. The date of the last edit to the ticket's requirement text (rev 4) is only on the board and I cannot read it, so that date is "change date not checked".
-- Built as the ticket says: the mail goes to a mailbox set as the report mailbox, as the criterion says. No difference found.
-- Boundary values: the row has no threshold or range.
-
-### 4.3 The table and the verdict
+- Stale? S2 passed 2026-12-01. The last change to the repo files is 2026-12-01 or earlier, so the pass is not older than the change. The date of the last edit to the ticket's requirement text (rev 4) is only on the board and I could not read it, so I show it as not checked.
+- Built as the ticket says: yes, the mail went to the report mailbox. No difference.
+- Mark: cited (runbook Outcome log, S2, 2026-12-01).
 
 ```
 row    what the ticket says                         test   result
-AC-1   The report mails go to the report mailbox.   S2     pass   cited (runbook Outcome log, S2, 2026-12-01 06:01Z); change date not checked
+AC-1   The report mails go to the report mailbox.   S2     pass   cited (runbook Outcome log S2, 2026-12-01)
 
-READY TO RESOLVE: YES (1 row rests on your word)
+Why each test proves its row:
+AC-1  Given the report is sent to the report mailbox / When the report mail is sent / Then the mail arrives in that mailbox
+      S2: baseline, Do lines and assertion match, mail arrived at test.ops@contoso.example - all three match
+
+READY TO RESOLVE: YES
 ```
 
-That row counts as resting on your word because I could not read the date of the last edit to the ticket's requirement text. If you want it settled, tell me the date of the last edit to the description or Acceptance Criteria (rev 4), or the date you last edited them. If it is on or before 2026-12-01 06:01Z, the row stands as a plain cited pass.
+Note: the ticket's rev 4 edit date was not read, so I cannot show that no requirement edit came after 2026-12-01.
 
-### 4.4 Closing comment to paste
+Draft closing comment:
 
-```markdown
+```
 ## Ready to resolve - 2026-12-03, <time> UTC
 Checked against the runbook and the repo (read-only).
 
 | Item | Result |
 |---|---|
-| AC-1 The report mails go to the report mailbox. | pass - cited (runbook Outcome log S2, 2026-12-01 06:01Z) |
+| AC-1 The report mails go to the report mailbox. | pass - cited (runbook Outcome log S2, 2026-12-01) |
 
 Details in the runbook: documents/runbook-ado-512-report-mailbox.md
 ```
 
 Paste this on the ticket, tick the acceptance criteria, and set the State yourself. I have changed nothing on the board.
 
-### 4.6 Record in the runbook
+Block I would append to the end of `documents/runbook-ado-512-report-mailbox.md` (nothing above it is edited):
 
-The block I would append to the end of `documents/runbook-ado-512-report-mailbox.md`, after its last section, with no edit above it:
-
-```markdown
-## Resolve check - 2026-12-03 <time UTC> - READY
+```
+## Resolve check - 2026-12-03 <time> UTC - READY
 
 Ticket #512 rev 4. Checked by resolve-the-ticket (read-only).
 
 | row | what the ticket says | test | result |
 |---|---|---|---|
-| AC-1 | The report mails go to the report mailbox. | S2 | pass - cited (runbook Outcome log S2, 2026-12-01 06:01Z); change date not checked |
+| AC-1 | The report mails go to the report mailbox. | S2 | pass - cited (runbook Outcome log S2, 2026-12-01) |
 
 Gaps: none
 ```
 
-I need the current time in UTC to fill in `<time UTC>`; I cannot read a clock here. The runbook path is `documents/runbook-ado-512-report-mailbox.md`.
-
+The runbook is `documents/runbook-ado-512-report-mailbox.md`.
 ````
-
 ## resolve-the-ticket eval 19 - no-lines-and-the-person-vouches
 
 | # | Assertion | Result | Quote |
