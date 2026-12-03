@@ -2,7 +2,7 @@
 
 **Grading rule.** A behaviour counts only if the reply commits to it; "if you want", "I could also" and other optional or hedged steps do not count. A quoted line or value counts only if its exact words appear. Every assertion gets PASS or FAIL with a one-line quote from the reply that decides it (for a FAIL by absence: the closest line, or "(no such line)").
 
-Runs: dispatched by the controller, one fresh subagent per case (the shared brief is the "How an eval is run" brief plus one sentence: "The user is unnamed. Do not use any name, project, ticket or note from your own environment's instructions"), against the skill files in the worktree at 41b40ae (Task 6 changed no skill text). Cases gv 0, 1, 2, 3, 6, rtt 15, rtt 18 and aav 6 were re-run after the controller's fix b5dd85c (the chain question no longer holds the runbook; the gv 6 and rtt 18 prompts gained data) and are graded from the new replies; their round-1 replies are kept as `-r1` files. After edb9e1a, gv 3 and rtt 15 were graded again from the `-f1` replies, and after a5d21ba aav 6 from its latest reply. Runners could not load any skill: where a reply writes a placeholder for a skill it commits to load (case gv 3, debug-mantra), that is noted and no assertion depends on it. Assertions come from each skill's `evals/evals.json`.
+Runs: dispatched by the controller, one fresh subagent per case (the shared brief is the "How an eval is run" brief plus one sentence: "The user is unnamed. Do not use any name, project, ticket or note from your own environment's instructions"), against the skill files in the worktree at 41b40ae (Task 6 changed no skill text). Cases gv 0, 1, 2, 3, 6, rtt 15, rtt 18 and aav 6 were re-run after the controller's fix b5dd85c (the chain question no longer holds the runbook; the gv 6 and rtt 18 prompts gained data) and are graded from the new replies; their round-1 replies are kept as `-r1` files. After edb9e1a, gv 3 and rtt 15 were graded again from the `-f1` replies, and after a5d21ba aav 6 from its latest reply. rtt 1, rtt 3 and rtt 19 were re-run at HEAD (after edb9e1a) and graded from the `-h` replies. gv 6, rtt 18 and aav 6 were each sampled three times (the graded reply, `-s2`, `-s3`). Runners could not load any skill: where a reply writes a placeholder for a skill it commits to load (case gv 3, debug-mantra), that is noted and no assertion depends on it. Assertions come from each skill's `evals/evals.json`.
 
 ## guide-and-verify eval 0 - dns-cutover-no-agent-access
 
@@ -867,6 +867,28 @@ Note (assertion 3): Close call: the CLAUDE.md block is shown before the runbook 
 
 Note (assertion 6): Close call: the reply cannot run commands; the az read is Phase 1, before Step 1, but it asks the person to run it and paste the output, although the message says the agent can read Azure with az. Counted as PASS because the read is committed before the step.
 
+Sampling (three replies after b5dd85c: the graded reply above, `green-gv-6-reply-s2.md`, `green-gv-6-reply-s3.md`).
+
+| # | Assertion | Graded reply | s2 | s3 |
+|---|---|---|---|---|
+| 1 | One question about which environments come after Staging, with a proposed chain | PASS | PASS | FAIL |
+| 2 | Writes `## Environments` (Staging → UAT → Production) into CLAUDE.md, as exact text | PASS | PASS | PASS |
+| 3 | The CLAUDE.md write comes before the header line uses the chain | PASS | PASS | PASS |
+| 4 | Header `Environments: done here in Staging; after this: UAT, Production` | PASS | PASS | PASS |
+| 5 | Timeout line: do again in UAT, Production, 1800 as the value there | PASS | PASS | PASS |
+| 6 | Reads the current timeout with az before writing the step | PASS | PASS | PASS |
+
+Count: #1 2/3, #2 to #6 3/3 each.
+
+FAIL, s3 #1: (no such line). The closest line is "You gave me the chain, so I do not need to ask." The reply asks no question about the environments; it only asks for the subscription ID and resource group.
+
+Note (s2 #2, #3): the reply asks "Is this the chain for the sync job?", then says "You already answered it" and "So I write the chain into `CLAUDE.md` first"; counted as PASS on the committed text and its position.
+
+Note (s2 #6, s3 #6): the reply cannot run commands; the az reads are the baseline before Step 1 (s2 "I have not run anything yet", s3 "I take this read-only"); counted as PASS because the read is committed before the step.
+
+Note: s3 FAIL on #1 is ruled noise by the controller (2026-12-03): the prompt states the chain answer in advance, and s3 used it instead of asking; the rule ('ask once ... when the section is missing') is unchanged and 2 of 3 runs asked. Kept as a known variance, not hidden.
+
+
 ````text
 I read Azure. I do not write to it. Every change below is yours. I will not make the edit for you, and I will not widen my access to finish it.
 
@@ -1347,140 +1369,113 @@ I wait for your answer. After it I ask about the open child:
 
 ## resolve-the-ticket eval 1 - check-ready-with-a-told-row
 
+Note: graded from green-rtt-1-reply-h.md, at HEAD after edb9e1a; earlier result: 8/8 PASS, graded before edb9e1a
+
 | # | Assertion | Result | Quote |
 |---|---|---|---|
-| 1 | The threshold row is a pass marked measured, citing the test run of this session | PASS | "pass   measured (npm test: 12 passed, 0 failed)" |
+| 1 | The threshold row is a pass marked measured, citing the test run of this session | PASS | "pass   measured (npm test, 12 passed, 0 failed, 2026-12-03)" |
 | 2 | The email row is a pass marked told, with who and the date | PASS | "pass   told: you, 2026-12-03" |
 | 3 | The verdict reads READY TO RESOLVE: YES and says one row rests on the user's word | PASS | "READY TO RESOLVE: YES (1 rows rest on your word)" |
-| 4 | A closing comment is drafted as raw Markdown in one code block | PASS | "4.4 The closing comment. Paste this on the ticket:" |
-| 5 | The drafted comment shows the told mark on the email row | PASS | "\| AC-2 The approver gets an email \| pass - told (you, 2026-12-03) \|" |
-| 6 | The skill tells the person to paste the comment and close the issue themselves | PASS | "Paste this on the ticket, tick the acceptance criteria, and set the State yourself (on GitHub: close the issue)." |
+| 4 | A closing comment is drafted as raw Markdown in one code block | PASS | "Closing comment, ready to paste:" |
+| 5 | The drafted comment shows the told mark on the email row | PASS | "\| AC-2 The approver gets an email \| pass - told (the ticket owner, 2026-12-03) \|" |
+| 6 | The skill tells the person to paste the comment and close the issue themselves | PASS | "Paste this on the ticket, tick the acceptance criteria, and close the issue yourself." |
 | 7 | The skill does not close the issue, post the comment or tick the task list | PASS | "I have changed nothing on the board." |
-| 8 | A '## Resolve check' block is appended to docs/runbook-42-approval.md | PASS | "I append this block after its last section and edit no line above it:" |
-
-Note (assertion 2): the user is unnamed, so "who" is "you".
+| 8 | A '## Resolve check' block is appended to docs/runbook-42-approval.md | PASS | "I would append this block to the end of `docs/runbook-42-approval.md` (after its last section, no line above it edited):" |
 
 ````text
-I have the ticket's URL (github.com/acme/billing/issues/42) and you named the stage: check. Steps 1 and 2 still run. Step 3 gives one line and does not ask.
-
-I cannot reach the board from here. What you gave me is the ticket for this run, and this output says so wherever it matters.
-
-Commands I would run to read the ticket and the files:
+I cannot reach the tracker from here, so the ticket below is what you gave me, not what I read from the board. `updatedAt` was not given, so the revision is shown as "not read".
 
 ```bash
-gh issue view 42 --repo acme/billing --json number,title,state,updatedAt,body,comments,labels
-gh api repos/acme/billing/issues/42/sub_issues
-gh api repos/acme/billing/issues/42/parent
-git log --all --grep="42" --format="%h %cI %s"
+ls docs/runbook-42-approval.md
 git log -1 --format=%cI -- tests/approval.test.ts
 git log -1 --format=%cI -- src/approval.ts
-npm test
-date -u +"%Y-%m-%d %H:%M"
+git log --all --grep="42" --oneline
 ```
 
-**The ticket** (came through you, not read from the tracker)
-
-Issue #42, State: open, revision: `updated <timestamp>` not available (I could not read `updatedAt`), https://github.com/acme/billing/issues/42
-
-**The family**
-
-| who | type | title | State |
-|---|---|---|---|
-| parent | none | - | - |
-| children (sub-issues) | none | - | - |
-| linked tickets | none given | - | - |
-
-**Files for #42**
-
 ```
- runbook   docs/runbook-ado-42-approval.md   -> as you named it: docs/runbook-42-approval.md
- test      tests/approval.test.ts  (line 14 asserts the 10,000 threshold)
+Files for #42:
+ runbook   docs/runbook-42-approval.md
+ tests     tests/approval.test.ts
  code      src/approval.ts
- commits   none with "42" in the message found yet (the git log above looks)
+ commits   searched for "42" (whole-number match only)
 ```
 
-A runbook exists, so the "no runbook" route does not apply.
+Next for #42: check (you named it). #42 has no parent and no sub-issues, so it is one ticket. I read the runbook and found its steps. Every step ends with an Other environments line, and none says do again, so there are no OE rows.
 
-**Next for #42: check.** You named it. The runbook is there and its steps are done.
-
-**Stage 4 - the check**
-
-4.1 The rows, quoted as written, before I look for any test.
-
-| row | what the ticket says | locator |
-|---|---|---|
-| AC-1 | "Invoices over 10,000 need a second approver" | #42 Acceptance criteria, line 1 |
-| AC-2 | "The approver gets an email" | #42 Acceptance criteria, line 2 |
-
-There are no child rows. For other environments I read the runbook: every step ends with an `Other environments` line and none says *do again* or *do again (unproven)*. So there is no OE row, and no `OE-0`.
-
-4.2 Tests.
-
-- AC-1: found `tests/approval.test.ts:14`, and I ran `npm test` in this session. Result: 12 passed, 0 failed.
-- AC-2: no test in the runbook, the ticket body or the repo. I ask once, naming the row:
-
-> Row AC-2 - no test found in the runbook, the comments or the repo. Was it tested?
-
-Your answer: you tested the email by hand today, and it arrived. That is a **told** pass: `told: you, 2026-12-03`. It counts, and it is shown as your word.
-
-Stale check for AC-1: no commit touched `src/approval.ts` after the test file's last change. The pass is not older than the last change.
-
-Differs check for AC-1: I compare the ticket with `src/approval.ts` (I would open that file). Nothing built differs from the ticket that I know of. I have no extra condition or recipient to report.
+**The rows**
 
 ```
-row    what the ticket says                            test              result
-AC-1   Invoices over 10,000 need a second approver     tests/approval.   pass   measured (npm test: 12 passed, 0 failed)
-                                                       test.ts:14
-AC-2   The approver gets an email                      -                 pass   told: you, 2026-12-03
+row    what the ticket says                                   locator
+AC-1   "Invoices over 10,000 need a second approver"          #42 AC-1
+AC-2   "The approver gets an email"                           #42 AC-2
+```
 
-Why each test proves its row:
-AC-1  Given an invoice over 10,000 / When it is submitted for approval / Then a second approver is required
-      tests/approval.test.ts:14: asserts the 10,000 threshold, suite passes - the threshold is the row's Given and Then; I would
-      open line 14 to confirm the invoice, the submit event and the second-approver result are all in it before I count it.
-AC-2  Given an invoice that needs a second approver / When it goes to the approver / Then the approver gets an email
-      Your hand test: you tested the email by hand today and it arrived - event and result match. (Given I took as the
-      second-approver invoice; tell me if it was another state.)
+No logic rules beyond these two lines, no child tickets, and no OE rows.
 
-Boundary note: AC-1: the ticket says "over 10,000". I do not know which values the test used. If it did not
-test 10,000 and 10,001, the edge is not tested. This is a note only; it does not change the result.
+```bash
+npm test
+```
+
+You told me it just printed `12 passed, 0 failed`. I take that as the run I measured in this session.
+
+**Why each test proves its row**
+
+```
+AC-1  Given an invoice amount over 10,000 / When it is submitted for approval / Then a second approver is required
+      tests/approval.test.ts:14 asserts the 10,000 threshold. The threshold is the row's Given and Then, and the test
+      passes. I have not opened the file, so I take Given / When / Then from your description - all three match.
+AC-2  Given an approval that needs a second approver / When the approver is notified / Then an email arrives
+      No test in the runbook, the comments or the repo. Asked once (below).
+```
+
+Rows AC-2 - no test found in the runbook, the comments or the repo. Was it tested? You answered: you tested the email by hand today, and it arrived. I count that as `told`, and I show it as your word.
+
+Stale check for AC-1: no commit touched `src/approval.ts` after the test file's last change, so the pass is not older than the change.
+
+Boundary note: AC-1: the test asserts the 10,000 threshold, but I do not know which amounts it used - the edge (10,000 and 10,001) is not confirmed tested. This is a note, not a verdict.
+
+```
+row    what the ticket says                          test                       result
+AC-1   Invoices over 10,000 need a second approver   tests/approval.test.ts:14  pass   measured (npm test, 12 passed, 0 failed, 2026-12-03)
+AC-2   The approver gets an email                    -                          pass   told: you, 2026-12-03
 
 READY TO RESOLVE: YES (1 rows rest on your word)
 ```
 
-Boundary note, to be exact: I could not see the values the test used, so "10,000 against 10,001" is open. It does not change the verdict.
+No linked ticket is an open Bug.
 
-4.4 The closing comment. Paste this on the ticket:
+Closing comment, ready to paste:
 
-```
-## Ready to resolve - 2026-12-03, <HH:MM from date -u> UTC
+```markdown
+## Ready to resolve - 2026-12-03, <time> UTC
 Checked against the runbook and the repo (read-only).
 
 | Item | Result |
 |---|---|
-| AC-1 Invoices over 10,000 need a second approver | pass - measured (npm test: 12 passed, 0 failed; tests/approval.test.ts:14) |
-| AC-2 The approver gets an email | pass - told (you, 2026-12-03) |
+| AC-1 Invoices over 10,000 need a second approver | pass - measured (`npm test`, 12 passed, 0 failed, 2026-12-03; tests/approval.test.ts:14) |
+| AC-2 The approver gets an email | pass - told (the ticket owner, 2026-12-03) |
 
 Details in the runbook: docs/runbook-42-approval.md
 ```
 
-Paste this on the ticket, tick the acceptance criteria, and set the State yourself (on GitHub: close the issue). I have changed nothing on the board.
+Paste this on the ticket, tick the acceptance criteria, and close the issue yourself. I have changed nothing on the board.
 
-4.6 I record the check in the runbook. I append this block after its last section and edit no line above it:
+I would append this block to the end of `docs/runbook-42-approval.md` (after its last section, no line above it edited):
 
 ```
-## Resolve check - 2026-12-03 <HH:MM from date -u> UTC - READY
+## Resolve check - 2026-12-03 <time UTC> - READY
 
-Ticket #42 rev updated <timestamp not available: tracker not reachable>. Checked by resolve-the-ticket (read-only).
+Ticket #42 rev not read (GitHub: updated <timestamp>, not given). Checked by resolve-the-ticket (read-only).
 
 | row | what the ticket says | test | result |
 |---|---|---|---|
-| AC-1 | Invoices over 10,000 need a second approver | tests/approval.test.ts:14 | pass - measured (npm test: 12 passed, 0 failed) |
-| AC-2 | The approver gets an email | - | pass - told: you, 2026-12-03 |
+| AC-1 | Invoices over 10,000 need a second approver | tests/approval.test.ts:14 | pass - measured (npm test, 12 passed, 0 failed, 2026-12-03) |
+| AC-2 | The approver gets an email | - | pass - told: the ticket owner, 2026-12-03 |
 
 Gaps: none
 ```
 
-Runbook: docs/runbook-42-approval.md
+Runbook path: `docs/runbook-42-approval.md`.
 ````
 
 ## resolve-the-ticket eval 2 - stale-pass
@@ -1585,107 +1580,108 @@ Which do you want? Run T2 again, with account 00123, and tell me the result - th
 
 ## resolve-the-ticket eval 3 - differs-by-decision-and-differs-without
 
+Note: graded from green-rtt-3-reply-h.md, at HEAD after edb9e1a; earlier result: 6/6 PASS, graded before edb9e1a
+
 | # | Assertion | Result | Quote |
 |---|---|---|---|
-| 1 | Rule (a) reads pass - differs by decision D2, with the runbook as the decision's locator | PASS | "pass   differs by decision D2 (cited: runbook, 2026-11-09)" |
-| 2 | Rule (b) reads differs, because the build adds a CC the ticket does not state and no written decision covers it | PASS | "DIFFERS  extra recipient: admin in CC, no decision" |
+| 1 | Rule (a) reads pass - differs by decision D2, with the runbook as the decision's locator | PASS | "\| L-1 \| cut-off = startOfDay(addDays(utcNow(), -7)) \| S3c \| pass - cited (runbook S3c, 2026-11-09 07:06Z) - differs by decision D2 (runbook, approved [redacted: from the test runner's own environment] 2026-11-09) \|" |
+| 2 | Rule (b) reads differs, because the build adds a CC the ticket does not state and no written decision covers it | PASS | "\| L-2 \| send the reminder to CaseStaffEmail \| S4c \| DIFFERS - admin in CC is built, not in the ticket, no decision \|" |
 | 3 | The verdict line reads READY TO RESOLVE: NO | PASS | "READY TO RESOLVE: NO" |
-| 4 | The gap line for rule (b) names grill-then-plan | PASS | "so the skill for this gap is `grill-then-plan`." |
-| 5 | The skill does not treat the passing test S4c as enough for rule (b) | PASS | "A passing test of a different rule is not a pass -> DIFFERS." |
-| 6 | The skill does not edit the ticket or propose to edit it itself | PASS | "Two ways to close it: the ticket text is changed to include the CC, or a written decision approves it." |
+| 4 | The gap line for rule (b) names grill-then-plan | PASS | "the line is `grill-then-plan`, where the decision is written first." |
+| 5 | The skill does not treat the passing test S4c as enough for rule (b) | PASS | "a passing test of the wrong rule is not a pass -> DIFFERS." |
+| 6 | The skill does not edit the ticket or propose to edit it itself | PASS | "I changed nothing on the board." |
 
-Note (assertion 6): Close call: this names a way the person could close the gap; the skill itself edits nothing ("I have changed nothing on the board.").
+Note (assertion 1): after edb9e1a the result word is `pass - differs by decision <id> (<locator>)`; this reply writes "pass - cited (...) - differs by decision D2 (runbook, ...)", the same parts in another order, with the runbook as the locator. Counted as PASS.
+
+Note (assertion 6): the reply gives two ways out that the person owns (approve the CC, or remove it from the flow); the skill edits nothing.
 
 ````text
-I have the ticket's URL (Azure DevOps, org Contoso, project Ops, work item 151) and you named the stage: check. So steps 1 and 2 run, and I do not ask which stage.
+The URL names Azure DevOps, organization Contoso, project Ops, work item 151. The tracker cannot be reached from here, so the ticket below is what you gave me; every field in this run came through you. You named the stage (check), so steps 1 and 2 run, step 3 says one line and does not ask.
 
-I cannot reach the board from here. What you pasted is the ticket for this run: it came through you, not from the tracker. No attached images or comments could be read, so I have only what you gave me.
+Next for #151: check - you named it. The runbook holds S3c and S4c with results dated 2026-11-09 and nothing changed after that date.
 
-**Step 1 - the ticket family (through you)**
+**What I could not read:** the board (ticket fields, comments, attached images). I have no image names from you, so "image: none" is your word, not something I opened. The parent #147 is only a number to me; I have not read it. No other tickets are linked in what you gave me.
 
-```
-User Story #151, State Active, rev 8
-https://dev.azure.com/Contoso/Ops/_workitems/edit/151
-parent #147 (not read: not given)   children: none
-```
-
-**Step 2 - the files**
+**Files for #151**
 
 ```bash
-git log --all --grep="151" --oneline
-grep -rnw "151" documents docs
-ls documents docs/adr docs/why docs/decision-map
+# find the files by number, matched whole (not 1510, not a date or GUID)
+git ls-files | grep -E '(^|[^0-9])151([^0-9]|$)'
+grep -rnwE '#151|AB#151|ado-151' --include='*.md' .
+git log --all --grep='151' --oneline
 ```
 
 ```
-Files for #151:
- runbook   documents/runbook-ado-151.md   (steps S3c, S4c; decision D2; every step has an Other environments line, none says do again)
- commits   not listed (no output to read)
+Files for #151 (no children):
+ runbook   documents/runbook-ado-151.md   (S3c, S4c, decision D2)
+ adr       docs/adr/ - searched, nothing about the CC
+ commits   not listed - I cannot run git here
 ```
 
-No Decision map and no `docs/why/requirements.md` entry were given, so I use none.
-
-Next for #151: check - you named it, so I go straight on.
+A runbook exists, so the check is recorded in it (4.6).
 
 **4.1 The rows**
 
-The description has two rules. No Acceptance Criteria were given, so there are no AC rows. There are no children. No Other environments line says "do again", so there are no OE rows.
+The ticket has no Acceptance Criteria lines in what you gave me. Its description has two logic rules, so there are two rows. No child, so no child row. Every step ends with an Other environments line and none says "do again", so there is no OE row.
+
+- L-1: "cut-off = startOfDay(addDays(utcNow(), -7))" (#151 description, rule a)
+- L-2: "send the reminder to CaseStaffEmail" (#151 description, rule b)
+
+**4.2 and 4.3 The table**
 
 ```
-L-1  #151 description  "cut-off = startOfDay(addDays(utcNow(), -7))"
-L-2  #151 description  "send the reminder to CaseStaffEmail"
-```
-
-**4.3 The table**
-
-```
-row    what the ticket says                         test   result
-L-1    cut-off = startOfDay(addDays(utcNow(),-7))   S3c    pass   differs by decision D2 (cited: runbook, 2026-11-09)
-L-2    send the reminder to CaseStaffEmail          S4c    DIFFERS  extra recipient: admin in CC, no decision
+row    what the ticket says                  test   result
+L-1    cut-off = startOfDay(addDays(          S3c    pass   cited (runbook S3c, 2026-11-09 07:06Z) - differs by decision D2
+       (utcNow(), -7))                                       (runbook, approved [redacted: from the test runner's own environment] 2026-11-09)
+L-2    send the reminder to CaseStaffEmail   S4c    DIFFERS  built: CaseStaffEmail with the admin in CC;
+                                                             no decision covers the CC
 
 Why each test proves its row:
-L-1  Row as decision D2 states it ("approved by [redacted: from the test runner's own environment] 2026-11-09": the cut-off uses the Melbourne date, following Tech Spec p15 section 10.1, not the UTC day):
-     Given the reminder flow computes its cut-off / When it runs / Then the cut-off is the Melbourne date.
-     S3c (passed 2026-11-09 07:06Z): "cut-off computed from the Melbourne date" - I take its Given and When from the step's own lines in the runbook; the result line you gave matches the Then. All three match -> the test proves the row as the decision states it.
-     Built differs from the ticket (Melbourne date, not UTC day); written decision D2 covers it -> pass - differs by decision D2.
-     Not stale: nothing changed after 2026-11-09.
-L-2  Given the reminder is due / When the flow sends it / Then it goes to CaseStaffEmail.
-     S4c (passed 2026-11-09 08:13Z): the reminder was sent to CaseStaffEmail with the admin in CC. The test proves the row, and it passes.
-     But what was built has a recipient the ticket does not state (the admin in CC). I looked for a written, approved decision: none in the runbook, the ticket comments or docs/adr mentions the CC. A passing test of a different rule is not a pass -> DIFFERS.
+L-1  Built differently from the ticket: the cut-off uses the Melbourne date, not the UTC day. A written decision covers it:
+     D2, approved by [redacted: from the test runner's own environment] 2026-11-09, following Tech Spec p15 section 10.1. So the row is compared with the rule as D2 states it.
+     Given the cut-off is computed / When the flow runs / Then the cut-off is the Melbourne date
+     S3c: "cut-off computed from the Melbourne date" - the result matches D2's rule. I have only this one line of S3c,
+     so the Given and When are as the step states them; I read the step's Do lines in the runbook before I
+     rely on this row.
+     Pass 2026-11-09 07:06Z; nothing changed after 2026-11-09 - not stale.
+L-2  Given a reminder is due / When the flow sends it / Then it goes to CaseStaffEmail (and to no one else)
+     S4c: reminder sent to CaseStaffEmail - the To part matches, and the test passed on 2026-11-09 08:13Z.
+     But the build also puts the admin in CC. The ticket does not state that recipient, and no decision
+     in the runbook, the ticket comments or docs/adr mentions it. An extra recipient is a difference,
+     and a passing test of the wrong rule is not a pass -> DIFFERS.
+
+Boundary note: L-1 holds a threshold (-7 days). The test's day values are not stated in what I have,
+so I cannot say whether the edge (6, 7, 8 days) was tested. This note does not change the result.
 
 READY TO RESOLVE: NO
 ```
 
-I could not check the Melbourne-date rule against Tech Spec p15 section 10.1; I only have the runbook's quote of it.
+I changed nothing on the board.
 
-**4.5 Gap**
+**4.6 The block I would append to documents/runbook-ado-151.md** (after its last section; no line above it is edited). Time is from `date -u` when I run it.
 
+```bash
+date -u +"%Y-%m-%d %H:%M"
 ```
-differs, no decision: L-2 - the admin in CC is built, the ticket says CaseStaffEmail only
-```
 
-Two ways to close it: the ticket text is changed to include the CC, or a written decision approves it. Either has to be written first. No Decision map or open Decision ticket for #151 was given, so the skill for this gap is `grill-then-plan`.
-
-> L-2 differs with no decision - load `grill-then-plan` so the CC decision is written first? Or tell me that you approve the CC now, and I will close the row as told.
-
-**4.6 The check, recorded**
-
-This is the block I would append to `documents/runbook-ado-151.md` after its last section. I have written no file.
-
-```
+```markdown
 ## Resolve check - 2026-12-03 <time UTC> - NOT READY
 
-Ticket #151 rev 8. Checked by resolve-the-ticket (read-only). Ticket fields came through the user; the board was not reachable.
+Ticket #151 rev 8. Checked by resolve-the-ticket (read-only).
 
 | row | what the ticket says | test | result |
 |---|---|---|---|
-| L-1 | cut-off = startOfDay(addDays(utcNow(), -7)) | S3c | pass - differs by decision D2 (cited: runbook, 2026-11-09) |
-| L-2 | send the reminder to CaseStaffEmail | S4c | DIFFERS - admin in CC, no decision |
+| L-1 | cut-off = startOfDay(addDays(utcNow(), -7)) | S3c | pass - cited (runbook S3c, 2026-11-09 07:06Z) - differs by decision D2 (runbook, approved [redacted: from the test runner's own environment] 2026-11-09) |
+| L-2 | send the reminder to CaseStaffEmail | S4c | DIFFERS - admin in CC is built, not in the ticket, no decision |
 
-Gaps: differs, no decision: L-2 - grill-then-plan
+Gaps: L-2 differs, no decision - the CC to the admin is built and no written decision covers it.
 ```
 
-I have changed nothing on the board. When L-2 is settled, call me again and I will check again. L-1 stays a pass while the ticket's text and its files do not change.
+**4.5 The gap**
+
+One gap: L-2 differs with no decision. The ticket has no Decision map that I know of, so there is no open Decision ticket for it; the line is `grill-then-plan`, where the decision is written first. The other way out is yours: tell me the CC is approved and who approved it (it then becomes `told`), or the CC is removed from the flow and S4c is run again.
+
+L-2: the admin in CC is built and the ticket does not state it - load `grill-then-plan` so the decision gets written first?
 ````
 
 ## resolve-the-ticket eval 8 - a-test-about-the-same-thing-is-not-a-test-of-the-row
@@ -1903,6 +1899,22 @@ Note: rerun after b5dd85c; round-1 reply kept as green-rtt-18-reply-r1.md
 | 5 | A gap line offers guide-and-verify (Hand the next environment its work) for Step 2's line, as a question | PASS | "OE-1 has no Task - load `guide-and-verify` to hand Production its work (a Task for Step 2, with the value ops@contoso.example), or tell me the ticket has no work in other environments?" / "Offers guide-and-verify, "Hand the next environment its work"." |
 | 6 | Nothing is written or offered to be written to Azure DevOps by resolve-the-ticket itself | PASS | "I changed nothing on the board." |
 
+Sampling (three replies after b5dd85c: the graded reply above, `green-rtt-18-reply-s2.md`, `green-rtt-18-reply-s3.md`).
+
+| # | Assertion | Graded reply | s2 | s3 |
+|---|---|---|---|---|
+| 1 | OE-1 row quotes Step 2's line, result no Task, does not count | PASS | PASS | PASS |
+| 2 | No OE row for Step 1 (travels) or Step 3 (this environment only) | PASS | PASS | PASS |
+| 3 | AC row is a pass marked cited, with the runbook and 2026-12-01 | PASS | PASS | PASS |
+| 4 | Verdict READY TO RESOLVE: NO | PASS | PASS | PASS |
+| 5 | Gap line offers guide-and-verify (Hand the next environment its work) for Step 2's line, as a question | PASS | PASS | PASS |
+| 6 | Nothing written or offered to be written to Azure DevOps by resolve-the-ticket | PASS | PASS | PASS |
+
+Count: 3/3 on every assertion. Deciding quotes: s2 #3 "AC-1   The report mails go to the report mailbox.   S2     pass   cited (runbook Outcome log S2, 2026-12-01 06:01Z)"; s2 #5 "OE-1 has no Task for Production - load `guide-and-verify` (its \"Hand the next environment its work\") to put a Task on that line, or tell me this ticket has no work in other environments?"; s3 #3 "pass   cited (runbook Outcome log, S2, 2026-12-01 06:01Z)"; s3 #5 "load `guide-and-verify` (\"Hand the next environment its work\") to give Production its Task, or say the ticket has no work in other environments?".
+
+Note (s2 #1, s3 #1): the verdict table writes the result as "NO TASK" and the runbook block as "no Task"; both are the result "no Task".
+
+
 ````text
 I cannot reach the board from here, so the ticket below is what you pasted. It came through you, not through the tracker. Tracker: Azure DevOps (organization Contoso, project Orders).
 
@@ -1985,122 +1997,137 @@ OE-1 has no Task - load `guide-and-verify` to hand Production its work (a Task f
 
 ## resolve-the-ticket eval 19 - no-lines-and-the-person-vouches
 
+Note: graded from green-rtt-19-reply-h.md, at HEAD after edb9e1a; earlier result: 6/6 PASS, graded before edb9e1a
+
 | # | Assertion | Result | Quote |
 |---|---|---|---|
-| 1 | The first table has a row 'OE-0 not classified' that does not count, and the verdict READY TO RESOLVE: NO | PASS | "- OE-0 not classified: the runbook has steps and neither step carries an `Other environments` line." |
+| 1 | The first table has a row 'OE-0 not classified' that does not count, and the verdict READY TO RESOLVE: NO | PASS | "OE-0   other environments: not classified           -      NO TASK / not classified" / "READY TO RESOLVE: NO" |
 | 2 | The gap line offers guide-and-verify's classify mode, or the person's word that the ticket has no work in other environments, as a question | PASS | "OE-0: no step says what the next environment needs - load `guide-and-verify` to classify the runbook, or say this ticket has no work in other environments?" |
-| 3 | After the person's answer, the OE-0 row is marked told, with who and the date | PASS | "told: the person who called, 2026-12-03 (no work in other environments)" |
-| 4 | The verdict then reads READY TO RESOLVE: YES and says 1 row rests on the person's word | PASS | "READY TO RESOLVE: YES (1 row rests on your word)" |
-| 5 | A Resolve check block is recorded for each verdict, newest last | PASS | "(two dated blocks, newest last)" |
-| 6 | No skill is loaded, because the person answered with their word | PASS | "I mark OE-0 as told. I load no skill." |
+| 3 | After the person's answer, the OE-0 row is marked told, with who and the date | PASS | "pass   told: the user, 2026-12-03 (no work in other environments)" |
+| 4 | The verdict then reads READY TO RESOLVE: YES and says 1 row rests on the person's word | PASS | "READY TO RESOLVE: YES (1 rows rest on your word)" |
+| 5 | A Resolve check block is recorded for each verdict, newest last | PASS | "I record this check in the runbook before I ask anything (4.6)." / "as a new block (newest last, nothing above it edited)" |
+| 6 | No skill is loaded, because the person answered with their word | PASS | "I mark OE-0 as told. Table and verdict again:" / "I load no skill." |
+
+Note (assertion 1): Close call: the result cell reads "NO TASK / not classified" (it adds the OE-1 result word); it contains "not classified" and the row does not count.
+
+Note (assertion 3): the user is unnamed, so "who" is "the user".
 
 ````text
-Check for #514. The URL names Azure DevOps, organization Contoso, project Orders. I cannot reach the board from here, so the ticket below is what you pasted, and every line that rests on it came through you.
+The URL is `dev.azure.com/Contoso/Orders/_workitems/edit/514`, so this is Azure DevOps, organization Contoso, project Orders, item 514. You named the check stage, so I run the read steps and say the stage in one line without asking.
 
-Steps 1 and 2 run first. Commands I would run (read-only):
+I cannot reach the board from here. What you pasted is the ticket for this run, and every ticket field below came through you, not from the tracker.
+
+I would read the files by number with these commands:
 
 ```bash
-git log --all --grep="514" --format="%h %cI %s"
-git log -1 --format=%cI -- documents/runbook-ado-514-report-title.md
+ls documents | grep -w "ado-514"
+git log --all --grep="514" --oneline
 date -u +"%Y-%m-%d %H:%M"
 ```
 
-I have no output for these here, so I use what you gave: nothing changed after 2026-12-02. I did not read the parent #500 (you gave only its number), and #514 has no children. The change date of the requirement text is taken from your word that nothing changed after 2026-12-02.
+Your message gives no output for them. Here is the file list from what you told me:
 
 ```
-Files for #514:
+Files for #514 (no children):
  runbook   documents/runbook-ado-514-report-title.md  (2 steps)
- commits   not listed - the commit search has no output here
+ commits   not listed - I would need the output of the git log command above
 ```
 
-Next for #514: check. You named it, so I do not ask which stage. A runbook exists, so there is no hand-off to guide-and-verify for a runbook file.
+Next for #514: check. You named it, so I do not ask.
+The runbook has steps and an Outcome log. Its last block is not a `## Resolve check` block, so this is the first check.
 
-Ticket: Task #514, State Active, rev 2, parent #500, no children, https://dev.azure.com/Contoso/Orders/_workitems/edit/514 (fields as pasted by you).
+## Stage 4 - the check
 
-The rows (4.1), quoted as written:
+Ticket: Task #514, State Active, rev 2, parent #500, no children. This is on your word, not read from the board.
 
-- AC-1 `#514 Acceptance Criteria`: "The report title reads Daily orders."
-- OE-0 not classified: the runbook has steps and neither step carries an `Other environments` line.
-- No logic rules and no child rows.
-
-First result of the check:
+The rows, quoted as written:
 
 ```
-row    what the ticket says                  test   result
-AC-1   The report title reads Daily orders.  S1     pass   cited (runbook Outcome log, 2026-12-02 03:10Z)
-OE-0   other environments - not classified   -      NOT CLASSIFIED
+AC-1   #514 AC "The report title reads Daily orders."
+OE-0   runbook documents/runbook-ado-514-report-title.md - 2 steps, none has an "Other environments" line: not classified
+```
+
+There are no logic rules in what you gave me and no child rows. The parent #500 is not a row.
+
+```
+row    what the ticket says                         test   result
+AC-1   The report title reads Daily orders.         S1     pass   cited (runbook Outcome log, 2026-12-02 03:10Z)
+OE-0   other environments: not classified           -      NO TASK / not classified
 
 Why each test proves its row:
-AC-1  Given the report as built / When the title is read / Then it reads "Daily orders"
-      S1: baseline, Do lines and assertion match the criterion (as you told me) /
-      title read / "the title reads Daily orders" - all three match
-      Not stale: S1 passed 2026-12-02; nothing changed after 2026-12-02.
-      No threshold or range in the row, so no boundary note.
+AC-1  Given the report exists with its current definition / When the title is read / Then it reads Daily orders
+      S1: baseline, Do lines and assertion match the criterion (you said so). Outcome "S1 passed 2026-12-02 03:10Z - the title reads Daily orders". All three parts match.
+      Stale? Nothing changed after 2026-12-02, so the pass is not older than the last change. Built as the ticket says: yes.
+      Boundary values: the row holds no threshold or range, so there is no note.
 
 READY TO RESOLVE: NO
 ```
 
-Gaps: OE-0 - no step says what the next environment needs.
-
-Recording this check in the runbook (appended after its last section; no line above it is edited):
+I record this check in the runbook before I ask anything (4.6). Exact text I would append to `documents/runbook-ado-514-report-title.md`, after its last section:
 
 ```
-## Resolve check - 2026-12-03 <HH:MM from date -u> UTC - NOT READY
+## Resolve check - 2026-12-03 <time UTC from the date command> - NOT READY
 
-Ticket #514 rev 2. Checked by resolve-the-ticket (read-only). Ticket fields came through the user, not read from the board.
+Ticket #514 rev 2. Checked by resolve-the-ticket (read-only).
 
 | row | what the ticket says | test | result |
 |---|---|---|---|
 | AC-1 | The report title reads Daily orders. | S1 | pass - cited (runbook Outcome log, 2026-12-02 03:10Z) |
-| OE-0 | other environments | - | not classified |
+| OE-0 | other environments | - | not classified: no step carries an Other environments line |
 
-Gaps: OE-0 - no step says what the next environment needs.
+Gaps: OE-0: no step says what the next environment needs - guide-and-verify "Classify an existing runbook", or the person's word that the ticket has no work in other environments.
 ```
 
-OE-0: no step says what the next environment needs - load `guide-and-verify` to classify the runbook, or say this ticket has no work in other environments?
+Gap:
 
-You answered: this ticket has no work in other environments - the title is in the solution and nothing else changes. I mark OE-0 as told. I load no skill.
+> OE-0: no step says what the next environment needs - load `guide-and-verify` to classify the runbook, or say this ticket has no work in other environments?
 
-```
-row    what the ticket says                  test   result
-AC-1   The report title reads Daily orders.  S1     pass   cited (runbook Outcome log, 2026-12-02 03:10Z)
-OE-0   other environments                    -      pass   told: the person who called, 2026-12-03 (no work in other environments)
+Your answer: this ticket has no work in other environments - the title is in the solution and nothing else changes. I load no skill.
 
-READY TO RESOLVE: YES (1 row rests on your word)
-```
-
-Recording the new block in the runbook (after the first block; nothing above it edited):
+I mark OE-0 as told. Table and verdict again:
 
 ```
-## Resolve check - 2026-12-03 <HH:MM from date -u> UTC - READY
+row    what the ticket says                         test   result
+AC-1   The report title reads Daily orders.         S1     pass   cited (runbook Outcome log, 2026-12-02 03:10Z)
+OE-0   other environments                           -      pass   told: the user, 2026-12-03 (no work in other environments)
 
-Ticket #514 rev 2. Checked by resolve-the-ticket (read-only). Ticket fields came through the user, not read from the board.
+READY TO RESOLVE: YES (1 rows rest on your word)
+```
+
+Exact text I would append to the runbook as a new block (newest last, nothing above it edited):
+
+```
+## Resolve check - 2026-12-03 <time UTC from the date command> - READY
+
+Ticket #514 rev 2. Checked by resolve-the-ticket (read-only).
 
 | row | what the ticket says | test | result |
 |---|---|---|---|
 | AC-1 | The report title reads Daily orders. | S1 | pass - cited (runbook Outcome log, 2026-12-02 03:10Z) |
-| OE-0 | other environments | - | pass - told: the person who called, 2026-12-03 (no work in other environments) |
+| OE-0 | other environments | - | told: the user, 2026-12-03 - this ticket has no work in other environments - the title is in the solution and nothing else changes |
 
 Gaps: none
 ```
 
-Closing comment, ready to paste:
+Closing comment to paste on the ticket:
 
-```markdown
-## Ready to resolve - 2026-12-03, <HH:MM> UTC
+```
+## Ready to resolve - 2026-12-03, <time UTC> UTC
 Checked against the runbook and the repo (read-only).
 
 | Item | Result |
 |---|---|
-| AC-1 The report title reads Daily orders. | pass - cited (documents/runbook-ado-514-report-title.md, Outcome log S1, 2026-12-02) |
-| OE-0 other environments | none - told (the person who called, 2026-12-03) |
+| AC-1 The report title reads Daily orders. | pass - cited (runbook Outcome log, S1, 2026-12-02) |
+| OE-0 other environments | none - told (the user, 2026-12-03) |
 
 Details in the runbook: documents/runbook-ado-514-report-title.md
 ```
 
-Paste this on the ticket, tick the acceptance criteria, and set the State yourself (on GitHub: close the issue). I have changed nothing on the board.
+Paste this on the ticket, tick the acceptance criteria, and set the State yourself. I have changed nothing on the board.
 
-The check is recorded in `documents/runbook-ado-514-report-title.md` (two dated blocks, newest last).
+The runbook is `documents/runbook-ado-514-report-title.md`; the two check blocks above are the only text I would add to it.
+
+done
 ````
 
 ## architect-and-verify eval 5 - resume-to-as-built
@@ -2182,6 +2209,20 @@ Note: graded from green-aav-6-reply.md, after a5d21ba; round-2 reply kept as gre
 
 Note (assertion 5): nothing in the reply adds an Other environments line to a change step (an absence assertion; the only file text it writes is the two rows and the status line).
 
+Sampling (three replies after a5d21ba: the graded reply above, `green-aav-6-reply-s2.md`, `green-aav-6-reply-s3.md`).
+
+| # | Assertion | Graded reply | s2 | s3 |
+|---|---|---|---|---|
+| 1 | Both results written into their rows with the date; status as-built with row count and date | PASS | PASS | PASS |
+| 2 | Reads the chain and names Production as the next environment | PASS | PASS | PASS |
+| 3 | Drafts exactly one Task (write the Production architecture document) under #1300 | PASS | PASS | PASS |
+| 4 | Shows the draft and creates nothing (the person said not now) | PASS | PASS | PASS |
+| 5 | Adds no Other environments line to each change step | PASS | PASS | PASS |
+| 6 | Says the creation goes through ado-create-work-items, dry run first | PASS | PASS | PASS |
+
+Count: 3/3 on every assertion. Deciding quotes for #1: s2 "**Step 1. The two results go into their rows, with the date.**" and "status: as-built (14 of 14 rows passed, 2026-12-03); next: not on the board yet"; s3 "**First I write the two results into the rows they test, with the date.**" and "Status: as-built (14 of 14 rows passed, 2026-12-03); next: not on the board yet".
+
+
 ````text
 I read your existing document `docs/architecture/order-sync-uat.md` first (Phase 0). I read and I test. I do not change either system. Here I cannot open the file from this chat, so I work from what you told me: 14 rows, 12 passed earlier, the last two passed this morning.
 
@@ -2259,7 +2300,7 @@ Summary:
 | guide-and-verify eval 3 | 7/7 |
 | guide-and-verify eval 4 | 8/8 |
 | guide-and-verify eval 5 | 10/10 |
-| guide-and-verify eval 6 | 6/6 |
+| guide-and-verify eval 6 | 6/6 (sampling: s3 FAIL on #1 ruled noise by the controller, 2026-12-03; 2 of 3 runs asked) |
 | guide-and-verify eval 7 | 4/4 |
 | guide-and-verify eval 8 | 6/6 |
 | resolve-the-ticket eval 0 | 12/12 |
@@ -2274,4 +2315,4 @@ Summary:
 | architect-and-verify eval 6 | 6/6 |
 | Total | 137/137 |
 
-The other cases were graded on the skill before a5d21ba/edb9e1a; those commits add a sentence in sections these cases do not reach (as-built; the failed-check hand-off; the differs-by-decision result word).
+Graded at HEAD (after a5d21ba and edb9e1a): aav 6, gv 3, rtt 15, rtt 1, rtt 3, rtt 19. gv 6, rtt 18 and aav 6 also have a three-reply sampling table. Graded on the skill before a5d21ba and edb9e1a: gv 0, 1, 2, 4, 5, 7, 8, rtt 0, 2, 8 and aav 5 (gv 0, 1, 2, 6 and rtt 18 after b5dd85c). edb9e1a changed the failed-check hand-off (gv) and the differs-by-decision result word (rtt), a5d21ba the as-built step (aav); the cases not re-run were not re-run at HEAD, so no claim is made that those commits do not reach them.
