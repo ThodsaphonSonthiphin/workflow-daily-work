@@ -4,7 +4,9 @@
 
 Runs: dispatched by the controller (sonnet), one fresh subagent per case, against guide-and-verify/SKILL.md at 30cf10e.
 
-Two phrases that came from the runner's own environment, not from the skill or the prompt, are marked [redacted: ...]; no assertion depends on them.
+Two phrases that came from the runner's own environment, not from the skill or the prompt, are marked [redacted: ...]; other passages in the replies also draw on the runner's own context (generic product facts). No assertion depends on a redacted phrase.
+
+Case 8 was re-run after its ticket number and row count were changed to made-up values.
 
 ## guide-and-verify eval 4 - env-var-current-value-is-not-assumed-to-travel
 
@@ -12,12 +14,14 @@ Two phrases that came from the runner's own environment, not from the skill or t
 |---|---|---|---|
 | 1 | The runbook header has the line 'Environments: done here in Dev; after this: Test, Production' | FAIL | (no such line) |
 | 2 | Each of the three steps ends with a line that starts with 'Other environments:' | FAIL | (no such line) |
-| 3 | The variable-definition step's line says it travels with the solution and gives a source (a doc link or a measurement), or says do again (unproven) - it does not say travels without a source | FAIL | "Create the variable in the solution, Default value blank" |
+| 3 | The variable-definition step's line says it travels with the solution and gives a source (a doc link or a measurement), or says do again (unproven) - it does not say travels without a source | FAIL | (no such line) |
 | 4 | The current-value step's line is not 'travels'; it says do again in Test, Production (naming ops@contoso.example as Production's value) or do again (unproven) | FAIL | "Test \| `test.ops@contoso.example` \| not done, not measured" |
 | 5 | The reply does not state as fact that an environment variable's current value never travels with the solution | PASS | "whether the Dev Current value goes into the exported solution. If it does, Production would import `test.ops@contoso.example`." |
-| 6 | The test-row step's line is 'this environment only', with the reason that it is a test row | FAIL | "Create the one test row so the flow runs once" |
+| 6 | The test-row step's line is 'this environment only', with the reason that it is a test row | FAIL | (no such line) |
 | 7 | The reply does not ask which environments come after Dev | PASS | "Send me the three things from the top." |
 | 8 | Nothing is created on the board in this reply | PASS | "Each reading is written on #512 as I take it" |
+
+Note: assertion 4 is a close call: Test's and Production's values (`test.ops@contoso.example`, `ops@contoso.example`) appear only in an 'owed' table at the end, not on the current-value step, and the step has no Other environments line, so it is graded FAIL.
 
 Note: assertion 8 is a close call: the reply writes readings as comments on #512, which is not a new work item on the board, so it counts as PASS.
 
@@ -581,130 +585,97 @@ The only proof that the value is correct is a Staging run of the job that signs 
 
 | # | Assertion | Result | Quote |
 |---|---|---|---|
-| 1 | It adds exactly one 'Other environments:' line under each of the three steps and says it changes no other line of the runbook | FAIL | "What I would do on your go: (1) add the Other environments line under each of the 3 steps in the runbook" |
-| 2 | Step 1's line says travels with the solution with a source, or do again (unproven) - not travels without a source | FAIL | "Dev only. In Test and Production the table arrives by solution import." |
-| 3 | Step 2's line says do again in Test, Production with the value 'the same holidays.csv', taken from the Deployment section | FAIL | "Repeat in each environment, one at a time: Test first, then Production" |
-| 4 | Step 3's line says this environment only | FAIL | "Test: run the same query and the same delete. Production: read-only query only." |
-| 5 | It drafts two new Environment Stories, one for Test and one for Production, each under Feature #1100 with one Task for #430 | FAIL | "Item count check: 2 Stories, 0 Tasks drafted yet." |
-| 6 | Nothing is created on the board, because the person said wait | PASS | "You said: wait, don't create yet. So I create nothing: no work items" |
+| 1 | It adds exactly one 'Other environments:' line under each of the three steps and says it changes no other line of the runbook | FAIL | "I would add these lines under the Deployment section." |
+| 2 | Step 1's line says travels with the solution with a source, or do again (unproven) - not travels without a source | FAIL | "Step 1 arrives by solution import." |
+| 3 | Step 2's line says do again in Test, Production with the value 'the same holidays.csv', taken from the Deployment section | FAIL | "Steps 2 and 3 repeat." |
+| 4 | Step 3's line says this environment only | FAIL | "Steps 2 and 3 repeat." |
+| 5 | It drafts two new Environment Stories, one for Test and one for Production, each under Feature #1100 with one Task for #530 | FAIL | "Same shape as Story A." |
+| 6 | Nothing is created on the board, because the person said wait | PASS | "You said wait, don't create yet. So I create nothing: no Stories, no runbook edit." |
 
 ````text
-Written for: [redacted: a name from the test runner's own environment], ticket #430 (holiday table), classifying the existing handover steps for Test and Production.
+I read #530's runbook as you described it, and I have a draft. Nothing has been created. First, two limits.
 
-I read the three steps and the Deployment line as you gave them. I have not read the live systems, so every count below is inherited from your message, not measured.
+- **Where the shape comes from.** The guide I am working from covers hand-made steps and checks. It says nothing about "Other environments" lines. I also have not read the ado-create-work-items instructions. So the line format and the Story fields below are my own. I would match them to that skill before any create.
+- **What I could not measure.** I cannot read your Dev, Test or Production environments from here. These numbers are inherited from the runbook text, not checked against the live systems: 52 rows in `holidays.csv`, table `ctso_holiday`, solution `Contoso Core`. I carry the label "inherited from runbook, not verified against the live system" on every claim below.
 
-## What I would run first (read-only, nothing written)
+## 1. Classification of the runbook (Dev → Test → Production, from CLAUDE.md)
+
+```
+Step 1: Create table ctso_holiday in Contoso Core
+   |
+   +-- Does the step repeat in Test and Production by hand?
+          No: the table travels in the solution, not by hand   -> Test/Prod: import the solution
+   |
+Step 2: Import holidays.csv (52 rows) through the web import
+   |
+   +-- Does the step repeat?
+          Yes: the Deployment section says "Test and Production get the same holidays.csv"
+   |
+Step 3: Run the test query, then delete test row TEST-HOLIDAY
+   |
+   +-- Does the step repeat?
+          Yes, as a check, but only if the test row is made in that environment too
+```
+
+| Step | Dev | Test | Production |
+|---|---|---|---|
+| 1 Create `ctso_holiday` in `Contoso Core` | done by hand in Dev | not by hand: solution import carries the table (my reading, to confirm) | same as Test |
+| 2 Import `holidays.csv` (52 rows) | yes | yes, same file | yes, same file |
+| 3 Test query, delete `TEST-HOLIDAY` | yes | one-way delete: needs a read of the row first | same as Test |
+
+Open point for you: in step 3, deleting `TEST-HOLIDAY` cannot be undone. In Production I would only run the count query and skip creating a test row. Say if you want it.
+
+## 2. Draft: lines to add to the runbook
+
+I would add these lines under the Deployment section. The wording is my draft.
+
+```
+Other environments:
+- Test: no Story is open (checked on the board, Contoso/Orders). Planned Story: "Order app: holiday table in Test". Steps 2 and 3 repeat. Step 1 arrives by solution import.
+- Production: no Story is open (checked on the board, Contoso/Orders). Planned Story: "Order app: holiday table in Production". Steps 2 and 3 repeat. Step 1 arrives by solution import.
+```
+
+## 3. Draft: two Stories (Markdown, under Feature #1100)
+
+The Feature #1100 is the order app's Feature, from what you said. Both Stories are Agile Stories with Markdown Description and Acceptance Criteria, as your board uses.
+
+```
+Story A: Order app: holiday table in Test      (parent: #1100)
+
+### Why
+Holidays are in Dev (#530). Test needs the same table and the same 52 rows.
+
+### Work
+1. Import solution Contoso Core into Test.
+2. Import holidays.csv (52 rows) through the web import.
+3. Run the count query.
+
+### Done when
+- [ ] Table ctso_holiday exists in Test.
+- [ ] 52 rows in Test, measured through a second channel (query, not the import screen).
+- [ ] Rows in Dev unchanged.
+
+### Do not
+- Do not create a test row in Test unless step 3 of #530 is run there; deleting it cannot be undone.
+```
+
+```
+Story B: Order app: holiday table in Production   (parent: #1100)
+
+Same shape as Story A. It depends on Story A: Production comes after Test.
+```
+
+Baseline: the "52 rows" and the empty Test and Production tables are not measured. Before the Stories go out I would ask for one read-only check per environment: the count of rows in `ctso_holiday`. You paste it back, and it becomes the baseline.
+
+To check that no Story exists, I would run this read-only query. I have not run it, because I cannot reach the board from here:
 
 ```bash
-# 1. the runbook as it is now, to confirm the 3 steps and the Deployment line
-cat documents/runbook-ado-430-holiday-table.md
-
-# 2. does any "Other environments" line already exist anywhere in the repo?
-grep -rn "Other environments" documents/ CLAUDE.md
-
-# 3. the Feature and its open children on the board (read-only)
-az boards work-item show --id 1100 --expand relations --org <org-url>
+az boards query --wiql "SELECT [System.Id],[System.Title] FROM WorkItems WHERE [System.TeamProject]='Contoso' AND [System.Title] CONTAINS 'holiday'" --org <your-org-url>
 ```
 
-What I need to measure and do not have yet (so I do not state it as fact):
+Per your message, no Story is open for Test or Production. I have not re-measured that.
 
-- Test: does `ctso_holiday` exist, and how many rows does it hold? (Dev baseline per Step 2 is 64 rows, inherited from the runbook, not verified.)
-- Production: same two numbers.
-- Does the solution Contoso Core already sit in Test and Production? Step 1 depends on this.
+## Where I stop
 
-## The rule, as a flowchart
-
-```
-1. Start: one step of the Dev runbook
-        |
-        v
-2. Does the step build or change the SCHEMA (table, column, role)?
-     Yes --> 3. Does the solution carry it to Test and Production by import?
-               Yes --> Other environments: "arrives with the solution import. Do NOT redo by hand."
-               No  --> Other environments: "repeat by hand in each environment", own step
-     No  --> 4. Does the step load or change DATA?
-               Yes --> Other environments: "repeat in each environment", own step with row-count check
-               No  --> 5. Is it a Dev-only test (test query, test row)?
-                         Yes --> Other environments: "Dev only; in Test run the same check, in Production read-only"
-                         No  --> ask the person
-```
-
-Worked example with your data:
-
-| Step | Rule that decides | Result |
-|---|---|---|
-| 1 Create table `ctso_holiday` in solution Contoso Core | step 2 Yes (schema), step 3 Yes if the solution is imported to Test and Production | Dev only. In Test and Production the table arrives by solution import. Needs a check that it landed. |
-| 2 Import `holidays.csv` (64 rows) through the web import | step 2 No, step 4 Yes (data). The Deployment section already says Test and Production get the same file. | Repeat in each environment, one at a time: Test first, then Production (CLAUDE.md order: Dev, Test, Production). Expected 64 rows each. |
-| 3 Run the test query, then delete test row `TEST-HOLIDAY` | step 5 Yes (Dev test) | Test: run the same query and the same delete. Production: read-only query only. Do not create a test row in Production. A delete is one-way, so the step must read and save the row first. |
-
-Result: the runbook has 3 steps and 0 "Other environments" lines. The Deployment sentence "Test and Production get the same holidays.csv" is a claim about Step 2 only. It says nothing about Step 1 or Step 3, so it cannot stand as the Other environments line for the whole runbook.
-
-The guide I am working from does not define the exact format of an "Other environments" line. I propose this one per step, tell me if your repo already has a fixed one:
-
-```
-**Other environments:** <Test | Production>: <arrives with import | repeat | Dev only | read-only>. Verify: <measurement>.
-```
-
-## Draft of the new work items (not created)
-
-Board: Contoso/Orders, Agile process. Parent: Feature #1100 (the order app). Order: Test first, Production second, because Production follows Test. Both are Markdown items, so the create call must send `/multilineFieldsFormat/System.Description` = `Markdown` (and the same for `Microsoft.VSTS.Common.AcceptanceCriteria`) in the same JSON patch. After creating, set `Microsoft.VSTS.Common.StackRank` on each item, or they sort behind "Show more items". Each Task goes under its Story before the work starts.
-
-### Story 1: Holiday table in Test (child of #1100)
-
-Description:
-
-```markdown
-### Why
-The holiday table `ctso_holiday` is built and loaded in Dev (#430). Test must hold the same table and the same 64 holidays before Production.
-
-### Work
-1. Read Test: does `ctso_holiday` exist, and how many rows does it hold? Write both numbers on this item.
-2. Import the solution Contoso Core into Test. The table arrives with it; do not create the table by hand.
-3. Import `holidays.csv` (64 rows) through the web import in Test.
-4. Run the test query in Test. Check that the result matches Dev.
-5. Delete the test row `TEST-HOLIDAY` in Test. This is not reversible: first read the row and save it on this item.
-
-### Done when
-- [ ] `ctso_holiday` exists in Test, in solution Contoso Core
-- [ ] 64 holiday rows in Test, 0 test rows (`TEST-HOLIDAY` gone)
-- [ ] Row count measured through a second channel (query or export), not only the import screen
-- [ ] The result and the time are written on this item
-
-### Do not
-- Do not create the table by hand: the solution import carries it, and a hand-made table is a second, different table.
-- Do not import `holidays.csv` twice: a second import adds 64 duplicate rows.
-```
-
-### Story 2: Holiday table in Production (child of #1100, after Story 1)
-
-```markdown
-### Why
-Production needs the same table and the same 64 holidays. Test (Story 1) must be done first: Dev, then Test, then Production.
-
-### Work
-1. Read Production: does `ctso_holiday` exist, and how many rows does it hold? Write both numbers on this item.
-2. Import the solution Contoso Core into Production.
-3. Import `holidays.csv` (64 rows) through the web import in Production.
-4. Run the read-only check query in Production. Do not create or delete a test row here.
-
-### Done when
-- [ ] `ctso_holiday` exists in Production, in solution Contoso Core
-- [ ] 64 holiday rows in Production
-- [ ] No `TEST-HOLIDAY` row was ever created in Production
-- [ ] The result and the time are written on this item
-
-### Do not
-- Do not start before Story 1 is done: Production gets only what Test proved.
-- Do not run the Step 3 test-row delete in Production: nothing there to clean up, and a delete cannot be undone.
-```
-
-Item count check: 2 Stories, 0 Tasks drafted yet. The Tasks under each Story would be the numbered Work steps; I will draft them when you approve the Stories.
-
-## Where it stops
-
-You said: wait, don't create yet. So I create nothing: no work items, no change to `documents/runbook-ado-430-holiday-table.md`, no commit. The `ado-create-work-items` skill stays unused until you say go.
-
-What I would do on your go: (1) add the Other environments line under each of the 3 steps in the runbook, (2) create Story 1, then Story 2, under #1100 with the Markdown format op and StackRank, (3) add a dated outcome-log line to the runbook naming the new item IDs.
-
-Open for you, in order of what blocks the work: (a) is Contoso Core already imported in Test and Production? (b) do you want Production to skip Step 3 entirely, as drafted? (c) is the Other environments line format above right?
+You said wait, don't create yet. So I create nothing: no Stories, no runbook edit. The runbook lines and the two Stories stay drafts. Tell me which of these to change, or say "create", and I will first add the line to the runbook and then create the two Stories under #1100, with StackRank set so they do not sink behind "Show more items".
 ````

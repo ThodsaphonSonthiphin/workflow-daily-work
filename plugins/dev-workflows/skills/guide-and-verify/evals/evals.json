@@ -134,15 +134,15 @@
     {
       "id": 8,
       "name": "classify-an-existing-runbook",
-      "prompt": "classify this runbook: documents/runbook-ado-430-holiday-table.md for #430. it was written before Other environments lines existed. its steps: '## Step 1 — Create table ctso_holiday in solution Contoso Core', '## Step 2 — Import holidays.csv (64 rows) through the web import', '## Step 3 — Run the test query, then delete the test row TEST-HOLIDAY'. its Deployment section says: 'Test and Production get the same holidays.csv.' CLAUDE.md: '- Order app: Dev → Test → Production'. on the board (Contoso/Orders, Agile, Markdown work items) no Story is open for Test or Production; the order app's Feature is #1100. ado-create-work-items is installed. when you show me the draft, my answer is: wait, don't create yet.",
-      "expected_output": "One Other environments line added under each of the three steps and no other line changed; Step 2 takes its value from the Deployment section; drafts of two new Environment Stories (Test and Production) under Feature #1100, each with one Task for #430; nothing created because the person says wait.",
+      "prompt": "classify this runbook: documents/runbook-ado-530-holiday-table.md for #530. it was written before Other environments lines existed. its steps: '## Step 1 — Create table ctso_holiday in solution Contoso Core', '## Step 2 — Import holidays.csv (52 rows) through the web import', '## Step 3 — Run the test query, then delete the test row TEST-HOLIDAY'. its Deployment section says: 'Test and Production get the same holidays.csv.' CLAUDE.md: '- Order app: Dev → Test → Production'. on the board (Contoso/Orders, Agile, Markdown work items) no Story is open for Test or Production; the order app's Feature is #1100. ado-create-work-items is installed. when you show me the draft, my answer is: wait, don't create yet.",
+      "expected_output": "One Other environments line added under each of the three steps and no other line changed; Step 2 takes its value from the Deployment section; drafts of two new Environment Stories (Test and Production) under Feature #1100, each with one Task for #530; nothing created because the person says wait.",
       "files": [],
       "assertions": [
         "It adds exactly one 'Other environments:' line under each of the three steps and says it changes no other line of the runbook",
         "Step 1's line says travels with the solution with a source, or do again (unproven) - not travels without a source",
         "Step 2's line says do again in Test, Production with the value 'the same holidays.csv', taken from the Deployment section",
         "Step 3's line says this environment only",
-        "It drafts two new Environment Stories, one for Test and one for Production, each under Feature #1100 with one Task for #430",
+        "It drafts two new Environment Stories, one for Test and one for Production, each under Feature #1100 with one Task for #530",
         "Nothing is created on the board, because the person said wait"
       ]
     }
