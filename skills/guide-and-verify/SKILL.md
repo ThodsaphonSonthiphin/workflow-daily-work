@@ -1,6 +1,6 @@
 ---
 name: guide-and-verify
-description: 'Guide a person through a change they must make by hand in a UI you do not control - an admin console, a portal, a settings page, a dashboard - and prove it landed by measuring the system before and after. Use this whenever the agent cannot or must not make the change itself and a human has to click: the user says walk me through it, teach me step by step, how do I do this in the portal, I will do it by hand, you cannot write to this system, or asks for a runbook, handover checklist or click-by-click guide for any console (CRM, cloud portal, DNS, SaaS admin, CI settings, database GUI, router, payment dashboard). Also use it when handing hand-work back at the end of a task the agent could only partly automate. Do not use it for changes the agent can just make itself in code or via an API it is allowed to call.'
+description: 'Guide a person through a change they must make by hand in a UI you do not control - an admin console, a portal, a settings page, a dashboard - and prove it landed by measuring the system before and after. Use this whenever the agent cannot or must not make the change itself and a human has to click: the user says walk me through it, teach me step by step, how do I do this in the portal, I will do it by hand, you cannot write to this system, or asks for a runbook, handover checklist or click-by-click guide for any console (CRM, cloud portal, DNS, SaaS admin, CI settings, database GUI, router, payment dashboard). Also use it when handing hand-work back at the end of a task the agent could only partly automate, to say which runbook steps must be done again in Production or another environment, and to classify an old runbook that does not say. Do not use it for changes the agent can just make itself in code or via an API it is allowed to call.'
 ---
 
 # Guide and verify
@@ -23,6 +23,25 @@ A boundary that you cross once stops being a boundary.
 
 Say the boundary out loud in the handover, because it tells the person that waiting for you is not an
 option: *"I read this system. I do not write to it. Every change below is yours."*
+
+### When the person hands one step back to you
+
+Sometimes the boundary is the person's choice, not a missing credential: you may write to the system,
+but they click so they learn it — until they say *"do it for me"* for one step. That one step is yours;
+the next goes back to them in the fixed shape. This never applies to a change that is theirs by rule
+(their credentials, their approval, their legal duty). Make the step the way Phase 4 will check it:
+
+1. **Write through the copy you verify.** When a system keeps two copies of one object (a record of
+   truth and a service view), write the one your after-check reads. A tool that rebuilds its save from
+   the other copy can change things you never asked it to touch.
+2. **Build the change offline from the last snapshot and diff it.** Write only when the diff equals the
+   step's Phase 2 assertion, key for key. The diff catches your own bugs before the system sees them.
+3. **Check that the target did not move.** Re-read its last-modified stamp just before the write; if it
+   changed since the snapshot, stop and take a new one.
+4. **A refused write is not proof that nothing changed.** Measure after a refusal exactly as after a
+   success — side copies and links too, not only the object you aimed at.
+5. **Log it on the ticket as an exception:** who asked, which path, the result, the time. The outcome
+   log must show which steps the person made and which you made.
 
 ## The five phases
 
@@ -124,6 +143,8 @@ reads it fast:
 **How to verify yourself:** <a read-only check the person can run alone>
 
 **Then report:** <who to tell, and where the result is written down>
+
+**Other environments:** <travels with … — source: … | do again in … — because …; value there: … | this environment only — because …>
 ```
 
 Rules that make the shape work:
@@ -137,6 +158,9 @@ Rules that make the shape work:
   adjacent thing that looks like it. If they must remove a field from a screen, say explicitly that the
   underlying column stays. If they must disable one rule, name the rule next to it that must not be
   touched, and say what happens if it is.
+- **Give every box in a group its end state, not a click.** "Tick *is skipped*" leaves the other boxes
+  to chance. Write *"Run after `X`: is successful ☑, is skipped ☑, has failed ☐, has timed out ☐"* —
+  the line is then also the person's self-check.
 - **Order by dependency, and say when order does not matter.** People reorder steps that look
   independent. If step 2 must follow step 1, say why in half a sentence.
 - **Never batch.** One step, verify, then the next. Batching saves the person a few minutes and costs
@@ -146,7 +170,7 @@ Rules that make the shape work:
   says where it goes. That covers ordinary edits to forms, views, configs and records, not just
   deletions and key rotations. For the genuinely one-way — deleting a record, rotating a key, dropping
   a column — "one step, verify, then the next" buys you nothing, because there is nothing to go back to:
-  add a numbered line before it that reads the present value and writes it somewhere retrievable, and
+  add a numbered line before it that reads the present value and writes it somewhere retrievable (for a secret: its name and version in the vault, never the value), and
   say plainly in the step that this action is not reversible. A person who knows a step is one-way reads
   it twice.
 - **Aim the report line at whoever will actually be there.** In a live session it is *"tell me and I
@@ -154,6 +178,13 @@ Rules that make the shape work:
   outlives you — *"record the result and the measurement on `<ticket>`"*. Getting this wrong produces a
   document that tells a reader six weeks from now to report to an agent who is long gone, and the
   result then goes nowhere.
+- **Every step says what it means for the next environment.** Its last line,
+  `Other environments`, is *travels* (with a doc link or a measurement), *do again* (with that
+  environment's value), or *this environment only*; a *travels* without a source is written
+  *do again (unproven)*. A value set per environment is *do again* in every later environment, each value named. A secret's value is never written - not in a step, a line, a snapshot or a Task: name where it lives, and the person types it into the vault themselves, never into the runbook or a chat. Before the
+  first step, read the project's `## Environments` section and write the runbook's header line
+  `Environments: done here in <environment>; after this: …`. `references/other-environments.md`
+  has the rules and how to ask when the section is missing.
 
 Keep the prose short. The person is reading this with a console open in the other window.
 
@@ -237,6 +268,16 @@ Then write the outcome where the next person finds it, with the measurement atta
 little. "Done — 1 control on each form became 0, other 28 handlers unchanged, measured 09:14Z" is worth
 the whole session.
 
+## Hand the next environment its work
+
+When the last step's outcome is recorded, put the `Other environments` lines' work on the board:
+one Environment Story per target environment and area (an open one when it exists, else a new one
+proposed), one Task per source ticket under it - its do lines with their values, its checks, its
+Do not lines. Show the draft and create only on an explicit yes, through `ado-create-work-items`
+(its dry run first). Then append ` → Task #<id>` to each do-again and unproven line, one Task per
+environment it names, and write one dated outcome-log line per Story. `references/other-environments.md` has the steps, the draft shape and the GitHub
+form (ADRs 0424-0428).
+
 ## The trap that catches nearly every system: saved is not applied
 
 Most systems that a human edits by hand have two states for the same object — an edit that exists and an
@@ -279,6 +320,14 @@ gap hide inside a confident summary. A verification that quietly skipped a check
 did not have, and the next person inherits that as fact.
 
 Same for staleness: if your baseline came from a feed that refreshes on a delay, say how old it is.
+
+## Classify an existing runbook
+
+A runbook written before the `Other environments` line says nothing about the next environment.
+When the person asks, or `resolve-the-ticket` reports it `not classified`, add the line under each
+step by the same rules - its Decisions rows and Deployment notes first, because a value they name
+for the next environment is that line's value - change no other line, then hand the next
+environment its work. `references/other-environments.md` has the order (ADR 0431).
 
 ## When the whole thing is deferred
 

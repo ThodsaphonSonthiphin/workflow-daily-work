@@ -92,8 +92,19 @@ Write-back only applies when the source is a spreadsheet.
 ```
 
 - `org` / `project` are optional here — env vars `AZDO_ORG` / `AZDO_PROJECT` override them.
-- `parent` is optional. If present, it is created first and every item is linked under it
-  (`System.LinkTypes.Hierarchy-Reverse`). Use a `Feature` or `Epic`.
+- `parent` is optional. If present with `type` + `fields`, it is created first and every item
+  is linked under it (`System.LinkTypes.Hierarchy-Reverse`). Use a `Feature` or `Epic`.
+  If present as `{"id": 1207}` only (no `fields`), it is an **existing** work item: the dry run
+  reads it (`PASS parent #1207 … (existing, link only)`), the real run links every item to it
+  and creates no parent. Use this to add Tasks under a Story that is already open.
+- `format` is optional, on an item or a created parent: `"Markdown"` makes its multi-line fields
+  (`System.Description`, `Microsoft.VSTS.Common.AcceptanceCriteria`, `Microsoft.VSTS.TCM.ReproSteps`)
+  Markdown, with one `/multilineFieldsFormat/<field>` op each. Without it they stay HTML. The
+  switch is one-way on a work item (Microsoft documents it so): never set it on an item that
+  already holds HTML.
+- `Microsoft.VSTS.Common.StackRank` may be set in `fields` like any other field. A work item
+  created through the REST API gets none and sorts to the end of its board column, behind
+  "Show more items"; set it when the card must be seen.
 - `type` must be a valid work item type **for the target project's process** (see below).
 - `fields` are raw ADO reference names. Strings or numbers. Common ones:
   - `System.Title` (required), `System.Tags` (`"a; b; c"`), `Microsoft.VSTS.Common.Priority` (1-4)
@@ -103,7 +114,7 @@ Write-back only applies when the source is a spreadsheet.
   - Optional: `System.AssignedTo` (a UPN/email, e.g. `name@cartagena.no`) — omit to leave
     unassigned. To assign the whole batch instead of per item, set the `AZDO_ASSIGNED_TO`
     env var at create time (it only applies to items that don't set their own `System.AssignedTo`).
-- HTML fields (`ReproSteps`, `Description`) must be HTML — escape `& < >`.
+- HTML fields (`ReproSteps`, `Description`) must be HTML — escape `& < >` — unless the node sets `"format": "Markdown"`.
 
 ### Estimates → a child Task (optional)
 
@@ -144,6 +155,9 @@ item to hold the hour estimate:
   ]
 }
 ```
+
+For an existing parent (`"parent": {"id": …}` in the input) the result's `parent` is
+`{ "id": 1207, "url": "https://dev.azure.com/<org>/_apis/wit/workItems/1207", "created": false }`.
 
 `tracking.py writeback` matches each result `key` to the source's key column and writes
 `Ticket ID` / `Ticket URL` / `WI State` / `Created`.

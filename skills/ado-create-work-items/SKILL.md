@@ -29,6 +29,23 @@ For the exact JSON shapes (`backlog_input.json`, `backlog_result.json`, the `key
 field that threads source row → ticket, and the process→types table) see
 `references/data-contracts.md`. Don't duplicate schemas here.
 
+## Linking to an existing parent, Markdown, card order
+
+Three inputs are opt-in; an input without them behaves as it always has
+(`references/data-contracts.md` has the shapes):
+
+- `"parent": {"id": <id>}` - every item goes under that existing work item (an open Story, for
+  example); no parent is created. The dry run reads it and prints `PASS parent #<id> …`.
+- `"format": "Markdown"` on an item - its Description, Acceptance Criteria and Repro Steps
+  (`Microsoft.VSTS.TCM.ReproSteps`) are Markdown. The estimate child Task is always created
+  without `format`. Use it when the project's work items are written in Markdown; never on an item that holds HTML.
+- `Microsoft.VSTS.Common.StackRank` in `fields` - the card's order on the board. Without it a
+  card made through the API sorts behind "Show more items".
+
+`AZDO_PRINT_PATCH=true` prints the patch each item would send and exits with no network call -
+use it to show the person exactly what will be written. It does not validate anything
+and does not replace the dry run: always do the dry run before a real run.
+
 ## Prerequisites
 
 - **Auth** — sign in once: `az login` (the script fetches an Entra token for the

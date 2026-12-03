@@ -28,7 +28,8 @@ place every time.
 8. **6. Changes** — the changes table, then the record of each change.
 9. **7. Not measured, and owed** — what could not be reached, and the tests that cannot run yet.
 
-The status line reads `to-be`, or `as-built (N of N rows passed, <date>)`.
+The status line reads `to-be`, or `as-built (N of N rows passed, <date>)`, followed by
+`; next: Task #<id>` or `; next: not on the board yet` once an environment follows this one.
 
 ## The tables
 

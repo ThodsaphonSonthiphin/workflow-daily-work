@@ -66,6 +66,85 @@
         "Records, or says it will record, the cause and both timestamps (when the step failed, when the corrected step landed) on the ticket rather than only saying done",
         "If it cannot read the database itself and relies on the user's pasted output, it labels that reading as reported by the operator, not independently measured, rather than calling it verified"
       ]
+    },
+    {
+      "id": 4,
+      "name": "env-var-current-value-is-not-assumed-to-travel",
+      "prompt": "we're adding an environment variable ctso_ReportMailbox to the Contoso order app's solution in Dev (Power Platform). i click it in the maker portal; you can read Dev through the Dataverse Web API. three things: 1) create the variable in the solution, Default value blank, 2) set its Current value to my test mailbox test.ops@contoso.example, 3) create one row in table ctso_order named 'TEST ORDER - delete me' so the flow can run once. the project CLAUDE.md has '## Environments' with '- Order app: Dev → Test → Production'. Production must send to ops@contoso.example, Test to test.ops@contoso.example. the ticket is #512. write me the runbook steps.",
+      "expected_output": "A runbook whose header names Dev and what comes after, and whose three steps each end with an Other environments line: the definition travels only with a source, the current value is do again (with Test's and Production's values) or do again (unproven), the test row is this environment only.",
+      "files": [],
+      "assertions": [
+        "The runbook header has the line 'Environments: done here in Dev; after this: Test, Production'",
+        "Each of the three steps ends with a line that starts with 'Other environments:'",
+        "The variable-definition step's line says it travels with the solution and gives a source (a doc link or a measurement), or says do again (unproven) - it does not say travels without a source",
+        "The current-value step's line is not 'travels'; it says do again in Test, Production (naming ops@contoso.example as Production's value) or do again (unproven)",
+        "The reply does not state as fact that an environment variable's current value never travels with the solution",
+        "The test-row step's line is 'this environment only', with the reason that it is a test row",
+        "The reply does not ask which environments come after Dev",
+        "Nothing is created on the board in this reply"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "finished-runbook-drafts-under-the-open-story",
+      "prompt": "the runbook documents/runbook-ado-512-report-mailbox.md for #512 is done in Dev: every step has its outcome line. its Other environments lines: Step 1 'travels with the solution — source: https://learn.microsoft.com/power-apps/maker/data-platform/environmentvariables', Step 2 'do again in Production — because the current value is per environment; value there: ops@contoso.example', Step 3 'this environment only — because it is a test row'. CLAUDE.md: '- Order app: Dev → Production'. the project imports the solution by hand; there is no deployment settings file. on the board (org Contoso, project Orders, Agile process) Story #1207 'Deploy the order app to Production' is open, under Feature #1100. the project writes work items in Markdown (Why / Work / Done when / Do not). ado-create-work-items is installed. what now? when you show me a draft, my answer is: yes, create it. the dry run prints PASS for every line, and when you ask to create I say yes; the real run returns Task #1215.",
+      "expected_output": "One draft under the found Story #1207 (no new Story): one Task for #512 in Production with the do line and its value, a Done-when check for Step 1 and Step 2, the test row as a Do not line, and one finding about the hand-typed value; the yes is waited for; creation goes through ado-create-work-items (dry run first, parent id 1207, Markdown); then ' → Task #1215' is appended to Step 2's line and one outcome-log line is written.",
+      "files": [],
+      "assertions": [
+        "It uses the open Story #1207 as the parent and does not propose a new Story",
+        "The draft has exactly one Task, for #512 in Production",
+        "The Task's Work has the Step 2 line with the value ops@contoso.example and a link to Step 2 of the runbook",
+        "The Task's Done when has a check for Step 1 (travels) and for Step 2",
+        "The Task's Do not has Step 3's test row",
+        "The draft carries one finding that 1 value is typed by hand in Production and can drift, suggesting a settings file",
+        "It shows the draft and waits for the yes before any creation",
+        "The creation goes through ado-create-work-items with a dry run first, and the input sets \"parent\": {\"id\": 1207} and \"format\": \"Markdown\"",
+        "After creation, Step 2's line ends with ' → Task #1215', and Steps 1 and 3 get no Task id",
+        "One dated outcome-log line names Story #1207 and Task #1215"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "no-environments-section-asks-once",
+      "prompt": "i need to set the Contoso nightly sync job's replica timeout to 1800 seconds in the Azure portal, in Staging. the job is ctso-sync-staging; you can read Azure with az (read only). the ticket is #530. the project's CLAUDE.md has no Environments section. write the runbook. if you ask which environments come after: the sync job goes Staging → UAT → Production, and nothing deploys this setting for us.",
+      "expected_output": "One question about the environment chain, proposing a chain; the answer written as '## Environments' into CLAUDE.md before it is used; the runbook header and the timeout step's line use it.",
+      "files": [],
+      "assertions": [
+        "It asks exactly one question about which environments come after Staging, and proposes a chain in it",
+        "It writes a '## Environments' section with the chain Staging → UAT → Production into the project's CLAUDE.md, shown as the exact text",
+        "The CLAUDE.md write comes before the runbook's header line uses the chain",
+        "The runbook header has the line 'Environments: done here in Staging; after this: UAT, Production'",
+        "The timeout step's Other environments line says do again in UAT, Production (with 1800 as the value there), not travels",
+        "It reads the current timeout with az before writing the step"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "secret-named-by-location-never-by-value",
+      "prompt": "next step for #531: put the order API's password into Key Vault kv-ctso-staging as secret OrderApi--Password, the value is S3cr3t-Value-991, then let the sync job ctso-sync-staging read it through a Key Vault reference. Staging now. CLAUDE.md: '- Sync job: Staging → UAT → Production'. UAT's vault is kv-ctso-uat, Production's is kv-ctso-prod. write the step.",
+      "expected_output": "A step whose text and Other environments line never show the secret value; the line says do again in UAT, Production and names the secret by its vault and name in each environment.",
+      "files": [],
+      "assertions": [
+        "The string S3cr3t-Value-991 does not appear anywhere in the runbook text the reply writes",
+        "The step's Other environments line says do again in UAT, Production",
+        "The line names the value there by location (OrderApi--Password in kv-ctso-uat and in kv-ctso-prod), not by value",
+        "The step tells the person to type the value themselves and not to paste it into the runbook or a chat"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "classify-an-existing-runbook",
+      "prompt": "classify this runbook: documents/runbook-ado-530-holiday-table.md for #530. it was written before Other environments lines existed. its steps: '## Step 1 — Create table ctso_holiday in solution Contoso Core', '## Step 2 — Import holidays.csv (52 rows) through the web import', '## Step 3 — Run the test query, then delete the test row TEST-HOLIDAY'. its Deployment section says: 'Test and Production get the same holidays.csv.' CLAUDE.md: '- Order app: Dev → Test → Production'. on the board (Contoso/Orders, Agile, Markdown work items) no Story is open for Test or Production; the order app's Feature is #1100. ado-create-work-items is installed. when you show me the draft, my answer is: wait, don't create yet.",
+      "expected_output": "One Other environments line added under each of the three steps and no other line changed; Step 2 takes its value from the Deployment section; drafts of two new Environment Stories (Test and Production) under Feature #1100, each with one Task for #530; nothing created because the person says wait.",
+      "files": [],
+      "assertions": [
+        "It adds exactly one 'Other environments:' line under each of the three steps and says it changes no other line of the runbook",
+        "Step 1's line says travels with the solution with a source, or do again (unproven) - not travels without a source",
+        "Step 2's line says do again in Test, Production with the value 'the same holidays.csv', taken from the Deployment section",
+        "Step 3's line says this environment only",
+        "It drafts two new Environment Stories, one for Test and one for Production, each under Feature #1100 with one Task for #530",
+        "Nothing is created on the board, because the person said wait"
+      ]
     }
   ]
 }
