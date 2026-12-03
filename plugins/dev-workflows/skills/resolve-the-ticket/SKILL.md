@@ -354,14 +354,14 @@ Say the kind with the proposal, in the same question: "#195 is click work (a flo
 portal) - load `guide-and-verify`?" The person may correct the kind.
 
 **Before loading, write the row list** - the rows of 4.1 (`AC-1`, `L-1` …), quoted as
-written. Then hand the loaded skill three things:
+written. Then hand the loaded skill four things:
 
 1. what you have already read - the ticket, its parent and children, the file list;
 2. the row list, with this request: "name on each step (or task, or test) the rows it
    proves, for example `Step 3 - set the schedule (AC-2)`";
 3. for a call after a break, the evidence line of section 3: which steps have a result and which
    is the first without one - "measure it first; do not do it again blind" (ADR 0343);
-4. the request to end every step with its `Other environments` line, so the check can read
+4. for `guide-and-verify` only: the request to end every step with its `Other environments` line, so the check can read
    which work the next environment needs (ADR 0430).
 
 Ask the loaded skill, in the same request, to say before the first step which rows no
@@ -415,7 +415,8 @@ One row per:
   `OE-0 not classified` instead (ADR 0430).
 
 Quote each row as written, with its locator. Name them `AC-1`, `AC-2` … and `L-1`, `L-2` …
-in the order the ticket has them; a child row is named by its id; an other-environments row is `OE-1`, `OE-2` … in step order, or `OE-0`. When the project has
+in the order the ticket has them; a child row is named by its id; an other-environments row is
+`OE-1`, `OE-2` … in step order, or `OE-0`. When the project has
 `docs/why/requirements.md` and the statement is registered there, put its ID beside the row.
 Write the row list before you look for any test.
 
@@ -531,7 +532,8 @@ neither done nor open (`references/ticket-family.md`, ADR 0330). Any other State
 (` → Task #1215, Task #1216`) and a read of the tracker finds every one, in any state; *no Task*
 when an id is missing or an item is not found; `OE-0` is *not classified*. When the person says
 the ticket has no work in other environments, the row is *told* (who, date). The tracker is read,
-never written (ADR 0430).
+never written (ADR 0430). When the tracker cannot be reached, ask the person for the State of each
+id, as for the ticket itself, and say that the row came through them.
 
 ### 4.3 The table and the verdict
 
@@ -589,6 +591,8 @@ Checked against the runbook and the repo (read-only).
 | AC-1 <statement> | pass - cited (<locator>, <date>) |
 | L-2 <statement> | pass - differs by decision <id> |
 | AC-3 <statement> | pass - told (<who>, <date>) |
+| OE-1 <step> other environments | on the board - Task #<id> |
+| OE-0 other environments | none - told (<who>, <date>) |
 
 ### Built differently from the ticket, by decision
 - L-2: <what was built>, decision <id> (<locator>)
@@ -628,7 +632,10 @@ of that kind - then record the check with them (4.6), then print them all:
 Then ask about them one at a time, in the order of the table. On a yes: load the named
 skill through your harness's mechanism and hand it the row and what you read; for a stale
 row, name the test step to run again - the person or the skill that owns that step runs
-it; for an open child, go on with that child as if this skill were called with its URL; on the person's word that the ticket has no work in other environments, mark the OE-0 row told (who, date), print the table and the verdict again, and record a new block (4.6).
+it; for an open child, go on with that child as if this skill were called with its URL; on
+the person's word that the ticket has no work in other environments, mark the OE-0 row told
+(who, date), print the table and the verdict again, record a new block (4.6), and on READY
+draft the closing comment (4.4).
 On a no, ask about the next gap; when a loaded skill is done, ask about the next gap;
 after the last one, or on no answer, stop. Never load one without a yes (ADR 0339).
 
@@ -708,5 +715,5 @@ done - propose that child's own next stage; while it has open ones, propose the 
 ## Language
 
 Mirror the language the user asked in - Thai in, Thai out. Keep identifiers, file paths,
-the result words (`pass`, `no test`, `fail`, `stale`, `differs`, `open`, `removed`), the three marks
+the result words (`pass`, `no test`, `fail`, `stale`, `differs`, `open`, `removed`, `on the board`, `no Task`, `not classified`), the three marks
 and the verdict line in English.

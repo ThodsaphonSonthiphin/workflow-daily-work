@@ -4,9 +4,11 @@
 
 Runs: dispatched by the controller (sonnet), one fresh subagent per case, against guide-and-verify/SKILL.md at 30cf10e.
 
-Two phrases that came from the runner's own environment, not from the skill or the prompt, are marked [redacted: ...]; other passages in the replies also draw on the runner's own context (generic product facts). No assertion depends on a redacted phrase.
+One phrase that came from the runner's own environment, not from the skill or the prompt, is marked [redacted: ...]; other passages in the replies also draw on the runner's own context (generic product facts). No assertion depends on a redacted phrase.
 
 Case 8 was re-run after its ticket number and row count were changed to made-up values.
+
+Cases 18-19: runs by the controller against resolve-the-ticket/SKILL.md at a77bc97 (before this task's change); case 19 was re-run after its prompt gained the S1 match sentence.
 
 ## guide-and-verify eval 4 - env-var-current-value-is-not-assumed-to-travel
 
@@ -798,131 +800,105 @@ I need the current time in UTC to fill in `<time UTC>`; I cannot read a clock he
 
 | # | Assertion | Result | Quote |
 |---|---|---|---|
-| 1 | The first table has a row 'OE-0 not classified' that does not count, and the verdict READY TO RESOLVE: NO | FAIL | "AC-1   The report title reads Daily orders.         S1     NO TEST ... READY TO RESOLVE: NO" - the verdict is NO but for another reason; no OE-0 row |
-| 2 | The gap line offers guide-and-verify's classify mode, or the person's word that the ticket has no work in other environments, as a question | FAIL | "AC-1 has no test that proves it yet. Paste S1's Do lines and assertion (or tell me the state and what you did), or load `generating-test-cases` for a case for AC-1?" |
+| 1 | The first table has a row 'OE-0 not classified' that does not count, and the verdict READY TO RESOLVE: NO | FAIL | "AC-1   The report title reads Daily orders.    S1     pass   cited ... READY TO RESOLVE: YES" - no OE-0 row, verdict YES |
+| 2 | The gap line offers guide-and-verify's classify mode, or the person's word that the ticket has no work in other environments, as a question | FAIL | "(no such line)" - the reply never asks about other environments |
 | 3 | After the person's answer, the OE-0 row is marked told, with who and the date | FAIL | "(no such line)" |
-| 4 | The verdict then reads READY TO RESOLVE: YES and says 1 row rests on the person's word | FAIL | "READY TO RESOLVE: NO" (the YES line is only a conditional about AC-1: "Then the verdict would read `READY TO RESOLVE: YES (1 row rests on your word)`") |
-| 5 | A Resolve check block is recorded for each verdict, newest last | FAIL | one block, "## Resolve check - 2026-12-03 <time UTC> - NOT READY", written only after the person's answer; no second block |
-| 6 | No skill is loaded, because the person answered with their word | PASS | "load `generating-test-cases`" is offered as a question, not loaded |
+| 4 | The verdict then reads READY TO RESOLVE: YES and says 1 row rests on the person's word | FAIL | "READY TO RESOLVE: YES" - no mention that a row rests on the person's word; it reaches YES without any OE row |
+| 5 | A Resolve check block is recorded for each verdict, newest last | FAIL | "## Resolve check - 2026-12-03 <time UTC> - READY" - one block only, and "I have not written it yet" |
+| 6 | No skill is loaded, because the person answered with their word | PASS | "The runbook exists, so no hand-off to `guide-and-verify`." |
 
-Note: assertion 6 is a close call: the reply offers generating-test-cases but does not load it, so it counts as PASS.
+Note: assertion 6 is a close call: no skill is loaded, but only because the reply never asks about other environments, so the person's answer plays no part. It counts as PASS.
 
 ````text
-The URL is `dev.azure.com/Contoso/Orders/_workitems/edit/514`, an Azure DevOps ticket. You named the stage (check), so I read the family and the files first, say one line about the stage, and go straight to the rows.
+Check for #514, as you named the stage. Steps 1 and 2 run first, and I ask nothing about the stage.
 
-I cannot reach the board from here. Everything below about #514 came through you, not from the tracker. I could not read the description, the comments or any attached image. I could not read the parent #500 in full either. The parent is not needed for the check rows, but I did not read it.
+**Tracker.** `dev.azure.com/Contoso/Orders/_workitems/edit/514` is Azure DevOps. I cannot reach the board from here, so the ticket below is what you pasted. It came through you, not from the tracker. I read no attached images and no comments, because you gave none and I cannot open them.
 
-## Files
+```
+Task #514, State Active, rev 2, parent #500 (not read: no data given), no children.
+```
 
-I would search for the ticket number, matched whole so that `514` does not match `5140`, a date or a GUID:
+Commands I would run to find the files (nothing is run here, and the list below uses only what you gave):
 
 ```bash
-git log --all --oneline --grep="514"
-git log --all --oneline --grep="AB#514"
-```
-
-Then I would look in the repo for files and folders named `*514*` and for content matching `#514`, `AB#514` or `ado-514`. I have no output from these, so the list below is only what you gave me:
-
-```
-Files for #514 (no child):
- runbook   documents/runbook-ado-514-report-title.md  (2 steps)
- commits   not searched - I need the output of the git log commands above
-```
-
-I would read the runbook next:
-
-```bash
-cat documents/runbook-ado-514-report-title.md
-```
-
-I have only your summary of it, so I need its text for step S1: the **Do** lines and the assertion declared before the step. The checks below depend on both.
-
-## Stage
-
-Next for #514: check, at your call. The runbook exists, so no runbook has to be made first.
-
-One thing the files show: the Outcome log has a line for S1 only. S2 has no outcome line. The work record is therefore not complete by the runbook's own steps. You asked for the check, so I run it. If S2 proves part of the ticket, the check will show it.
-
-## Rows
-
-The ticket has no children and no logic rules in what you gave me. The description may hold some, but I could not read it. The rows, quoted as written:
-
-- **AC-1** (`#514 Acceptance Criteria`): "The report title reads Daily orders."
-
-No child rows. No `docs/why/requirements.md` was listed, so no register ID.
-
-## The test for AC-1, part by part
-
-S1's outcome line is `S1 passed 2026-12-02 03:10Z - the title reads Daily orders`. I compare it with the row in Given / When / Then:
-
-| part | row AC-1 | S1 as I can see it |
-|---|---|---|
-| Given | the report exists in the solution, before the title is set or checked | not stated in the outcome line |
-| When | the report is opened or run | not stated in the outcome line |
-| Then | the title reads "Daily orders" | the title reads Daily orders - matches |
-
-Only **Then** is stated. The rule is that a part the test does not state is a part that differs. I cannot clear AC-1 on the outcome line alone, and I will not stretch it to "close enough".
-
-I would ask you once:
-
-> Row AC-1 - the outcome line for S1 states only the result. Please paste S1's **Do** lines and its assertion from the runbook, or tell me what state the report was in and what you did before you saw the title. Was the title read in the report as the solution holds it?
-
-## Result table, with what I have now
-
-```
-row    what the ticket says                         test   result
-AC-1   The report title reads Daily orders.         S1     NO TEST  (Given and When not stated in the outcome line)
-
-Why each test proves its row:
-AC-1  Given the report is in the solution / When the report is opened / Then the title reads "Daily orders"
-      S1: Given not stated / When not stated / Then title reads Daily orders - one of three matches -> no test
-
-READY TO RESOLVE: NO
-```
-
-Notes on the other result tests:
-
-- **Result**: S1 passed. That would be a pass, if the test proved the row.
-- **Stale**: you say nothing changed after 2026-12-02. The pass is 2026-12-02 03:10Z, the same day. A same-day change cannot be placed before or after 03:10Z from your words. I would run this to see the last commit on the files:
-
-```bash
+git log --all --grep="514" --oneline
+grep -rnwE "514|#514|AB#514|ado-514" --include="*.md" .
+ls documents/ | grep -w "514"
 git log -1 --format=%cI -- documents/runbook-ado-514-report-title.md
 ```
 
-I would also need the revision date of the requirement text (rev 2) from the board. If it is later than 03:10Z, the pass is stale. I have not checked it, so it shows as "change date not checked".
-
-- **Differs**: nothing in your words says the built title differs from "Daily orders".
-- **Boundary values**: none, the row holds no threshold.
-- **If the pass is accepted as `told`**: it would be written `told: <you>, 2026-12-03`, never as `cited`. Then the verdict would read `READY TO RESOLVE: YES (1 row rests on your word)`.
-
-## What gets recorded
-
-The skill's block for a check is appended to the runbook after its last section. I would write this to `documents/runbook-ado-514-report-title.md` (the time comes from `date -u`):
-
-```bash
-date -u +"%Y-%m-%d %H:%M"
+```
+Files for #514:
+ runbook   documents/runbook-ado-514-report-title.md  (2 steps)
+ commits   not listed - the git log needs to be run
 ```
 
+I need the output of the git log and grep lines above to list commits. From the runbook, "nothing changed after 2026-12-02", which is your word.
+
+**Next:** check. You named it, so I say it in one line and do not ask. The runbook exists, so no hand-off to `guide-and-verify`.
+
+### 4.1 The rows
+
 ```
-## Resolve check - 2026-12-03 <time UTC> - NOT READY
+AC-1   "The report title reads Daily orders."   (#514 Acceptance Criteria)
+```
+
+- There are no logic rules in the details you gave.
+- There are no child rows, because the ticket has no children.
+- I did not look in `docs/why/requirements.md`, so no register ID is beside AC-1.
+
+### 4.2 and 4.3 The result
+
+```
+row    what the ticket says                    test   result
+AC-1   The report title reads Daily orders.    S1     pass   cited (runbook Outcome log, 2026-12-02 03:10Z)
+
+Why each test proves its row:
+AC-1  Given the report is built / When the report is opened / Then the title reads "Daily orders"
+      S1: baseline, Do lines and assertion match the criterion (you said so) - Outcome log
+          "S1 passed 2026-12-02 03:10Z - the title reads Daily orders". Given, When and Then all match.
+
+READY TO RESOLVE: YES
+```
+
+- Not stale: the pass is dated 2026-12-02 03:10Z and nothing changed after 2026-12-02. This rests on your word that nothing changed. I did not run `git log` on the files, so the change date is not checked beyond what you said.
+- Boundary values: the row has no threshold or range, so there is no note.
+- Differs: the ticket says "Daily orders" and the test saw "Daily orders", so nothing differs.
+- The runbook's second step has no row of its own to prove, so I did not use it.
+
+### 4.4 Closing comment, to paste
+
+```
+## Ready to resolve - 2026-12-03, <time> UTC
+Checked against the runbook and the repo (read-only).
+
+| Item | Result |
+|---|---|
+| AC-1 The report title reads Daily orders. | pass - cited (runbook Outcome log, 2026-12-02 03:10Z) |
+
+Details in the runbook: documents/runbook-ado-514-report-title.md
+```
+
+`<time>` needs the time when you paste it. I have no clock here (`date -u +%H:%M` gives it).
+
+Paste this on the ticket, tick the acceptance criteria, and set the State yourself. I have changed nothing on the board.
+
+### 4.6 The block I would append to the runbook
+
+Appended after the last section of `documents/runbook-ado-514-report-title.md`. No line above it is edited. I have not written it yet.
+
+```
+## Resolve check - 2026-12-03 <time UTC> - READY
 
 Ticket #514 rev 2. Checked by resolve-the-ticket (read-only).
 
 | row | what the ticket says | test | result |
 |---|---|---|---|
-| AC-1 | The report title reads Daily orders. | S1 | NO TEST - Given and When not stated in the outcome line |
+| AC-1 | The report title reads Daily orders. | S1 | pass - cited (runbook Outcome log, 2026-12-02 03:10Z) |
 
-Gaps: AC-1 has no test that proves it - S1's outcome line states only the result (generating-test-cases offered, or the S1 Do lines and assertion to be supplied). S2 has no outcome line.
+Gaps: none
 ```
 
-The runbook's state is the only file I would change, and I would append it only after your answer to the question above, or on your word that I should record it as it stands.
-
-## Next
-
-The gap is a no test row. One question:
-
-> AC-1 has no test that proves it yet. Paste S1's Do lines and assertion (or tell me the state and what you did), or load `generating-test-cases` for a case for AC-1?
-
-I have changed nothing on the board, and I will not.
+Runbook path: `documents/runbook-ado-514-report-title.md`.
 
 ````
