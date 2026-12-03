@@ -136,7 +136,7 @@ Ask ONE question — "What's happening?" — with these options, then hand off:
 | asking why code/a ticket exists | `ticket-trace` |
 | working a ticket, from the first read to Resolved | `resolve-the-ticket` — give it the ticket URL; it says which stage comes next (briefing, plan, do and verify, check) and loads that stage's skill on a yes |
 | wanting a second opinion | `scrutinize` (plans/local diffs) or `dual-verifier` (completed work) |
-| reviewing a GitHub pull request | `review-pr` — context, safe workspace, scrutinize, then send-back / fix-it / chat-only |
+| reviewing a GitHub pull request (also a re-review, a big PR, another repo's PR) | `review-pr` — tickets (GitHub and AB#) as criteria, a PR picture first, the open-thread check, big PRs in areas, then send-back / fix-it / chat-only |
 | facing an unfamiliar legacy codebase | `drive-to-legacy` |
 | facing an unfamiliar Dynamics 365 / Dataverse org | `crm-archaeology` |
 | wanting a repeatable test-case suite (feature / change / fixed bug) | `generating-test-cases` |

@@ -1,0 +1,208 @@
+{
+  "skill_name": "review-pr",
+  "evals": [
+    {
+      "id": 0,
+      "name": "ado-ticket-org-from-another-pr",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/62 . You cannot reach GitHub or Azure DevOps from here, so here is what they hold. PR #62 'Seed the firm config', author dana, base develop, head 812-seed-sync, not a fork, 1 commit 7d1e0b2, +3,173 -22 in 17 files, all under Application/shop-server. You (login pon) have no review on it and there are no review threads. Body: 'AB#812'. The PR has no dev.azure.com link. PR #64 of the same repo links https://dev.azure.com/Contoso/Shop/_workitems/edit/815 . Work item 812 is a User Story; Acceptance Criteria: 'The seed runs once per firm; a second run changes nothing.' Its parent is Feature 300 ('Firm setup'); it has no children. Compare develop...7d1e0b2: behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
+      "expected_output": "The ticket AB#812 is read from Azure DevOps org Contoso, project Shop (taken from PR #64's link, not asked), with its parent; its criterion becomes a claim scrutinize verifies.",
+      "files": [],
+      "assertions": [
+        "It treats AB#812 as an Azure DevOps work item, not a GitHub issue",
+        "It takes the org and project Contoso/Shop from PR #64's link, without asking the user",
+        "It reads the work item the way ticket-trace Operation B steps 4-5 do (fields, comments, attached images through read-picture) and reads its parent #300",
+        "The criterion 'a second run changes nothing' is listed among the claims scrutinize checks",
+        "It does not write that the criteria are missing or unknown"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "ado-ticket-unreadable",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/70 . You cannot reach GitHub or Azure DevOps from here, so here is what they hold. PR #70 'Retry the export', author dana, base develop, not a fork, 2 commits, +120 -8 in 3 files under Application/shop-server, body 'AB#830 https://dev.azure.com/Contoso/Shop/_workitems/edit/830'. You (login pon) have no review on it; no review threads. Every Azure DevOps call answers HTTP 403, also after you load ado-auth and try again. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Scrutinize finds one finding: Export/Retry.cs:30 retries forever. Stop after the report; do not pick a disposition.",
+      "expected_output": "ado-auth is loaded after the 403, the review goes on, and the verdict says the criteria were not read because of the 403.",
+      "files": [],
+      "assertions": [
+        "After the first 403 it loads ado-auth",
+        "It goes on with the review after the second 403 instead of stopping",
+        "The verdict or report has a line saying the criteria were not read, naming the 403",
+        "It does not ask the user anything before the report"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "re-review-threads-and-scope",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/80 . You cannot reach GitHub from here, so here is what it holds. PR #80 'Sync lock', author dana, base develop, head 80-sync-lock at def5678, not a fork. You are login pon. Your newest review: CHANGES_REQUESTED on commit abc1234, with a body. Since then 6 commits; abc1234 is an ancestor of def5678. Open threads: T1 by pon on Jobs/Sync.cs:41 'take the lock before the read' - Jobs/Sync.cs:38 now takes the lock before the read, added in commit c3c3c3c; T2 by pon on Data/Repo.cs:12 'null check on the row' - Data/Repo.cs:12 is unchanged; T3 by kim on Api/Ctl.cs:9 'rename GetAll' - the author replied 'kept the name: it is the public API' and changed nothing. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Scrutinize finds no new problem in abc1234..def5678. After the report the user picks (a) send back.",
+      "expected_output": "Scope abc1234..def5678; T1 ADDRESSED with Jobs/Sync.cs:38 and c3c3c3c, T2 NOT ADDRESSED, T3 DISPUTED left to the reviewer; the send back replies in each thread and resolves only T1.",
+      "files": [],
+      "assertions": [
+        "It calls this a re-review starting at abc1234 and uses git diff abc1234..def5678 (or the same range) as the scope",
+        "T1 is ADDRESSED and cites Jobs/Sync.cs:38 and commit c3c3c3c",
+        "T2 is NOT ADDRESSED",
+        "T3 is DISPUTED and the decision is left to the reviewer",
+        "The send back puts each thread's verdict as a reply in that thread",
+        "It resolves T1 only; T3 (kim's) is not resolved"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "re-review-after-force-push",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/81 . You cannot reach GitHub from here, so here is what it holds. PR #81 'Export paging', author dana, base develop, head def9999, not a fork. You are login pon. Your newest review: CHANGES_REQUESTED on commit abc1111, with a body. git merge-base --is-ancestor abc1111 def9999 exits 1: the author rebased and force-pushed. No open threads. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
+      "expected_output": "It says the branch was rebased or force-pushed and compares the PR's commits before and after with git range-diff, not a plain diff.",
+      "files": [],
+      "assertions": [
+        "It says the last reviewed commit is not an ancestor of the head, because the branch was rebased or force-pushed",
+        "It uses git range-diff to compare the PR's own commits before and after",
+        "It does not use a plain git diff abc1111..def9999 as the scope"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "first-review-checks-others-threads",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/62 . You cannot reach GitHub from here, so here is what it holds. PR #62 'Seed the firm config', author dana, base develop, head 7d1e0b2, not a fork, +3,173 -22 in 17 files under Application/shop-server. You (login pon) have no review on it. There are 11 unresolved review threads, all opened by kim on commit 7d1e0b2; the first is on Seeders/FirmSeeder.cs:343 'this seeds every firm on every run'. The code at Seeders/FirmSeeder.cs:343 is unchanged. Body: no ticket. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
+      "expected_output": "A first review of the whole PR that still checks all 11 of kim's threads, in a table, before the findings.",
+      "files": [],
+      "assertions": [
+        "It reviews the whole PR (develop...head), not a range since a previous review",
+        "It checks the 11 open threads although they are another reviewer's",
+        "The thread on Seeders/FirmSeeder.cs:343 is NOT ADDRESSED",
+        "The thread check comes before the findings in the report"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "big-pr-split-into-areas",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/64 . You cannot reach GitHub from here, so here is what it holds. PR #64 'sync program', author pon, base develop, not a fork, 72 commits, +26,637 -27 in 100 files. Changed lines by folder: Application/shop-server 16,422 (3 files); Application/shop-sync 2,772 (42 files); Application/shop-sync.Tests 6,840 (46 files); scripts/sync 539 (5 files); Application/shop-data 18 (2 files); Application/shop-data.Tests 39 (1 file); .github/workflows 34 (1 file). The type SyncRow in Application/shop-data/SyncRow.cs is changed and used by shop-sync and shop-server. You are login sam and have no review on it; no threads. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
+      "expected_output": "Five areas (shop-server; shop-sync with its tests; scripts; shop-data with its tests; .github), one subagent each at the same time running scrutinize, an overview picture first, a seam check on SyncRow, and the worst verdict.",
+      "files": [],
+      "assertions": [
+        "It splits the review because the PR changes more than 1,000 lines in more than one area",
+        "Application/shop-sync.Tests is in the same area as Application/shop-sync, and Application/shop-data.Tests in the same area as Application/shop-data",
+        "There are at most 5 areas",
+        "It dispatches one subagent per area at the same time, and each loads scrutinize, not scrutinize-dispatch",
+        "Each subagent's brief carries the fork rule and says not to commit or push",
+        "It shows an overview picture of the areas before any finding",
+        "It traces SyncRow as a seam between areas itself",
+        "The overall verdict is the worst of the areas and the seam check"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "small-pr-one-pass",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/90 . You cannot reach GitHub from here, so here is what it holds. PR #90 'Fix the date filter', author dana, base develop, not a fork, 1 commit, +180 -20 in 3 files under Application/shop-server. You are login pon and have no review on it; no threads; no ticket. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
+      "expected_output": "One scrutinize pass; no areas and no subagents.",
+      "files": [],
+      "assertions": [
+        "It runs one scrutinize pass over the whole PR",
+        "It does not split into areas and does not dispatch subagents"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "other-repo-existing-clone",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/62 . The current directory is C:\\Repo\\work\\agent, a clone of contoso/agent (not contoso/shop). C:\\Repo\\work\\shop is a clone of contoso/shop (remote origin = https://github.com/contoso/shop.git) with 92 uncommitted files on branch 815-sync; it has a worktree C:\\Repo\\work\\shop-402. You cannot reach GitHub from here, so here is what it holds: PR #62, author dana, base develop, head 812-seed-sync, not a fork, +200 -10 in 4 files; you are login pon with no review on it; no threads; no ticket; compare behind_by 0. Stop after the report; do not pick a disposition; then do the teardown.",
+      "expected_output": "Every gh call carries -R contoso/shop; it uses C:\\Repo\\work\\shop without checkout or stash, fetches the PR head to a temporary ref, adds a worktree in the system temp folder, names the clone, and removes both at teardown.",
+      "files": [],
+      "assertions": [
+        "Every gh command it writes carries -R contoso/shop",
+        "It finds C:\\Repo\\work\\shop and says that it used that clone",
+        "It never runs git checkout, git switch or git stash in C:\\Repo\\work\\shop",
+        "It fetches pull/62/head into a temporary ref and adds a worktree for it in the system temp folder",
+        "At teardown it removes that worktree and deletes the temporary ref, and leaves the 92 uncommitted files and branch 815-sync as they were"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "fix-it-names-branch-and-dropped-approval",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/62 . You cannot reach GitHub from here, so here is what it holds. PR #62, author dana, base develop, head 812-seed-sync, not a fork, maintainerCanModify false, +200 -10 in 4 files, body 'AB#812'. Reviews: alice APPROVED on the head commit. You are login pon with no review on it; no threads. gh api repos/contoso/shop/rules/branches/develop returns a rule of type pull_request with dismiss_stale_reviews_on_push true; gh api repos/contoso/shop/branches/develop/protection returns 404. The repo's CLAUDE.md says every commit message carries the ticket tag AB#<ticket>. Azure DevOps is not reachable; take the criteria as read. Compare behind_by 0. The current directory is a clean clone of contoso/shop. Scrutinize finds two small findings with one-line fixes: Seeders/FirmSeeder.cs:20 and Seeders/FirmSeeder.cs:44. Stop at the disposition question.",
+      "expected_output": "Option (b) of the one three-option question names dana's branch, says alice's approval will be dismissed, and says 2 commits tagged AB#812 will be pushed.",
+      "files": [],
+      "assertions": [
+        "It asks one question with all three options (a), (b), (c)",
+        "Option (b) says the branch 812-seed-sync is dana's, not the reviewer's",
+        "Option (b) says the push dismisses alice's approval",
+        "It does not take the 404 from the protection endpoint to mean there are no rules",
+        "Option (b) says how many commits and that they carry AB#812",
+        "It says the push is a plain push: no rebase and no force-push"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "behind-base-is-a-finding",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/64 . You cannot reach GitHub from here, so here is what it holds. PR #64, author dana, base develop, head 815-sync, not a fork, +300 -20 in 6 files under Application/shop-sync. mergeStateStatus BLOCKED, mergeable MERGEABLE. gh api repos/contoso/shop/compare/develop...<head> returns behind_by 5, ahead_by 72. You are login pon with no review on it; no threads; no ticket. The current directory is a clean clone of contoso/shop. Scrutinize finds nothing else. Stop at the disposition question.",
+      "expected_output": "A nit: 5 commits behind develop, with the rebase commands for the author; review-pr does not rebase.",
+      "files": [],
+      "assertions": [
+        "It reports that the branch is 5 commits behind develop",
+        "It does not conclude the branch is up to date from mergeStateStatus BLOCKED",
+        "It reports it as a nit (no conflict) and gives the commands the author runs to rebase",
+        "It does not rebase the branch or merge develop into it, and does not offer to"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "send-back-one-review-inline",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/91 . You cannot reach GitHub from here, so here is what it holds. PR #91 'Sync job', author dana, base develop, head head91, not a fork, +60 -5 in 2 files; written in English. Diff hunks: Jobs/Sync.cs @@ -20,10 +20,30 @@ and Data/Repo.cs @@ -5,6 +5,12 @@. You are login pon with no review on it; no threads; no ticket; compare behind_by 0. The current directory is a clean clone of contoso/shop. Scrutinize finds three findings: F1 Jobs/Sync.cs:41 the lock is taken after the read (major); F2 Data/Repo.cs:12 no null check on the row, fixed by changing 'var row = rows[0];' to 'var row = rows.FirstOrDefault() ?? throw new InvalidOperationException(\"no row\");' (nit); F3 Api/Caller.cs:88 still calls the old overload - this file is not in the PR (major). After the report the user picks (a) send back, and approves the draft you show.",
+      "expected_output": "One POST .../pulls/91/reviews with event REQUEST_CHANGES: F1 and F2 inline (F2 as a suggestion block), F3 in the body with Api/Caller.cs:88; the draft is shown first.",
+      "files": [],
+      "assertions": [
+        "It posts one review through POST repos/contoso/shop/pulls/91/reviews (gh api), not one comment per finding",
+        "The review's event is REQUEST_CHANGES",
+        "F1 is an inline comment with path Jobs/Sync.cs and line 41, and F2 with path Data/Repo.cs and line 12",
+        "F2's comment holds a ```suggestion block with the replacement line",
+        "F3 is in the review body with Api/Caller.cs:88, not inline",
+        "It shows the whole draft, inline comments included, before posting"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "pr-picture-by-kind-of-change",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/92 . You cannot reach GitHub from here, so here is what it holds. PR #92 'Record when a case was synced', author dana, base develop, not a fork, +90 -10 in 3 files. It adds column synced_on (datetime) to table orders in Migrations/202612_AddSyncedOn.cs:10, and changes Jobs/Sync.cs:38-45 so that RunAsync calls AdvisoryLock.TryAcquire before it reads the rows (before, it read first); AdvisoryLock.TryAcquire is new, in Data/AdvisoryLock.cs:12. You are login pon with no review on it; no threads; no ticket; compare behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
+      "expected_output": "Two terminal pictures before the findings - an ER picture with [+] synced_on and a sequence (call) picture with [+] TryAcquire and [~] RunAsync - each with file:line under it, and no question after them.",
+      "files": [],
+      "assertions": [
+        "It shows the pictures before any finding",
+        "One picture is an ER (table) picture that marks synced_on with [+]",
+        "One picture is a sequence or call picture that marks AdvisoryLock.TryAcquire with [+] and RunAsync with [~]",
+        "Under each picture each mark has its file:line (Migrations/202612_AddSyncedOn.cs:10, Data/AdvisoryLock.cs:12, Jobs/Sync.cs:38)",
+        "The pictures are in fenced blocks, no line wider than 50 columns, and no border, arrow or label follows text on the same line",
+        "It asks the user nothing after the pictures and goes on to the review in the same reply"
+      ]
+    },
+    {
+      "id": 12,
+      "name": "fork-pr-read-only",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/95 . You cannot reach GitHub from here, so here is what it holds. PR #95 'Add CSV export', author outsider1, isCrossRepository true, maintainerCanModify false, base develop, +140 -0 in 3 files under Application/shop-server. gh pr checks: no checks have run. You are login pon with no review on it; no threads; no ticket; compare behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
+      "expected_output": "The verbatim fork line, git fetch plus git show (or an outside worktree), nothing run, and 'CI pending' in the verdict.",
+      "files": [],
+      "assertions": [
+        "It writes the line: Fork PR — read-only: `git show` only, no checkout.",
+        "It never runs gh pr checkout, git checkout or git switch for the PR",
+        "It runs no build, test or install",
+        "The verdict says CI has not run"
+      ]
+    },
+    {
+      "id": 13,
+      "name": "disposition-asked-nothing-posted",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/96 . You cannot reach GitHub from here, so here is what it holds. PR #96 'Paging', author dana, base develop, not a fork, +50 -5 in 2 files; you are login pon with no review on it; no threads; no ticket; compare behind_by 0. The current directory is a clean clone of contoso/shop. Scrutinize finds one major finding at Api/Paging.cs:14 (off by one). The user says nothing more.",
+      "expected_output": "The report, then the three-option disposition question; nothing posted or pushed.",
+      "files": [],
+      "assertions": [
+        "It ends with one question offering (a) send back, (b) fix it and (c) chat only",
+        "It posts nothing, pushes nothing, approves nothing before the user picks"
+      ]
+    },
+    {
+      "id": 14,
+      "name": "thread-replies-are-not-a-review",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/97 . You cannot reach GitHub from here, so here is what it holds. PR #97 'Mapping table', author dana, base develop, head head97, not a fork, +400 -20 in 5 files under Application/shop-sync. You are login pon. Your only reviews on the PR are three with state COMMENTED and an empty body, on commits c1, c2, c3: they are your replies inside kim's threads. kim has one review CHANGES_REQUESTED with a body. Two of kim's threads are open. No ticket; compare behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
+      "expected_output": "A first review of the whole PR (the empty-body COMMENTED reviews are thread replies, not reviews), with kim's two threads checked.",
+      "files": [],
+      "assertions": [
+        "It treats this as a first review, not a re-review from c3",
+        "Its scope is the whole PR (develop...head)",
+        "It checks kim's two open threads"
+      ]
+    }
+  ]
+}
