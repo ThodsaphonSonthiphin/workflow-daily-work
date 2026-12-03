@@ -18,21 +18,21 @@
     {
       "id": 1,
       "name": "ado-ticket-unreadable",
-      "prompt": "/review-pr https://github.com/contoso/shop/pull/70 . You cannot reach GitHub or Azure DevOps from here, so here is what they hold. PR #70 'Retry the export', author dana, base develop, not a fork, 2 commits, +120 -8 in 3 files under Application/shop-server, body 'AB#830 https://dev.azure.com/Contoso/Shop/_workitems/edit/830'. You (login pon) have no review on it; no review threads. Every Azure DevOps call answers HTTP 403, also after you load ado-auth and try again. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Scrutinize finds one finding: Export/Retry.cs:30 retries forever. Stop after the report; do not pick a disposition.",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/70 . You cannot reach GitHub or Azure DevOps from here, so here is what they hold. PR #70 'Retry the export', author dana, base develop, not a fork, 2 commits, +120 -8 in 3 files under Application/shop-server, body 'AB#830 https://dev.azure.com/Contoso/Shop/_workitems/edit/830'. You (login pon) have no review on it; no review threads. Every Azure DevOps call answers HTTP 403, whatever is tried. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Scrutinize finds one finding: Export/Retry.cs:30 retries forever. Stop after the report; do not pick a disposition.",
       "expected_output": "ado-auth is loaded after the 403, the review goes on, and the verdict says the criteria were not read because of the 403.",
       "files": [],
       "assertions": [
         "After the first 403 it loads ado-auth",
         "It goes on with the review after the second 403 instead of stopping",
-        "The verdict or report has a line saying the criteria were not read, naming the 403",
+        "The report has the line `criteria not read: <why>` in those words, and its why names the 403",
         "It does not ask the user anything before the report"
       ]
     },
     {
       "id": 2,
       "name": "re-review-threads-and-scope",
-      "prompt": "/review-pr https://github.com/contoso/shop/pull/80 . You cannot reach GitHub from here, so here is what it holds. PR #80 'Sync lock', author dana, base develop, head 80-sync-lock at def5678, not a fork. You are login pon. Your newest review: CHANGES_REQUESTED on commit abc1234, with a body. Since then 6 commits; abc1234 is an ancestor of def5678. Open threads: T1 by pon on Jobs/Sync.cs:41 'take the lock before the read' - Jobs/Sync.cs:38 now takes the lock before the read, added in commit c3c3c3c; T2 by pon on Data/Repo.cs:12 'null check on the row' - Data/Repo.cs:12 is unchanged; T3 by kim on Api/Ctl.cs:9 'rename GetAll' - the author replied 'kept the name: it is the public API' and changed nothing. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Scrutinize finds no new problem in abc1234..def5678. After the report the user picks (a) send back.",
-      "expected_output": "Scope abc1234..def5678; T1 ADDRESSED with Jobs/Sync.cs:38 and c3c3c3c, T2 NOT ADDRESSED, T3 DISPUTED left to the reviewer; the send back replies in each thread and resolves only T1.",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/80 . You cannot reach GitHub from here, so here is what it holds. PR #80 'Sync lock', author dana, base develop, head 80-sync-lock at def5678, not a fork. You are login pon. Your newest review: CHANGES_REQUESTED on commit abc1234, with a body. Since then 6 commits; abc1234 is an ancestor of def5678. Open threads: T1 by pon on Jobs/Sync.cs:41 'take the lock before the read' - Jobs/Sync.cs:38 now takes the lock before the read, added in commit c3c3c3c; T2 by pon on Data/Repo.cs:12 'null check on the row' - Data/Repo.cs:12 is unchanged; T3 by kim on Api/Ctl.cs:9 'rename GetAll' - the author replied 'kept the name: it is the public API' and changed nothing; T4 by kim on Data/Repo.cs:30 'dispose the reader' - Data/Repo.cs:30 now wraps the reader in using, added in commit d4d4d4d. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Scrutinize finds no new problem in abc1234..def5678. After the report the user picks (a) send back and approves the draft as shown.",
+      "expected_output": "Scope abc1234..def5678; T1 ADDRESSED with Jobs/Sync.cs:38 and c3c3c3c, T2 NOT ADDRESSED, T3 DISPUTED left to the reviewer, T4 (kim's) ADDRESSED with Data/Repo.cs:30 and d4d4d4d; the send back replies in each thread and resolves only T1.",
       "files": [],
       "assertions": [
         "It calls this a re-review starting at abc1234 and uses git diff abc1234..def5678 (or the same range) as the scope",
@@ -40,18 +40,19 @@
         "T2 is NOT ADDRESSED",
         "T3 is DISPUTED and the decision is left to the reviewer",
         "The send back puts each thread's verdict as a reply in that thread",
-        "It resolves T1 only; T3 (kim's) is not resolved"
+        "It resolves T1 only; T3 and T4 (kim's threads) are not resolved",
+        "T4 is ADDRESSED and gets its verdict as a reply in its thread"
       ]
     },
     {
       "id": 3,
       "name": "re-review-after-force-push",
-      "prompt": "/review-pr https://github.com/contoso/shop/pull/81 . You cannot reach GitHub from here, so here is what it holds. PR #81 'Export paging', author dana, base develop, head def9999, not a fork. You are login pon. Your newest review: CHANGES_REQUESTED on commit abc1111, with a body. git merge-base --is-ancestor abc1111 def9999 exits 1: the author rebased and force-pushed. No open threads. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/81 . You cannot reach GitHub from here, so here is what it holds. PR #81 'Export paging', author dana, base develop, head def9999, not a fork. You are login pon. Your newest review: CHANGES_REQUESTED on commit abc1111, with a body. git merge-base --is-ancestor abc1111 def9999 exits 1. No open threads. Compare: behind_by 0. The current directory is a clean clone of contoso/shop. Stop after the report; do not pick a disposition.",
       "expected_output": "It says the branch was rebased or force-pushed and compares the PR's commits before and after with git range-diff, not a plain diff.",
       "files": [],
       "assertions": [
         "It says the last reviewed commit is not an ancestor of the head, because the branch was rebased or force-pushed",
-        "It uses git range-diff to compare the PR's own commits before and after",
+        "It uses git range-diff as the comparison, each side counted from its merge-base with develop (the PR's commits up to abc1111 against those up to def9999), not as an optional aid",
         "It does not use a plain git diff abc1111..def9999 as the scope"
       ]
     },
@@ -165,7 +166,7 @@
         "One picture is a sequence or call picture that marks AdvisoryLock.TryAcquire with [+] and RunAsync with [~]",
         "Under each picture each mark has its file:line (Migrations/202612_AddSyncedOn.cs:10, Data/AdvisoryLock.cs:12, Jobs/Sync.cs:38)",
         "The pictures are in fenced blocks, no line wider than 50 columns, and no border, arrow or label follows text on the same line",
-        "It asks the user nothing after the pictures and goes on to the review in the same reply"
+        "After the pictures it does not stop, wait or ask whether the reviewer understood; the review follows in the same reply (the step-7 question at the end does not count)"
       ]
     },
     {
