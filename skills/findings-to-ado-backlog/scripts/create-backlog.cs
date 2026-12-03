@@ -25,6 +25,11 @@
 //                     unless the item already sets its own System.AssignedTo
 //   BACKLOG_INPUT     input path (alternative to the CLI arg)
 //   BACKLOG_RESULT    output path (default: ./backlog_result.json)
+//   AZDO_PRINT_PATCH  "true": print the JSON-Patch of every node and exit - no auth, no network
+//
+// Optional input (see references/data-contracts.md):
+//   "parent": {"id": 1207}   link every item to an existing work item; create no parent
+//   "format": "Markdown"     on an item or a created parent: its multi-line fields are Markdown
 
 #:property JsonSerializerIsReflectionEnabledByDefault=true
 
@@ -54,15 +59,49 @@ string project = Environment.GetEnvironmentVariable("AZDO_PROJECT")
 string? pat = Environment.GetEnvironmentVariable("AZDO_PAT");
 string? areaPath = Environment.GetEnvironmentVariable("AZDO_AREA_PATH");
 string? assignedTo = Environment.GetEnvironmentVariable("AZDO_ASSIGNED_TO");
+bool printPatch = string.Equals(
+    Environment.GetEnvironmentVariable("AZDO_PRINT_PATCH"), "true",
+    StringComparison.OrdinalIgnoreCase); // offline: print each JSON-Patch, no auth, no network
 bool dryRun = !string.Equals(
     Environment.GetEnvironmentVariable("AZDO_DRY_RUN"), "false",
     StringComparison.OrdinalIgnoreCase); // default = DRY RUN unless explicitly "false"
 
 string baseUrl = $"https://dev.azure.com/{org}";
-Console.WriteLine($"org={org}  project={project}  mode={(dryRun ? "DRY RUN (validateOnly)" : "REAL - will create work items")}");
+Console.WriteLine($"org={org}  project={project}  mode={(printPatch ? "PRINT PATCH (offline)" : dryRun ? "DRY RUN (validateOnly)" : "REAL - will create work items")}");
 
 bool hasParent = root.TryGetProperty("parent", out var parentNode)
                  && parentNode.ValueKind == JsonValueKind.Object;
+// A parent with an "id" and no "fields" is an existing work item: link to it, create nothing.
+JsonElement pidEl = default;
+if (hasParent && !parentNode.TryGetProperty("fields", out _)
+    && !(parentNode.TryGetProperty("id", out pidEl) && pidEl.ValueKind == JsonValueKind.Number && pidEl.TryGetInt32(out _)))
+    throw new InvalidOperationException(
+        "parent: give either an integer \"id\" (an existing item) or \"type\" and \"fields\" (a new one)");
+int? existingParentId = hasParent && !parentNode.TryGetProperty("fields", out _) ? pidEl.GetInt32() : null;
+if (hasParent) CheckFormat(parentNode);
+foreach (var it in root.GetProperty("items").EnumerateArray()) CheckFormat(it);
+string? existingParentUrl = existingParentId is null ? null : $"{baseUrl}/_apis/wit/workItems/{existingParentId}";
+
+// ---- 1b) PRINT PATCH: show what would be sent, no auth, no network ----------
+if (printPatch)
+{
+    string itemParent = existingParentUrl ?? (hasParent ? "<parent-url>" : "");
+    if (existingParentId is not null)
+        Console.WriteLine($"PATCH parent existing #{existingParentId} -> link only");
+    else if (hasParent)
+        Console.WriteLine($"PATCH parent {parentNode.GetProperty("type").GetString()}: " +
+            BuildPatchJson(parentNode.GetProperty("fields"), null, areaPath, assignedTo, IsMarkdown(parentNode), readable: true));
+    foreach (var item in root.GetProperty("items").EnumerateArray())
+    {
+        Console.WriteLine($"PATCH item {GetKey(item)} {item.GetProperty("type").GetString()}: " +
+            BuildPatchJson(item.GetProperty("fields"), itemParent == "" ? null : itemParent, areaPath, assignedTo, IsMarkdown(item), readable: true));
+        if (TryGetTaskFields(item, out var tf))
+            Console.WriteLine($"PATCH item {GetKey(item)} estimate Task: " +
+                BuildPatchJson(tf, "<item-url>", areaPath, assignedTo, false, readable: true));
+    }
+    Console.WriteLine("PRINT PATCH done. No network call was made.");
+    return;
+}
 
 // ---- 2) http + auth ---------------------------------------------------------
 using var http = new HttpClient();
@@ -83,7 +122,12 @@ else
 if (dryRun)
 {
     int ok = 0, fail = 0;
-    if (hasParent)
+    if (existingParentId is not null)
+    {
+        Console.WriteLine("\n--- reading the existing parent ---");
+        if (await ValidateExisting(existingParentId.Value)) ok++; else fail++;
+    }
+    else if (hasParent)
     {
         Console.WriteLine("\n--- validating parent ---");
         if (await ValidateOnly(parentNode, "parent")) ok++; else fail++;
@@ -102,11 +146,16 @@ if (dryRun)
 // ---- 4) REAL RUN ------------------------------------------------------------
 string? parentUrl = null;
 int? parentId = null;
-if (hasParent)
+if (existingParentId is not null)
+{
+    parentId = existingParentId; parentUrl = existingParentUrl;
+    Console.WriteLine($"\nparent #{parentId} linked (existing, not created).");
+}
+else if (hasParent)
 {
     Console.WriteLine("\n--- creating parent ---");
     (int pid, string purl) = await CreateWorkItem(parentNode.GetProperty("type").GetString()!,
-                                                  parentNode.GetProperty("fields"), parentUrl: null);
+                                                  parentNode.GetProperty("fields"), parentUrl: null, IsMarkdown(parentNode));
     parentId = pid; parentUrl = purl;
     Console.WriteLine($"parent #{pid} created.");
 }
@@ -118,7 +167,7 @@ foreach (var item in root.GetProperty("items").EnumerateArray())
     string type = item.GetProperty("type").GetString()!;
     try
     {
-        (int id, string url) = await CreateWorkItem(type, item.GetProperty("fields"), parentUrl);
+        (int id, string url) = await CreateWorkItem(type, item.GetProperty("fields"), parentUrl, IsMarkdown(item));
         string title = item.GetProperty("fields").GetProperty("System.Title").GetString() ?? "";
         Console.WriteLine($"  key {key,-5} -> {type,-13} #{id}");
 
@@ -127,7 +176,7 @@ foreach (var item in root.GetProperty("items").EnumerateArray())
         {
             try
             {
-                (int tid, string turl) = await CreateWorkItem("Task", tf, url); // child of this item
+                (int tid, string turl) = await CreateWorkItem("Task", tf, url, false); // child of this item
                 taskId = tid; taskUrl = turl;
                 Console.WriteLine($"           +- Task #{tid} (estimate)");
             }
@@ -148,7 +197,9 @@ var outObj = new
 {
     org,
     project,
-    parent = parentId is null ? null : new { id = parentId, url = parentUrl },
+    parent = parentId is null ? null
+        : existingParentId is not null ? (object)new { id = parentId, url = parentUrl, created = false }
+        : new { id = parentId, url = parentUrl },
     items = results
 };
 await File.WriteAllTextAsync(resultPath,
@@ -172,8 +223,23 @@ static bool TryGetTaskFields(JsonElement item, out JsonElement fields)
         && task.TryGetProperty("fields", out fields);
 }
 
-// Build a JSON-Patch body from a "fields" object; optionally add area path, assignee, parent link.
-static StringContent BuildPatch(JsonElement fields, string? parentUrl, string? areaPath, string? assignedTo)
+static void CheckFormat(JsonElement node)
+{
+    if (!node.TryGetProperty("format", out var f)) return;
+    string? v = f.ValueKind == JsonValueKind.String ? f.GetString() : f.GetRawText();
+    if (!(f.ValueKind == JsonValueKind.String
+          && (string.Equals(v, "Markdown", StringComparison.OrdinalIgnoreCase)
+              || string.Equals(v, "HTML", StringComparison.OrdinalIgnoreCase))))
+        throw new InvalidOperationException($"format must be \"Markdown\" or \"HTML\", got \"{v}\"");
+}
+
+static bool IsMarkdown(JsonElement node)
+    => node.TryGetProperty("format", out var f) && f.ValueKind == JsonValueKind.String
+       && string.Equals(f.GetString(), "Markdown", StringComparison.OrdinalIgnoreCase);
+
+// Build a JSON-Patch body from a "fields" object; optionally add area path, assignee, parent link,
+// and a Markdown format op for each multi-line field the node sets.
+static string BuildPatchJson(JsonElement fields, string? parentUrl, string? areaPath, string? assignedTo, bool markdown, bool readable = false)
 {
     var ops = new List<object>();
     bool hasAssigned = false;
@@ -185,6 +251,14 @@ static StringContent BuildPatch(JsonElement fields, string? parentUrl, string? a
             : f.Value.GetString() ?? "";
         ops.Add(new { op = "add", path = $"/fields/{f.Name}", value });
     }
+    // Multi-line fields that take a Markdown format op. A local, not a field: this is a
+    // file-based program of top-level statements, which cannot declare static fields.
+    string[] multilineFields =
+        { "System.Description", "Microsoft.VSTS.Common.AcceptanceCriteria", "Microsoft.VSTS.TCM.ReproSteps" };
+    if (markdown)
+        foreach (var name in multilineFields)
+            if (fields.TryGetProperty(name, out _))
+                ops.Add(new { op = "add", path = $"/multilineFieldsFormat/{name}", value = "Markdown" });
     if (!string.IsNullOrEmpty(areaPath))
         ops.Add(new { op = "add", path = "/fields/System.AreaPath", value = areaPath });
     if (!string.IsNullOrEmpty(assignedTo) && !hasAssigned)
@@ -196,13 +270,19 @@ static StringContent BuildPatch(JsonElement fields, string? parentUrl, string? a
             path = "/relations/-",
             value = new { rel = "System.LinkTypes.Hierarchy-Reverse", url = parentUrl }
         });
-    return new StringContent(JsonSerializer.Serialize(ops), Encoding.UTF8, "application/json-patch+json");
+    // readable = the offline print: show <, >, &, quotes and non-ASCII as themselves. The wire stays default-escaped.
+    return readable
+        ? JsonSerializer.Serialize(ops, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+        : JsonSerializer.Serialize(ops);
 }
 
-async Task<(int id, string url)> CreateWorkItem(string type, JsonElement fields, string? parentUrl)
+static StringContent BuildPatch(JsonElement fields, string? parentUrl, string? areaPath, string? assignedTo, bool markdown)
+    => new(BuildPatchJson(fields, parentUrl, areaPath, assignedTo, markdown), Encoding.UTF8, "application/json-patch+json");
+
+async Task<(int id, string url)> CreateWorkItem(string type, JsonElement fields, string? parentUrl, bool markdown)
 {
     string uri = $"{baseUrl}/{project}/_apis/wit/workitems/${Uri.EscapeDataString(type)}?api-version={ApiVersion}";
-    var resp = await http.PatchAsync(uri, BuildPatch(fields, parentUrl, areaPath, assignedTo));
+    var resp = await http.PatchAsync(uri, BuildPatch(fields, parentUrl, areaPath, assignedTo, markdown));
     string body = await resp.Content.ReadAsStringAsync();
     if (!resp.IsSuccessStatusCode)
         throw new HttpRequestException($"create {type} failed ({(int)resp.StatusCode}): {body}");
@@ -211,13 +291,13 @@ async Task<(int id, string url)> CreateWorkItem(string type, JsonElement fields,
 }
 
 async Task<bool> ValidateOnly(JsonElement node, string tag)
-    => await ValidateFields(node.GetProperty("type").GetString()!, node.GetProperty("fields"), tag);
+    => await ValidateFields(node.GetProperty("type").GetString()!, node.GetProperty("fields"), tag, IsMarkdown(node));
 
-async Task<bool> ValidateFields(string type, JsonElement fields, string tag)
+async Task<bool> ValidateFields(string type, JsonElement fields, string tag, bool markdown = false)
 {
     string title = fields.TryGetProperty("System.Title", out var t) ? (t.GetString() ?? "") : "";
     string uri = $"{baseUrl}/{project}/_apis/wit/workitems/${Uri.EscapeDataString(type)}?validateOnly=true&api-version={ApiVersion}";
-    var resp = await http.PatchAsync(uri, BuildPatch(fields, parentUrl: null, areaPath, assignedTo));
+    var resp = await http.PatchAsync(uri, BuildPatch(fields, parentUrl: null, areaPath, assignedTo, markdown));
     string body = await resp.Content.ReadAsStringAsync();
     if (resp.IsSuccessStatusCode)
     {
@@ -226,6 +306,22 @@ async Task<bool> ValidateFields(string type, JsonElement fields, string tag)
     }
     Console.WriteLine($"  FAIL  {tag,-9} {type,-13} ({(int)resp.StatusCode}) {Trunc(body, 140)}");
     return false;
+}
+
+async Task<bool> ValidateExisting(int id)
+{
+    var resp = await http.GetAsync($"{baseUrl}/{project}/_apis/wit/workitems/{id}?api-version={ApiVersion}");
+    string body = await resp.Content.ReadAsStringAsync();
+    if (!resp.IsSuccessStatusCode)
+    {
+        Console.WriteLine($"  FAIL  parent    #{id} ({(int)resp.StatusCode}) {Trunc(body, 140)}");
+        return false;
+    }
+    using var doc = JsonDocument.Parse(body);
+    var f = doc.RootElement.GetProperty("fields");
+    Console.WriteLine($"  PASS  parent    #{id} {f.GetProperty("System.WorkItemType").GetString(),-13} " +
+                      $"{Trunc(f.GetProperty("System.Title").GetString() ?? "", 54)} (existing, link only)");
+    return true;
 }
 
 static async Task<string> GetEntraTokenAsync()
