@@ -12,13 +12,13 @@ flowchart TD
 
 Ruled 2026-12-03 by the user, on Claude's recommendation ("ใช้ clone ที่มีอยู่แล้ว").
 
-The PR's repo comes from its URL, and every `gh` call carries `-R <owner>/<repo>`; a bare PR
+The PR's repo comes from its URL, and every `gh pr` and `gh issue` call carries `-R <owner>/<repo>` (a `gh api` call names the repo in its path); a bare PR
 number is read against the current directory's GitHub remote, and only where there is none does
 review-pr ask once for the PR's URL. When the current directory is not a clone of that repo,
 review-pr looks for one: the folder that holds the current repo and one level below it, plus
 every worktree of a clone it finds. Measured 2026-12-03 on a client repository (shown here as `contoso/shop`): from
 `C:\Repo\work\agent` this finds `C:\Repo\work\shop`, whose four
-worktrees (`shop-402/-405/-406/-408`) share its objects; the main clone has 92 uncommitted
+worktrees (`shop-811/-813/-814/-816`) share its objects; the main clone has 92 uncommitted
 files on `815-sync-program`.
 
 In a clone found this way review-pr never checks out and never stashes, even when the tree is
@@ -27,3 +27,11 @@ and adds a worktree for it in the system temp folder, says which clone it used, 
 removes the worktree and deletes the ref. If no clone is found it makes a blobless clone in temp
 (`gh repo clone <owner>/<repo> <temp> -- --filter=blob:none`) and deletes it at teardown. The
 fork rule is unchanged: a fork's code is read in that worktree and never run.
+
+**Amendment (2026-12-03, final review).** For a fork PR, every git command in a found clone or the
+temporary clone that can fire a hook (`worktree add`, `switch`, commit, push) runs with hooks off,
+`git -c core.hooksPath=<an empty temp folder>`: `worktree add` runs the clone's `post-checkout` hook
+inside the fork's files (measured with git 2.56), and someone else's clone may hold hooks nobody
+reviewed. The temporary clone is named per PR (`review-pr-<owner>-<repo>-<n>`), and a leftover one is
+deleted only when it holds no changes and no commit that was not pushed; otherwise review-pr stops
+and tells the reviewer.

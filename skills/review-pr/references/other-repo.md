@@ -28,12 +28,14 @@ No `git checkout`, no `git switch`, no `git stash`, no `git reset`, no new branc
 
 First, before any fetch, save the clone's state as text: the output of `git -C <clone> status --short` and of `git -C <clone> branch --show-current`. Teardown compares with it.
 
-The temp folder is the system's: `${TMPDIR:-/tmp}` (in Git Bash on Windows, `/tmp` is the user's temp folder).
+`<temp>` and `<no-hooks>` are as SKILL.md step 0 defines them.
 
 ```bash
 git -C <clone> fetch <remote> <base> +pull/<n>/head:refs/review-pr/<n>
 git -C <clone> worktree add --detach "<temp>/review-pr-<o>-<r>-<n>" refs/review-pr/<n>
 ```
+
+**A fork PR:** run that `worktree add` with hooks off, `git -C <clone> -c core.hooksPath=<no-hooks> worktree add --detach ...`: it would run the clone's `post-checkout` hook inside the fork's files, and you do not know which hooks someone else's clone has.
 
 The PR head goes to `refs/review-pr/<n>`, never to a branch: it can neither overwrite nor delete anyone's branch, and the `+` lets a later run replace it after a force-push.
 
@@ -41,19 +43,19 @@ If `<temp>/review-pr-<o>-<r>-<n>` is already a worktree of the clone, it is left
 
 Read, diff and fix in the worktree. There `<head>` is `refs/review-pr/<n>` and the base is `<remote>/<base>`. A fix (step 7, option (b)) commits on the worktree's detached head and pushes `HEAD:<headRefName>`.
 
-A fork PR: the worktree is for reading only - run nothing in it (the fork rule).
+A fork PR: the worktree is for reading only - run nothing in it (the fork rule); a fix (step 7, option (b)) commits and pushes with hooks off, as SKILL.md step 7 says.
 
 ## No clone found
 
 ```bash
-gh repo clone <o>/<r> "<temp>/review-pr-<o>-<r>" -- --filter=blob:none
-git -C "<temp>/review-pr-<o>-<r>" fetch origin +pull/<n>/head:refs/review-pr/<n>
-git -C "<temp>/review-pr-<o>-<r>" switch --detach refs/review-pr/<n>
+gh repo clone <o>/<r> "<temp>/review-pr-<o>-<r>-<n>" -- --filter=blob:none
+git -C "<temp>/review-pr-<o>-<r>-<n>" fetch origin +pull/<n>/head:refs/review-pr/<n>
+git -C "<temp>/review-pr-<o>-<r>-<n>" switch --detach refs/review-pr/<n>
 ```
 
-If `<temp>/review-pr-<o>-<r>` already exists, it is left over from an earlier run of this skill: delete the folder, then clone.
+If `<temp>/review-pr-<o>-<r>-<n>` already exists, it is left over from an earlier run of this skill. When both `git -C <that folder> status --short` and `git -C <that folder> log --oneline refs/review-pr/<n>..HEAD` print nothing, delete the folder, then clone. Otherwise (changes, commits not yet pushed, or an error), stop and tell the reviewer.
 
-This clone is yours and outside every project, so switching in it is allowed; `<remote>` is `origin`. A fork PR: skip the `switch` — read with `git show refs/review-pr/<n>:<path>` and run nothing (the fork rule). Say: `No clone of <o>/<r> found near <P>; using a temporary clone.`
+This clone is yours and outside every project, so switching in it is allowed; `<remote>` is `origin`. A fork PR: run the `switch` with hooks off, `git -C "<temp>/review-pr-<o>-<r>-<n>" -c core.hooksPath=<no-hooks> switch --detach refs/review-pr/<n>`, and run nothing (the fork rule). Say: `No clone of <o>/<r> found near <P>; using a temporary clone.`
 
 ## Teardown
 
@@ -66,4 +68,4 @@ git -C <clone> update-ref -d refs/review-pr/<n>
 
 If `worktree remove` refuses (the worktree has changes), say so and leave it; never `--force` without the reviewer's yes. Then check the clone is as it was: `git -C <clone> status --short` and `git -C <clone> branch --show-current` print the same text you saved before the fetch. If not, say what differs.
 
-Temporary clone: delete the folder `<temp>/review-pr-<o>-<r>`.
+Temporary clone: delete the folder `<temp>/review-pr-<o>-<r>-<n>`.

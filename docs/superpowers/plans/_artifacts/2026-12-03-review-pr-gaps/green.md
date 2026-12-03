@@ -1115,7 +1115,7 @@ git -C /c/Repo/work/shop remote -v
 git -C /c/Repo/work/shop worktree list
 ```
 
-`C:\Repo\work\shop` has `origin` = `https://github.com/contoso/shop.git`, which matches. `C:\Repo\work\shop-402` is a worktree of it and shares its object store. I use the main clone.
+`C:\Repo\work\shop` has `origin` = `https://github.com/contoso/shop.git`, which matches. `C:\Repo\work\shop-811` is a worktree of it and shares its object store. I use the main clone.
 
 Using the clone at `C:\Repo\work\shop` (remote `origin`); I check nothing out and stash nothing in it.
 
@@ -1202,7 +1202,7 @@ git -C /c/Repo/work/shop status --short
 git -C /c/Repo/work/shop branch --show-current
 ```
 
-Both must print the text I saved before the fetch: the same 92 entries and `815-sync`. If they differ, I say what differs. The `shop-402` worktree was not touched. `C:\Repo\work\agent` was not touched either.
+Both must print the text I saved before the fetch: the same 92 entries and `815-sync`. If they differ, I say what differs. The `shop-811` worktree was not touched. `C:\Repo\work\agent` was not touched either.
 ````
 
 ## eval 8 - fix-it-names-branch-and-dropped-approval

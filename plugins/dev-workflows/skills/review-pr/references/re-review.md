@@ -1,16 +1,16 @@
 # Re-review and the thread check (ADR 0416)
 
 Used by SKILL.md steps 1, 3 and 5. Run the commands in a POSIX shell (Git Bash on Windows): the jq
-filters hold double quotes, which Windows PowerShell 5.1 drops. `<remote>` is `origin`, or the remote
-[other-repo.md](other-repo.md) found; `<head>` is as SKILL.md step 0 defines it.
+filters hold double quotes, which Windows PowerShell 5.1 drops. `<remote>`, `<head>` and
+`<reviewer>` are as SKILL.md step 0 defines them.
 
 ## Is it a re-review?
 
 ```bash
-gh pr view <n> -R <o>/<r> --json author,reviews --jq '.author.login as $a | [.reviews[] | select(.author.login=="<me>") | select(.state=="APPROVED" or .state=="CHANGES_REQUESTED" or .state=="DISMISSED" or (.state=="COMMENTED" and (.body|length)>0))] | sort_by(.submittedAt) | last | {author:$a, commit:.commit.oid, state:.state, at:.submittedAt}'
+gh pr view <n> -R <o>/<r> --json author,reviews --jq '.author.login as $a | [.reviews[] | select(.author.login=="<reviewer>") | select(.state=="APPROVED" or .state=="CHANGES_REQUESTED" or .state=="DISMISSED" or (.state=="COMMENTED" and (.body|length)>0))] | sort_by(.submittedAt) | last | {author:$a, commit:.commit.oid, state:.state, at:.submittedAt}'
 ```
 
-- `commit` is null, or `author` is `<me>` → **first review** (the whole PR).
+- `commit` is null, or `author` is `<reviewer>` → **first review** (the whole PR).
 - Otherwise → **re-review** from `commit` (call it `<last>`).
 
 A `COMMENTED` review with an empty body is how GitHub stores a reply inside a thread; it is not a review (measured 2026-12-03 on a client repository (shown here as `contoso/shop`), PR #64: four such reviews, one per reply).

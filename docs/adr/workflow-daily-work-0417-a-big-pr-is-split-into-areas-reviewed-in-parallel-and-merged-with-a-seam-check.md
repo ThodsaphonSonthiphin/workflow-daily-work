@@ -39,3 +39,13 @@ The overall verdict is the worst area's verdict or the seam check's, whichever i
 The subagents run the human-facing `scrutinize`, not `scrutinize-dispatch`: review-pr is not a
 controller that gates on `Critical`/`Important`, it reads the findings and shows them to a person,
 so scrutinize's own report shape (blocker / major / nit) is what it needs.
+
+**Amendment (2026-12-03, task review and final review).** Lines per file come from
+`git diff --numstat` (a binary file counts 0); on a re-review of a rebased branch, or one the base
+was merged into, the whole PR is counted. Keys: a file directly in a split folder takes that folder
+as its key; a first folder named `tests` or `test` always keys by two folders, and a test key under
+it joins the code key with the same last name; a test key that names no other key joins the only
+non-test key when there is exactly one. Merging to five areas breaks a tie by the sort order of the
+areas' first keys. Each area's brief carries the head ref and its SHA and the full fork rule (never
+check out, no git hooks), and says that nobody answers questions. Without these rules a split can
+send code and its tests to different subagents, or an area reviewer can read the wrong commit.

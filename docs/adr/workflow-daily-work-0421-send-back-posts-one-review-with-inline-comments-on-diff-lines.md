@@ -36,3 +36,10 @@ its verdict is ADDRESSED; another reviewer's thread gets the reply and is left o
 Measured 2026-12-03: PR #62 has 11 review threads, all unresolved, all opened by kim.
 
 The reviewer still sees the whole draft, inline comments included, before anything is posted.
+
+**Amendment (2026-12-03, final review).** Each inline comment carries its weight (blocker, major or
+nit), like a body finding, so the author can tell a blocker from a nit on the diff itself. When a
+re-review finds nothing and the reviewer approves instead of sending back, the approval does the
+same thread work as send back: it replies in each open thread with its verdict and resolves only
+the reviewer's own ADDRESSED threads, so the thread check's verdicts reach the author whichever way
+the review ends. The whole draft, replies and resolves included, is shown before anything is posted.

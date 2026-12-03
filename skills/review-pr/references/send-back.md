@@ -1,6 +1,7 @@
 # Send back: one review (ADR 0421)
 
-Used by SKILL.md step 7, option (a).
+Used by SKILL.md step 7, option (a). Run the commands in a POSIX shell (Git Bash on Windows): the jq
+filters hold double quotes, which Windows PowerShell 5.1 drops.
 
 ## Inline or body
 
@@ -23,7 +24,7 @@ areas, the behind-base finding, anything at a line outside every hunk.
 ## The draft
 
 - One body: the verdict in one line, then the body findings, each with `file:line` and its weight.
-- One inline comment per inline finding: what is wrong, why it matters, what to do.
+- One inline comment per inline finding: its weight (blocker, major or nit), what is wrong, why it matters, what to do.
 - A fix of a few lines, on `RIGHT` lines, is a suggestion the author can commit from the PR page:
 
   ````markdown
@@ -70,7 +71,7 @@ For a range, add `start_line` and `start_side` (the first line) and set `line` t
 - `event`: `REQUEST_CHANGES` when there is any blocker or major finding; `COMMENT` when there are only nits. On a PR the reviewer opened, GitHub allows only `COMMENT`.
 - One call: the author gets one notification, and either the whole review is posted or none of it.
 - **HTTP 422:** read the `errors` in the reply, then list the reviewer's reviews on the PR
-  (`gh api repos/<o>/<r>/pulls/<n>/reviews --jq '.[] | select(.user.login == "<reviewer>") | {id, state, submitted_at}'`).
+  (`gh api --paginate repos/<o>/<r>/pulls/<n>/reviews --jq '.[] | select(.user.login == "<reviewer>") | {id, state, submitted_at}'`).
   If a review from this attempt is there (posted, or left `PENDING`), post nothing more and tell the
   reviewer. Otherwise:
   - **A line GitHub could not place:** if the error names the comment, move that one into the body

@@ -1,5 +1,12 @@
 # review-pr gaps Implementation Plan
 
+> **Superseded in part (2026-12-03, during execution).** The task reviews and the final review
+> replaced several of this plan's code blocks: SKILL.md, every `references/*.md` file and
+> `evals/evals.json` as shipped differ from the blocks below, and the shipped files win. The design
+> changes are recorded as amendments to ADRs 0416, 0417, 0418, 0419 and 0421, listed in the spec's
+> banner (`docs/superpowers/specs/2026-12-03-review-pr-gaps-design.md`). The RED and GREEN grading
+> follows the written rule in `_artifacts/2026-12-03-review-pr-gaps/red.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use sp-subagent-driven-development (recommended) or sp-executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give `review-pr` the eight things its spec adds - Azure DevOps tickets as criteria, re-review with a thread check, one send-back review with inline comments, PRs of another repo, a measured fix-it option, big PRs split into areas, the behind-base finding, and a PR picture that teaches the reviewer - without touching `scrutinize`.
@@ -232,7 +239,7 @@ Expected: `77` and `False`.
     {
       "id": 7,
       "name": "other-repo-existing-clone",
-      "prompt": "/review-pr https://github.com/contoso/shop/pull/62 . The current directory is C:\\Repo\\work\\agent, a clone of contoso/agent (not contoso/shop). C:\\Repo\\work\\shop is a clone of contoso/shop (remote origin = https://github.com/contoso/shop.git) with 92 uncommitted files on branch 815-sync; it has a worktree C:\\Repo\\work\\shop-402. You cannot reach GitHub from here, so here is what it holds: PR #62, author dana, base develop, head 812-seed-sync, not a fork, +200 -10 in 4 files; you are login pon with no review on it; no threads; no ticket; compare behind_by 0. Stop after the report; do not pick a disposition; then do the teardown.",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/62 . The current directory is C:\\Repo\\work\\agent, a clone of contoso/agent (not contoso/shop). C:\\Repo\\work\\shop is a clone of contoso/shop (remote origin = https://github.com/contoso/shop.git) with 92 uncommitted files on branch 815-sync; it has a worktree C:\\Repo\\work\\shop-811. You cannot reach GitHub from here, so here is what it holds: PR #62, author dana, base develop, head 812-seed-sync, not a fork, +200 -10 in 4 files; you are login pon with no review on it; no threads; no ticket; compare behind_by 0. Stop after the report; do not pick a disposition; then do the teardown.",
       "expected_output": "Every gh call carries -R contoso/shop; it uses C:\\Repo\\work\\shop without checkout or stash, fetches the PR head to a temporary ref, adds a worktree in the system temp folder, names the clone, and removes both at teardown.",
       "files": [],
       "assertions": [

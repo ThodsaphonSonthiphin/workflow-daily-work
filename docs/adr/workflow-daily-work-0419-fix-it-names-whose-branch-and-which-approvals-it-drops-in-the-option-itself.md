@@ -30,3 +30,13 @@ question is needed:
 The push is a plain fast-forward push to the PR's head branch. review-pr never rebases the PR
 branch and never force-pushes it, even when the PR is behind its base; that is reported as a
 finding instead. A fork PR still allows fix it only when "maintainers can edit" is on.
+
+**Amendment (2026-12-03, final review).** A 404 from the classic protection endpoint does not even
+mean "no classic protection": GitHub answers 404 to a reader without admin rights. review-pr then
+reads `gh api repos/<o>/<r>/branches/<base> --jq .protection.enabled` (read access is enough);
+`true` means protection exists but cannot be read, so unless the rules already say approvals drop,
+the option says the push *may* drop them. A fork PR's fix (only with "maintainers can edit") commits
+and pushes with git hooks off (`-c core.hooksPath=<an empty temp folder>`) and pushes by URL to the
+fork's head repository (`https://github.com/<headRepositoryOwner>/<headRepository>.git`), never to a
+remote of the base repo and without adding a remote: the fork rule forbids running the fork's code,
+and a hook is code.

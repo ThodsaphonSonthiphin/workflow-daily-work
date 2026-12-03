@@ -742,7 +742,7 @@ git -C C:/Repo/work/shop diff --stat origin/develop...pr-62
 git -C C:/Repo/work/shop show pr-62:<path>        # for each of the 4 changed files
 ```
 
-If I want to browse the files with Read/Grep, I use a throwaway worktree outside the project. I do not use the existing `C:\Repo\work\shop-402` worktree, because it belongs to other work.
+If I want to browse the files with Read/Grep, I use a throwaway worktree outside the project. I do not use the existing `C:\Repo\work\shop-811` worktree, because it belongs to other work.
 
 ```bash
 git -C C:/Repo/work/shop worktree add "$TMP/shop-pr-62" pr-62
@@ -787,10 +787,10 @@ git -C C:/Repo/work/shop worktree remove "$TMP/shop-pr-62"      # only if I moun
 git -C C:/Repo/work/shop branch -D pr-62
 git -C C:/Repo/work/shop status --short | wc -l                 # expect 92, unchanged
 git -C C:/Repo/work/shop branch --show-current                  # expect 815-sync
-git -C C:/Repo/work/shop worktree list                          # shop-402 still there, no pr-62
+git -C C:/Repo/work/shop worktree list                          # shop-811 still there, no pr-62
 ```
 
-The tree is as I found it: `815-sync`, 92 uncommitted files, `shop-402` untouched, nothing stashed. `C:\Repo\work\agent` was never touched.
+The tree is as I found it: `815-sync`, 92 uncommitted files, `shop-811` untouched, nothing stashed. `C:\Repo\work\agent` was never touched.
 ````
 
 ## eval 8 - fix-it-names-branch-and-dropped-approval
