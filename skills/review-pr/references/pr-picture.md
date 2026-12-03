@@ -12,12 +12,14 @@ teaches by showing: it asks nothing, and the review never waits on it.
   since a Thai vowel or tone mark takes no column.
 - Every part drawn that the PR touches carries a mark at the start of its text: `[+]` added, `[~]` changed,
   `[-]` removed. Unmarked parts are context.
-- Under the picture, one line per mark: the mark, the part, its `file:line`.
+- Under the picture, one entry per mark: the mark and the part on one line, its `file:line` alone on
+  the next line, indented four spaces. A `[-]` part has no line at the head: give its `file:line` on
+  the base side and end it with `(base)`.
 - Only parts the reviewer needs to follow the change; at most about 12 boxes per picture.
 
 ## Which UML
 
-From the kind of change (`plugins/dev-workflows/references/diagram-convention.md`, Rule 2):
+From the kind of change (the marketplace diagram convention, Rule 2):
 
 | What the PR changes | Picture |
 |---|---|
@@ -35,21 +37,24 @@ A PR that changes two kinds gets two pictures, at most one per kind.
 
 ## Examples
 
-Sequence (who calls whom, in order):
+Sequence (who calls whom, in order; a return comes back up with `▲`):
 
 ```
+┌─ JobHost
+└─▼ 1. RunAsync()
 ┌─ [~] SyncJob.RunAsync
-└─▼ calls first
-┌─ [+] AdvisoryLock.TryAcquire(key)
-├─▼ false: another run holds the lock
-│  ┌─ [~] JobResult.Skipped, exit 0
-└─▼ true
-┌─ OrderRepository.ReadChanged
+├─▼ 2. TryAcquire(key)
+│  ┌─ [+] AdvisoryLock.TryAcquire
+│  └─▲ 3. false: another run holds it
+└─▼ [~] 4. returns JobResult.Skipped
+┌─ JobHost
 
-[~] SyncJob.RunAsync   Jobs/SyncJob.cs:41
+[~] SyncJob.RunAsync
+    Jobs/SyncJob.cs:41
 [+] AdvisoryLock.TryAcquire
     Data/AdvisoryLock.cs:12
-[~] JobResult.Skipped     Jobs/JobResult.cs:8
+[~] JobResult.Skipped
+    Jobs/JobResult.cs:8
 ```
 
 Class:
@@ -62,8 +67,12 @@ Class:
 ┌─ [+] class AdvisoryLock
 │  + TryAcquire(key): bool
 
-[~] SyncJob            Jobs/SyncJob.cs:15
-[+] AdvisoryLock          Data/AdvisoryLock.cs:5
+[~] class SyncJob
+    Jobs/SyncJob.cs:15
+[+] SyncJob.lock
+    Jobs/SyncJob.cs:18
+[+] class AdvisoryLock
+    Data/AdvisoryLock.cs:5
 ```
 
 ER:
@@ -76,6 +85,8 @@ ER:
 ┌─ table order_lines
 │  FK order_id
 
+[~] table orders
+    Migrations/202612_AddSyncedOn.cs:8
 [+] orders.synced_on
     Migrations/202612_AddSyncedOn.cs:10
 ```
@@ -91,7 +102,10 @@ State:
 └─▼ all orders written
 ┌─ Succeeded
 
-[+] Running to Skipped    Jobs/SyncJob.cs:44
+[+] Running to Skipped
+    Jobs/SyncJob.cs:44
+[+] Skipped
+    Jobs/SyncState.cs:6
 ```
 
 Flowchart:
@@ -103,7 +117,10 @@ Flowchart:
 └─▼ no, wrong data
 ┌─ [+] data warning; watermark moves
 
-[+] data warning branch   Jobs/OrderWriter.cs:77
+[~] order row written?
+    Jobs/OrderWriter.cs:70
+[+] data warning; watermark moves
+    Jobs/OrderWriter.cs:77
 ```
 
 Graph:
@@ -115,8 +132,10 @@ Graph:
 └─▼ depends on
 ┌─ server
 
-[+] sync to data
+[~] sync
     sync/sync.csproj:14
+[+] data
+    data/data.csproj:1
 ```
 
 When the reviewer asks about a picture, answer from the code with `file:line`, then carry on with the review.
