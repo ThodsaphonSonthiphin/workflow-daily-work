@@ -3,7 +3,8 @@
 - **Date:** 2026-12-03
 - **Skills changed:** `guide-and-verify`, `resolve-the-ticket`, `architect-and-verify` (dev-workflows);
   `ado-create-work-items` and its script `create-backlog.cs` (ado-backlog)
-- **Decisions:** ADRs `workflow-daily-work-0424` to `workflow-daily-work-0433`
+- **Decisions:** ADRs `workflow-daily-work-0424` to `workflow-daily-work-0433`; the rulings made
+  during execution are ADR `workflow-daily-work-0436`
 - **Glossary:** `CONTEXT.md`, section "guide-and-verify terms": **Other-environments line**,
   **Environment Story**
 - **Examples:** every example in the skills and evals is made up (the repo is public, ADR 0409).
@@ -49,7 +50,7 @@ Every step in the fixed shape gets one more line, after **Then report**:
 | Value | Written as | Goes on the Task as |
 |---|---|---|
 | travels | `travels with <release unit> — source: <doc link or measurement>` | a **check** line: what to look at after the deploy |
-| do again | `do again in <environment>[, <environment>] — because <why it does not travel>; value there: <value, or "same", or "in <settings file>">` | a **do** line, with the value for that environment |
+| do again | `do again in <environment>[, <environment>] — because <why it does not travel>; value there: <each environment's value, "same" with the value or file it names, or "in <settings file>">` (ADR 0436) | a **do** line, with the value for that environment |
 | do again, unproven | `do again in <environment> (unproven) — <what is not known>` | a **do** line marked unproven: check whether it is already there first |
 | this environment only | `this environment only — because <test data / probe / placeholder>` | a **Do not** line |
 
@@ -76,13 +77,18 @@ Rules:
   measurement. Without one the line says *do again (unproven)*. Example that showed the need: a
   Power Platform environment variable's current value **is** exported with the solution unless
   "Remove from this solution" is chosen (Microsoft Learn), and the default is announced to change.
+- A value set per environment is *do again* in every later environment, even when the release
+  would carry this environment's value; each environment's value is named, and "same" is written
+  only with the value or file it names (ADR 0436).
 - A value that is a secret is never written: the line names where it lives (a Key Vault secret's
-  name), never the value (ADR 0428).
+  name), never the value (ADR 0428) - not in a step, a line, a Task or a before-snapshot, which
+  records the secret's name and version (ADR 0436).
 - When the project deploys with a settings file or pipeline (for example a Power Platform
   deployment settings file), a do-again value goes into that file and the Task line becomes a
   check line. When it has none, the line names the value, and the Story draft carries one finding:
   "N values are typed by hand in <environment> and can drift; consider a settings file" (ADR 0428).
-- After the Tasks exist, each do-again and unproven line gets ` → Task #<id>` appended. No other
+- After the Tasks exist, each do-again and unproven line gets ` → Task #<id>[, Task #<id>]`
+  appended: one id for each environment the line names, in the line's order (ADR 0436). No other
   text of the line changes.
 - A Corrected step (ADR 0220) carries its own line; when the original step's line already has a
   Task, the corrected line names the same Task and the outcome log says the Task needs the new
@@ -136,7 +142,9 @@ sequenceDiagram
    grouped by target environment.
 2. **Find the Story.** Read the tracker (read-only) for an open Story for that environment and
    area (title and parent). Found: its id is the parent. Not found: the draft proposes a new Story
-   under the area's parent item.
+   under the area's parent item. A found Story's open children are read too: a Task for the same
+   source ticket and environment is reused - its id is written back, no second Task is drafted
+   (ADR 0436).
 3. **Draft**, in the project's work-item format when its `CLAUDE.md` names one, else
    `### Why`, `### Work` (numbered steps), `### Done when` (`- [ ]` lines), `### Do not`:
    - one Task per source ticket, titled `<source ticket> in <environment>: <what>`;
@@ -148,9 +156,13 @@ sequenceDiagram
    people, so silence or a vague reply is not a yes.
 5. **Create** through `ado-create-work-items` (§7): a new Story takes two runs - the Story under
    the area's parent, then the Tasks under the new Story. Both runs are dry-run first, real run on
-   a yes, as that skill already requires.
-6. **Write back:** ` → Task #<id>` on each line, and one dated outcome-log line naming the Story,
-   the Task ids and the count of lines per kind.
+   a yes, as that skill already requires. Order: a new Task gets the largest order value among the
+   Story's open children plus 1, a new Story the smallest among the open Stories under its parent
+   minus 1; the order field is the process's (`Microsoft.VSTS.Common.StackRank`, or
+   `Microsoft.VSTS.Common.BacklogPriority` on Scrum) (ADR 0436).
+6. **Write back:** ` → Task #<id>[, Task #<id>]` on each line, one id for each environment the line
+   names, in the line's order (ADR 0436), and one dated outcome-log line naming the Story, the
+   Task ids and the count of lines per kind.
 
 **GitHub tracker:** the Environment Story is a milestone named `<area> - <environment>`;
 `create_github_issues.py` already gets or creates a milestone by title. Anything more falls back
@@ -168,7 +180,7 @@ Results (added to the 4.3 table):
 
 | result | counts for READY |
 |---|---|
-| OE row whose line has `→ Task #id`, and the item exists on the board (read-only check) | yes |
+| OE row whose line has ` → Task #<id>[, Task #<id>]` - one id for each environment it names (ADR 0436) - and each item exists on the board (read-only check) | yes |
 | OE row without a Task id | no |
 | OE-0 not classified | no |
 | the person says "this ticket has no work in other environments" | yes - told, counted in "N rows rest on your word" |
@@ -201,7 +213,7 @@ findings-to-ado-backlog is unchanged).
 |---|---|---|
 | `"parent": {"id": 1207}` | `parent` is always created from `type` + `fields` | a `parent` with `id` and no `fields` links every item to that item and creates nothing; the dry run reads it (`GET …/workitems/<id>`) and prints `PASS parent #<id> <type> <title>` or FAIL |
 | `"format": "Markdown"` on an item (and on a created parent) | Description is HTML | adds `{"op":"add","path":"/multilineFieldsFormat/<field>","value":"Markdown"}` for each multi-line field the item sets (`System.Description`, `Microsoft.VSTS.Common.AcceptanceCriteria`, `Microsoft.VSTS.TCM.ReproSteps`) |
-| `Microsoft.VSTS.Common.StackRank` in `fields` | already written (`BuildPatch` writes every key of `fields`) | documented in `data-contracts.md`; no code change |
+| `Microsoft.VSTS.Common.StackRank` in `fields` | already written (`BuildPatch` writes every key of `fields`) | documented in `data-contracts.md`; no code change. The order field is the process's: `Microsoft.VSTS.Common.BacklogPriority` on Scrum (ADR 0436) |
 
 `backlog_result.json` gains `"parent": {"id": …, "created": false}` for a linked parent. The
 skill's text says when the two new inputs are used.
@@ -211,7 +223,10 @@ skill's text says when the two new inputs are used.
 When Phase 7 marks the document as-built, read the environment chains (§3). If an environment
 comes after the document's one, draft one Task, `Write the <next environment> architecture
 document for <system>`, under that environment's Environment Story (found or proposed), and create
-it through §4's steps 4-6. The change steps in `references/change-steps.md` are not changed.
+it through §4's steps 4-6. The status line then reads `as-built (<n> of <n> rows passed, <date>);
+next: Task #<id>`, or `; next: not on the board yet` when the person declines; an open Task of
+that name under the Story is reused, its id written into the status line (ADR 0436). The change
+steps in `references/change-steps.md` are not changed.
 
 ## 9. Tests
 
