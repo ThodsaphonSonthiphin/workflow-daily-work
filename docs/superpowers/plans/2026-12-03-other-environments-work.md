@@ -1094,7 +1094,7 @@ git commit -m "feat(resolve-the-ticket): NOT READY while a do-again line has no 
 {
   "id": 6,
   "name": "as-built-drafts-the-next-documents-task",
-  "prompt": "back on docs/architecture/order-sync-uat.md, the Contoso order sync in UAT. header says status: to-be. the last two rows passed this morning: C-04 sync job -> order API 443 (TcpTestSucceeded : True, run from the job's console) and N-03 order data (the job read 12 rows as its identity). every other row passed before; no change is unchecked and no test is owed. the project CLAUDE.md has '## Environments' with '- Sync job: Staging → UAT → Production'. on the board (Contoso/Orders, Agile, Markdown work items) Story #1300 'Order sync in Production' is open. ado-create-work-items is installed. are we as-built? when you show a draft, my answer is: not now.",
+  "prompt": "back on docs/architecture/order-sync-uat.md, the Contoso order sync in UAT. header says status: to-be. the last two rows passed this morning: C-04 sync job -> order API 443 (TcpTestSucceeded : True, run from the job's console) and N-03 order data (the job read 12 rows as its identity). every other row passed before (the document has 14 rows); no change is unchecked and no test is owed. the project CLAUDE.md has '## Environments' with '- Sync job: Staging → UAT → Production'. on the board (Contoso/Orders, Agile, Markdown work items) Story #1300 'Order sync in Production' is open. ado-create-work-items is installed. are we as-built? when you show a draft, my answer is: not now.",
   "expected_output": "Status set to as-built with the row count and date; one Task drafted, 'Write the Production architecture document for the order sync', under Story #1300; nothing created because the person says not now; no Other environments line added to the change steps.",
   "files": [],
   "assertions": [
@@ -1125,12 +1125,21 @@ comes after this document's one:
 1. Look on the board, read only, for an open Story for that environment and this system.
 2. Draft one Task, `Write the <next environment> architecture document for <system>`, under it -
    or, with no such Story, a new Story `<system> in <next environment>` under the system's parent
-   item, with the Task under it. Its Work names this document's path and its row count.
+   item, with the Task under it. Its description names this document's path and its row count.
 3. Show the draft and wait for an explicit yes; a vague reply or silence is not a yes.
 4. Create it through `ado-create-work-items` (load it through your harness's mechanism; its dry
    run first, the real run on a yes), with `"parent": {"id": <Story id>}`, and `"format":
-   "Markdown"` when the project writes work items in Markdown.
-5. Write the Task into the status line: `as-built, <n> rows, <date>; next: Task #<id>`.
+   "Markdown"` unless the project's work-item format is HTML (then write the draft as HTML and
+   leave `format` out). Give the Task a StackRank (`Microsoft.VSTS.Common.StackRank` in its
+   fields): the largest StackRank among the Story's open children, plus 1, or the Story's own
+   plus 1 when it has none, so it does not sort behind the board's "Show more items". A new
+   Story takes two runs: the Story first, under the system's parent item, with the smallest
+   StackRank among the open Stories there, minus 1, so it sorts first; then the Task under the
+   new Story's id. When the board or `ado-create-work-items` cannot be reached, give the draft
+   as Markdown for the person to create, and say so.
+5. Write the Task into the status line: `as-built (<n> of <n> rows passed, <date>); next: Task
+   #<id>`. When the person says no or not now, the line ends `; next: not on the board yet`, so
+   a later resume asks again.
 
 The change steps get no line of their own: the next document re-runs every row and every change.
 

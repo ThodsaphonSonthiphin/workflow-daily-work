@@ -148,12 +148,13 @@ Run this when the last step's outcome is recorded, and at the end of the classif
 
    - `"format": "Markdown"`, because the draft is Markdown - unless the project's work-item format
      is HTML: then write the draft as HTML and leave `format` out.
-   - StackRank: read the Story's open children (read only); new Tasks get the highest value + 1,
-     + 2 … in runbook order; with no child, start at the Story's own StackRank + 1.
+   - StackRank: read the Story's open children (read only); new Tasks get the largest StackRank among
+     them plus 1, plus 2 … in runbook order; with no child, start at the Story's own StackRank
+     plus 1.
    - A new Story takes two runs: first the Story under the area's parent (`"parent": {"id":
-     <area parent>}`, the Story as the one item, with a StackRank one below the lowest of the open
-     Stories under that parent, so it does not sort behind the board's "Show more items"), then the
-     Tasks under the new Story's id, from its StackRank + 1.
+     <area parent>}`, the Story as the one item, with the smallest StackRank among the open
+     Stories under that parent, minus 1, so it sorts first and not behind the board's "Show more
+     items"), then the Tasks under the new Story's id, from its StackRank plus 1.
 6. **Write back.** From `backlog_result.json`, append ` → Task #<id>` to every do-again and
    unproven line of that source ticket, one Task for each environment the line names, in the
    line's order (` → Task #1215, Task #1216`). Change nothing else on the line. Add one dated
