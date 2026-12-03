@@ -24,6 +24,25 @@ A boundary that you cross once stops being a boundary.
 Say the boundary out loud in the handover, because it tells the person that waiting for you is not an
 option: *"I read this system. I do not write to it. Every change below is yours."*
 
+### When the person hands one step back to you
+
+Sometimes the boundary is the person's choice, not a missing credential: you may write to the system,
+but they click so they learn it — until they say *"do it for me"* for one step. That one step is yours;
+the next goes back to them in the fixed shape. This never applies to a change that is theirs by rule
+(their credentials, their approval, their legal duty). Make the step the way Phase 4 will check it:
+
+1. **Write through the copy you verify.** When a system keeps two copies of one object (a record of
+   truth and a service view), write the one your after-check reads. A tool that rebuilds its save from
+   the other copy can change things you never asked it to touch.
+2. **Build the change offline from the last snapshot and diff it.** Write only when the diff equals the
+   step's Phase 2 assertion, key for key. The diff catches your own bugs before the system sees them.
+3. **Check that the target did not move.** Re-read its last-modified stamp just before the write; if it
+   changed since the snapshot, stop and take a new one.
+4. **A refused write is not proof that nothing changed.** Measure after a refusal exactly as after a
+   success — side copies and links too, not only the object you aimed at.
+5. **Log it on the ticket as an exception:** who asked, which path, the result, the time. The outcome
+   log must show which steps the person made and which you made.
+
 ## The five phases
 
 ### 1. Measure the baseline — before you write a single instruction
@@ -137,6 +156,9 @@ Rules that make the shape work:
   adjacent thing that looks like it. If they must remove a field from a screen, say explicitly that the
   underlying column stays. If they must disable one rule, name the rule next to it that must not be
   touched, and say what happens if it is.
+- **Give every box in a group its end state, not a click.** "Tick *is skipped*" leaves the other boxes
+  to chance. Write *"Run after `X`: is successful ☑, is skipped ☑, has failed ☐, has timed out ☐"* —
+  the line is then also the person's self-check.
 - **Order by dependency, and say when order does not matter.** People reorder steps that look
   independent. If step 2 must follow step 1, say why in half a sentence.
 - **Never batch.** One step, verify, then the next. Batching saves the person a few minutes and costs
