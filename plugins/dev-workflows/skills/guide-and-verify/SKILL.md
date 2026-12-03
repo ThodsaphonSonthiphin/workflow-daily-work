@@ -170,7 +170,7 @@ Rules that make the shape work:
   says where it goes. That covers ordinary edits to forms, views, configs and records, not just
   deletions and key rotations. For the genuinely one-way — deleting a record, rotating a key, dropping
   a column — "one step, verify, then the next" buys you nothing, because there is nothing to go back to:
-  add a numbered line before it that reads the present value and writes it somewhere retrievable, and
+  add a numbered line before it that reads the present value and writes it somewhere retrievable (for a secret: its name and version in the vault, never the value), and
   say plainly in the step that this action is not reversible. A person who knows a step is one-way reads
   it twice.
 - **Aim the report line at whoever will actually be there.** In a live session it is *"tell me and I
@@ -181,7 +181,7 @@ Rules that make the shape work:
 - **Every step says what it means for the next environment.** Its last line,
   `Other environments`, is *travels* (with a doc link or a measurement), *do again* (with that
   environment's value), or *this environment only*; a *travels* without a source is written
-  *do again (unproven)*. A secret's value is never written - name where it lives. Before the
+  *do again (unproven)*. A value set per environment is *do again* in every later environment, each value named. A secret's value is never written - not in a step, a line, a snapshot or a Task: name where it lives, and the person types it into the vault themselves, never into the runbook or a chat. Before the
   first step, read the project's `## Environments` section and write the runbook's header line
   `Environments: done here in <environment>; after this: …`. `references/other-environments.md`
   has the rules and how to ask when the section is missing.
@@ -274,8 +274,8 @@ When the last step's outcome is recorded, put the `Other environments` lines' wo
 one Environment Story per target environment and area (an open one when it exists, else a new one
 proposed), one Task per source ticket under it - its do lines with their values, its checks, its
 Do not lines. Show the draft and create only on an explicit yes, through `ado-create-work-items`
-(its dry run first). Then append ` → Task #<id>` to each do-again line and write one dated
-outcome-log line. `references/other-environments.md` has the steps, the draft shape and the GitHub
+(its dry run first). Then append ` → Task #<id>` to each do-again and unproven line, one Task per
+environment it names, and write one dated outcome-log line per Story. `references/other-environments.md` has the steps, the draft shape and the GitHub
 form (ADRs 0424-0428).
 
 ## The trap that catches nearly every system: saved is not applied
