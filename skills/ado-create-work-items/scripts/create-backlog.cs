@@ -73,6 +73,10 @@ bool hasParent = root.TryGetProperty("parent", out var parentNode)
                  && parentNode.ValueKind == JsonValueKind.Object;
 // A parent with an "id" and no "fields" is an existing work item: link to it, create nothing.
 JsonElement pidEl = default;
+if (hasParent && parentNode.TryGetProperty("id", out _)
+    && (parentNode.TryGetProperty("type", out _) || parentNode.TryGetProperty("fields", out _)))
+    throw new InvalidOperationException(
+        "parent: give either an integer \"id\" (an existing item) or \"type\" and \"fields\" (a new one), not both");
 if (hasParent && !parentNode.TryGetProperty("fields", out _)
     && !(parentNode.TryGetProperty("id", out pidEl) && pidEl.ValueKind == JsonValueKind.Number && pidEl.TryGetInt32(out _)))
     throw new InvalidOperationException(
@@ -204,7 +208,7 @@ var outObj = new
 };
 await File.WriteAllTextAsync(resultPath,
     JsonSerializer.Serialize(outObj, new JsonSerializerOptions { WriteIndented = true }));
-Console.WriteLine($"\nWrote {resultPath}. Next: tracking.py writeback to fill the source's tracking columns.");
+Console.WriteLine($"\nWrote {resultPath}. Next: write the ids back (tracking.py writeback for a spreadsheet; the calling skill otherwise)");
 
 // ---- helpers ----------------------------------------------------------------
 

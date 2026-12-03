@@ -21,7 +21,9 @@ ORG = "contoso-print-patch-test"
 def run(tmp_path, data, expect_fail=False):
     path = tmp_path / "backlog_input.json"
     path.write_text(json.dumps(data), encoding="utf-8")
-    env = dict(os.environ, AZDO_PRINT_PATCH="true", AZDO_PAT="dummy-not-a-real-pat")
+    # UseAppHost=false (an MSBuild property read from the environment): no apphost .exe is
+    # built, so a fresh Windows build is not blocked on writing one.
+    env = dict(os.environ, AZDO_PRINT_PATCH="true", AZDO_PAT="dummy-not-a-real-pat", UseAppHost="false")
     for name in ("AZDO_ORG", "AZDO_PROJECT", "AZDO_AREA_PATH", "AZDO_ASSIGNED_TO", "AZDO_DRY_RUN"):
         env.pop(name, None)
     result = subprocess.run(
@@ -114,6 +116,15 @@ def test_string_parent_id_is_refused(tmp_path):
         [{"key": "a", "type": "Task", "fields": {"System.Title": "x"}}],
     ), expect_fail=True)
     assert 'parent: give either an integer "id" (an existing item) or "type" and "fields" (a new one)' in err
+
+
+def test_parent_with_both_id_and_fields_is_refused(tmp_path):
+    err = run(tmp_path, base(
+        {"id": 1207, "type": "Feature", "fields": {"System.Title": "Order export"}},
+        [{"key": "a", "type": "Task", "fields": {"System.Title": "x"}}],
+    ), expect_fail=True)
+    assert ('parent: give either an integer "id" (an existing item) or "type" and "fields" '
+            '(a new one), not both') in err
 
 
 def test_print_mode_banner_and_readable_json(tmp_path):
