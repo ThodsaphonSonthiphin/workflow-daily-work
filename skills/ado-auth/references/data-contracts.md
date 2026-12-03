@@ -104,7 +104,10 @@ Write-back only applies when the source is a spreadsheet.
   already holds HTML.
 - `Microsoft.VSTS.Common.StackRank` may be set in `fields` like any other field. A work item
   created through the REST API gets none and sorts to the end of its board column, behind
-  "Show more items"; set it when the card must be seen.
+  "Show more items"; set it when the card must be seen. The order field is the process's:
+  `Microsoft.VSTS.Common.StackRank` on Agile, Basic and CMMI, and
+  `Microsoft.VSTS.Common.BacklogPriority` on Scrum (Microsoft Learn: "Use backlogs to manage
+  projects").
 - `type` must be a valid work item type **for the target project's process** (see below).
 - `fields` are raw ADO reference names. Strings or numbers. Common ones:
   - `System.Title` (required), `System.Tags` (`"a; b; c"`), `Microsoft.VSTS.Common.Priority` (1-4)

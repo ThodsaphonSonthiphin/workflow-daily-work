@@ -40,7 +40,10 @@ Three inputs are opt-in; an input without them behaves as it always has
   (`Microsoft.VSTS.TCM.ReproSteps`) are Markdown. The estimate child Task is always created
   without `format`. Use it when the project's work items are written in Markdown; never on an item that holds HTML.
 - `Microsoft.VSTS.Common.StackRank` in `fields` - the card's order on the board. Without it a
-  card made through the API sorts behind "Show more items".
+  card made through the API sorts behind "Show more items". The order field is the process's:
+  `Microsoft.VSTS.Common.StackRank` on Agile, Basic and CMMI, and
+  `Microsoft.VSTS.Common.BacklogPriority` on Scrum (Microsoft Learn: "Use backlogs to manage
+  projects").
 
 `AZDO_PRINT_PATCH=true` prints the patch each item would send and exits with no network call -
 use it to show the person exactly what will be written. It does not validate anything
@@ -96,7 +99,8 @@ $env:BACKLOG_RESULT = "<your-working-dir>/backlog_result.json"
 dotnet run "${CLAUDE_PLUGIN_ROOT}/scripts/create-backlog.cs" -- "<path>/backlog_input.json"
 ```
 
-What happens: if the input has a `parent`, it is created first; every item is then
+What happens: if the input has a `parent`, it is created first - unless it is `{"id": n}`, an
+existing item, which is only linked; every item is then
 created and linked to it via `System.LinkTypes.Hierarchy-Reverse` (child → parent). If an item
 has an `estimate`, a **child Task** carrying the hours (Original/Remaining Work + the breakdown
 in its description) is created under that item — so the hierarchy is Feature → Bug/Story → Task.
@@ -121,7 +125,8 @@ workitemsbatch REST endpoint). Spot-check that children show the expected parent
 real run, hand off to **ado-writeback-tracking** to stamp `Ticket ID` / `Ticket URL`
 back onto the source rows (matched by `key`). Once a row carries a Ticket ID, treat
 it as done. If you must re-file a subset, prune the input to only the un-filed
-`key`s first.
+`key`s first. A caller that writes the ids back itself (guide-and-verify, architect-and-verify)
+skips this step.
 
 ## Windows notes
 

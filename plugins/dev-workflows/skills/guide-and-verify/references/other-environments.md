@@ -30,10 +30,11 @@ Every step ends with one line:
  says so                      ▼                  ▼
         │             do again (unproven)   test data, a probe
         ▼                                   or a placeholder?
-     travels                                 │yes        │no
-                                             ▼           ▼
-                                   this environment   do again
-                                         only
+ is the value set                            │yes        │no
+ per environment?                            ▼           ▼
+  │yes       │no                   this environment   do again
+  ▼          ▼                           only
+ do again  travels
 ```
 
 - **"Travels" is a claim and needs a source**, like any predicted outcome (Phase 2): a doc link, or
@@ -99,9 +100,16 @@ Run this when the last step's outcome is recorded, and at the end of the classif
 1. **Collect** every line of the runbook, grouped by the environment it names. Lines that say
    only *travels* and *this environment only* still go on the Task, as checks and Do not lines.
    A runbook with no do-again line and no check says so in one outcome-log line and stops here.
-2. **Find the Story**, read only: an open Story for that environment and this area (its title
-   names both; it sits under the area's parent item). Found: its id is the parent. Not found:
-   the draft proposes a new Story, `<area> in <environment>`, under the area's parent item.
+2. **Find the Story**, read only: an open Story for that environment and this area, by its
+   environment and its area (the title is `<area> in <environment>` by convention; match on both
+   words, not on the exact title). The area's parent item is the one named in the project's
+   `CLAUDE.md` `## Environments` section, or ask the person once. Found: its id is the parent.
+   Then read its open children: a Task titled `<source ticket> in <environment>` is that ticket's
+   Task already - do not draft a second one. Write its id back (step 6), and list each line the
+   Task lacks as a change the person makes on that card, as for a Corrected step. When this
+   runbook was made for an Environment Task, the source ticket is the original one its title names
+   (`#512 in Test: ...` -> #512). Not found: the draft proposes a new Story,
+   `<area> in <environment>`, under the area's parent item.
 3. **Draft** one Task per source ticket, in the project's work-item format when its `CLAUDE.md`
    names one, else this:
 
@@ -129,7 +137,8 @@ Run this when the last step's outcome is recorded, and at the end of the classif
    Task - and wait for an explicit yes. Writing to the board reaches other people: a vague reply,
    a changed subject and silence are not a yes.
 5. **Create** through `ado-create-work-items` (load it through your harness's mechanism; it runs
-   its dry run first and the real run only on the person's yes). Its input:
+   its dry run first and the real run only on the person's yes). Its input, for an Agile project
+   (so the order field is StackRank):
 
    ```json
    {
@@ -153,13 +162,16 @@ Run this when the last step's outcome is recorded, and at the end of the classif
 
    - `"format": "Markdown"`, because the draft is Markdown - unless the project's work-item format
      is HTML: then write the draft as HTML and leave `format` out.
-   - StackRank: read the Story's open children (read only); new Tasks get the largest StackRank among
-     them plus 1, plus 2 … in runbook order; with no child, start at the Story's own StackRank
-     plus 1.
+   - Order: set the process's order field (`Microsoft.VSTS.Common.StackRank`, or
+     `Microsoft.VSTS.Common.BacklogPriority` on Scrum). Read the Story's open children (read
+     only); new Tasks get the largest order value among them plus 1, plus 2 … in runbook order;
+     with no child, start at the Story's own order value plus 1.
    - A new Story takes two runs: first the Story under the area's parent (`"parent": {"id":
-     <area parent>}`, the Story as the one item, with the smallest StackRank among the open
+     <area parent>}`, the Story as the one item, with the smallest order value among the open
      Stories under that parent, minus 1, so it sorts first and not behind the board's "Show more
-     items"), then the Tasks under the new Story's id, from its StackRank plus 1.
+     items"), then the Tasks under the new Story's id, from its order value plus 1.
+   - When the board or `ado-create-work-items` cannot be reached, give the draft as Markdown for
+     the person to create, say so, then ask for the ids they made and write them back (step 6).
 6. **Write back.** From `backlog_result.json`, append ` → Task #<id>` to every do-again and
    unproven line of that source ticket, one Task for each environment the line names, in the
    line's order (` → Task #1215, Task #1216`). Change nothing else on the line. Add one dated
@@ -167,7 +179,8 @@ Run this when the last step's outcome is recorded, and at the end of the classif
    `<date> <time>Z — Environment Story #<id> (<environment>): Task #<id> created for <source ticket>; <n> do, <n> check, <n> Do not lines.`
 
 **GitHub tracker.** The Environment Story is a milestone named `<area> - <environment>`;
-`github-create-issues` already finds or makes a milestone by title, so the issues join it. Anything
+`github-create-issues` already finds or makes a milestone by title, so the issues join it. It also
+opens one `[Tracking] <milestone>` issue on each run; the draft says so. Anything
 it cannot do, give as a Markdown draft the person creates by hand, and say so.
 
 ## Classify an existing runbook

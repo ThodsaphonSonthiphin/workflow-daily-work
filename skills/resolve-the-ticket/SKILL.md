@@ -624,7 +624,7 @@ of that kind - then record the check with them (4.6), then print them all:
 | stale | the test step to run again (or: say the change does not touch the row) |
 | differs, no decision | `work-map` when the ticket's Decision map holds an open Decision ticket for it (ADR 0355), handed `for #<ticket>`, the row list and `stage: check (4/4)` as in Stage 2 (on a Feature's own check, the stage only); else `grill-then-plan` - the decision gets written first |
 | open child | `resolve-the-ticket` on that child |
-| no Task (OE) | `guide-and-verify`, its "Hand the next environment its work", for those lines |
+| no Task (OE) | `guide-and-verify`, its "Hand the next environment its work", for those lines - or the person's word that this environment needs no work (told) |
 | not classified (OE-0) | `guide-and-verify`, its "Classify an existing runbook" - or the person's word that the ticket has no work in other environments |
 
 > L-4 has no test - load `generating-test-cases` for its case?

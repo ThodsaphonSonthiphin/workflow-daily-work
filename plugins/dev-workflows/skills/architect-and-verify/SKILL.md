@@ -168,7 +168,9 @@ the changed rows: the status line counts them. Then read the project's environme
 Environments` in its `CLAUDE.md` or `AGENTS.md`; when the section is missing, ask once and write the
 answer there before you use it. If an environment comes after this document's one:
 
-1. Look on the board, read only, for an open Story for that environment and this system.
+1. Look on the board, read only, for an open Story for that environment and this system, and its
+   open children: an open `Write the <next environment> architecture document for <system>` Task
+   is already the work - write its id into the status line (step 5) and draft nothing.
 2. Draft one Task, `Write the <next environment> architecture document for <system>`, under it -
    or, with no such Story, a new Story `<system> in <next environment>` under the system's parent
    item, with the Task under it. Its description names this document's path and its row count.
@@ -176,11 +178,12 @@ answer there before you use it. If an environment comes after this document's on
 4. Create it through `ado-create-work-items` (load it through your harness's mechanism; its dry
    run first, the real run on a yes), with `"parent": {"id": <Story id>}`, and `"format":
    "Markdown"` unless the project's work-item format is HTML (then write the draft as HTML and
-   leave `format` out). Give the Task a StackRank (`Microsoft.VSTS.Common.StackRank` in its
-   fields): the largest StackRank among the Story's open children, plus 1, or the Story's own
-   plus 1 when it has none, so it does not sort behind the board's "Show more items". A new
-   Story takes two runs: the Story first, under the system's parent item, with the smallest
-   StackRank among the open Stories there, minus 1, so it sorts first; then the Task under the
+   leave `format` out). Set the process's order field (`Microsoft.VSTS.Common.StackRank`, or
+   `Microsoft.VSTS.Common.BacklogPriority` on Scrum) in the Task's fields: the largest value among
+   the Story's open children, plus 1, or the Story's own plus 1 when it has none, so it does not
+   sort behind the board's "Show more items". A new Story takes two runs: the Story first, under
+   the system's parent item, with the smallest order value among the open Stories there, minus
+   1, so it sorts first; then the Task under the
    new Story's id. When the board or `ado-create-work-items` cannot be reached, give the draft
    as Markdown for the person to create, and say so.
 5. Write the Task into the status line: `as-built (<n> of <n> rows passed, <date>); next: Task

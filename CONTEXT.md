@@ -638,7 +638,7 @@ The one line every runbook step carries that says what the step means for the en
 after this one: *travels with the release* (with its source), *do again in <environment>* (with
 that environment's value), or *this environment only*. A "travels" without a doc link or a
 measurement is written as *do again, unproven* (ADR 0427).
-_Avoid_: redo (that is the Corrected step's word), Prod note, deploy flag.
+_Avoid_: redo (an avoided word; see Corrected step), Prod note, deploy flag.
 
 **Environment Story**:
 The tracker Story that carries the work one target environment needs for one area, such as
