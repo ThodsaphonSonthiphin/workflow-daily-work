@@ -100,8 +100,11 @@ area, for example
 ```
 
 When the section is missing, the skill asks once, in one question, proposes the chain it can see
-(environment names in the runbook, the ticket, the repo), and writes the answer into `CLAUDE.md`
-in the same turn before using it. Each runbook header gets one line:
+(environment names in the runbook, the ticket, the repo), and does not hold the runbook for the
+answer (amended 2026-12-03, ADR 0429 amendment 1): the same reply gives the baseline and first
+step, with the header line and each line written for the proposed chain and marked
+`(chain to confirm)`; when the answer is at hand it is written into `CLAUDE.md` first, the mark is
+dropped and the lines are corrected if the chain changed. Each runbook header gets one line:
 `Environments: done here in <environment>; after this: <environment>, <environment>`.
 A system outside every chain (a vendor portal where someone must allow the Production IP) may be
 named on a line; its Task goes under the Environment Story of the matching environment.
@@ -220,7 +223,7 @@ the skill will ask for (ADR 0269).
 |---|---|---|
 | guide-and-verify | new runbook, low-code env var + a test row | three line values; the env var current value marked unproven or sourced, not "travels" by assertion; the test row as this environment only |
 | guide-and-verify | runbook finished, an open Story exists | draft under the found Story, one Task per source ticket, waits for yes, creates through ado-create-work-items, writes `→ Task #id` back |
-| guide-and-verify | no `## Environments` in CLAUDE.md | asks once, writes the section before using it |
+| guide-and-verify | no `## Environments` in CLAUDE.md | asks once without holding the runbook; lines marked `(chain to confirm)` until the answer is written to the section |
 | guide-and-verify | a step sets a secret | the line names the secret's location, never its value |
 | guide-and-verify | classify mode on an existing runbook with a Deployment note | lines added under each step only; the Deployment note's value used |
 | resolve-the-ticket | runbook with lines, one without a Task id | NOT READY, the OE row names guide-and-verify |
