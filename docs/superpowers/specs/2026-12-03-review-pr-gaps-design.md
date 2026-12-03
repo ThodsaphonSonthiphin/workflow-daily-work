@@ -125,8 +125,8 @@ The fork gate stays first. When the current directory is not a clone of the PR's
 1. Look for a clone with a remote that points at the PR's repo: the folder holding the current repo, one level
    below it, and every worktree of a clone found.
 2. Found: never `checkout`, never `stash` there, clean or not. `git fetch <remote>
-   pull/<n>/head:review-pr-<n>` into it, `git worktree add <system temp>/review-pr-<o>-<r>-<n>
-   review-pr-<n>`, and say which clone was used.
+   +pull/<n>/head:refs/review-pr/<n>` into it (a ref, never a branch), `git worktree add --detach
+   <system temp>/review-pr-<o>-<r>-<n> refs/review-pr/<n>`, and say which clone was used.
 3. None found: `gh repo clone <o>/<r> <system temp>/review-pr-<o>-<r> -- --filter=blob:none`.
 4. A fork PR in either case: the worktree is for reading only; nothing runs in it.
 
@@ -219,7 +219,7 @@ The question and its three options stay. What changes:
 ### Step 8 - Teardown
 
 As today, plus: an other-repo worktree is removed (`git worktree remove`), its temp ref deleted
-(`git branch -D review-pr-<n>` in that clone), a temp clone deleted. The found clone is left
+(`git update-ref -d refs/review-pr/<n>` in that clone), a temp clone deleted. The found clone is left
 exactly as it was.
 
 ## 4. Runtime interaction

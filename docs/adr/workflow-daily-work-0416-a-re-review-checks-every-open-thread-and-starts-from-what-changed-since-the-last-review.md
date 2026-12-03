@@ -38,3 +38,9 @@ reviews the whole PR and says why.
 A first review (the reviewer has no review on the PR yet) covers the whole PR, but the thread
 check still runs when other reviewers have open threads. Example: on PR #62, kim's 11
 inline comments on `7d1e0b2` would be checked before Pon's first review of it.
+
+**Amendment (2026-12-03, task review).** A `DISMISSED` review also counts as the reviewer's
+last review: it keeps its commit, and a ruleset with `dismiss_stale_reviews_on_push` turns an
+approval into `DISMISSED` at the author's next push. A merge of the base into the branch (for
+example GitHub's "Update branch") is read like a rebase: a plain diff from the last reviewed
+commit would carry the base's own changes, so the re-review compares with `git range-diff`.

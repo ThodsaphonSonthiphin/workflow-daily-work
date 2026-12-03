@@ -21,7 +21,7 @@ Run in order. Steps 4, 7 and 8 are not optional. Nothing in steps 0-6 waits for 
 - A PR URL gives `<o>/<r>` and the number `<n>`. **Every `gh` call below carries `-R <o>/<r>`.**
 - A bare number is read against the current directory's GitHub remote (`gh repo view --json nameWithOwner`). Only when there is none, ask once for the PR's URL.
 - The reviewer: `gh api user --jq .login`. Steps 1, 3 and 7 compare it with the PR's author and reviewers.
-- `<base>` is the PR's `baseRefName`. Diffs compare against `origin/<base>` (in another repo's clone, `<remote>/<base>`) after a `git fetch`, never against a local branch, which may be stale. `<head>` is the PR head as step 2 fetched it (`pr-<n>`, `review-pr-<n>`, or the branch `gh pr checkout` made); its commit is `headRefOid`.
+- `<base>` is the PR's `baseRefName`. Diffs compare against `origin/<base>` (in another repo's clone, `<remote>/<base>`) after a `git fetch`, never against a local branch, which may be stale. `<head>` is the PR head as step 2 fetched it (`refs/review-pr/<n>`, or the branch `gh pr checkout` made); a temp ref always lives under `refs/review-pr/`, never as a branch, so it cannot overwrite or delete anyone's branch; its commit is `headRefOid`.
 
 ### 1. Context — what does the PR claim, and what do its tickets ask?
 
@@ -35,17 +35,17 @@ gh api repos/<o>/<r>/compare/<baseRefName>...<headRefOid> --jq '{behind_by, ahea
 1. **GitHub issues** — `gh issue view <m> -R <o>/<r>` for EVERY issue the PR references: its acceptance criteria are the spec.
 2. **Azure DevOps tickets (ADR 0420)** — every `AB#<n>` and `dev.azure.com/<org>/<project>/_workitems/edit/<n>` in the title, body and commit messages. The org and project of a bare `AB#<n>`, first hit wins: a `dev.azure.com` link in this PR; one in another PR or commit of the same repo (`gh pr list -R <o>/<r> --state all --search "dev.azure.com in:body" --json body --limit 20`); the repo's CLAUDE.md / AGENTS.md; ask the reviewer once. Fetch each ticket the way **ticket-trace** Operation B steps 4-5 do (its `references/ado.md`; attached images through **read-picture**; the comments too), and read its family the way **resolve-the-ticket**'s `references/ticket-family.md` does: the ticket, its parent and every child, in full. Load those skills through your harness's mechanism. A 401 or 403 loads **ado-auth**; if the ticket still cannot be read, go on, and the report carries the line `criteria not read: <why>`.
 3. **Review threads (ADR 0416)** — every unresolved thread, whoever opened it: [references/re-review.md](references/re-review.md) has the query.
-4. **First review or re-review (ADR 0416)** — the reviewer's last review is the newest one by them that is `APPROVED`, `CHANGES_REQUESTED`, or `COMMENTED` with a body; a `COMMENTED` review with an empty body is a reply inside a thread, not a review. None, or the reviewer opened the PR, means a **first review**; otherwise this is a **re-review** from that review's commit (`commit.oid`).
+4. **First review or re-review (ADR 0416)** — the reviewer's last review is the newest one by them that is `APPROVED`, `CHANGES_REQUESTED`, `DISMISSED`, or `COMMENTED` with a body; a `COMMENTED` review with an empty body is a reply inside a thread, not a review. None, or the reviewer opened the PR, means a **first review**; otherwise this is a **re-review** from that review's commit (`commit.oid`).
 5. **Behind and conflict (ADR 0422)** — `behind_by` from `compare`, and `mergeable: CONFLICTING`. `mergeable: UNKNOWN` means GitHub has not computed it yet (often just after a push): read it once more, and if it is still unknown, report "conflict state unknown" — never read it as no conflict. Never `mergeStateStatus` alone: `BLOCKED` (a required review is missing) hides `BEHIND`.
 
 ### 2. Workspace — the fork gate comes first
 
 Decide in this order. The first matching branch wins; do not read further, except where a branch sends you to another.
 
-1. **Is `isCrossRepository: true`?** (from the step-1 `gh pr view` — check this BEFORE `git status`, a clean tree changes nothing here) → first, state in your reply, verbatim: **"Fork PR — read-only: `git show` only, no checkout."** — then act on it: `git fetch origin pull/<n>/head:pr-<n>`, read via `git show pr-<n>:<path>`; when you want Read/Grep-style browsing, mount a read-only throwaway worktree OUTSIDE the project (`git worktree add "$TMP/pr-<n>" pr-<n>`) and run nothing in it. Never `gh pr checkout`, never `git switch --detach FETCH_HEAD`, never `git checkout pr-<n>`, never add the fork as a remote. When the current directory is not a clone of `<o>/<r>`, get the code as branch 2 says, and still run nothing. See the fork rule below.
+1. **Is `isCrossRepository: true`?** (from the step-1 `gh pr view` — check this BEFORE `git status`, a clean tree changes nothing here) → first, state in your reply, verbatim: **"Fork PR — read-only: `git show` only, no checkout."** — then act on it: `git fetch origin <base> +pull/<n>/head:refs/review-pr/<n>`, read via `git show refs/review-pr/<n>:<path>`; when you want Read/Grep-style browsing, mount a read-only throwaway worktree OUTSIDE the project (`git worktree add --detach "$TMP/review-pr-<n>" refs/review-pr/<n>`) and run nothing in it. Never `gh pr checkout`, never `git switch --detach FETCH_HEAD`, never `git checkout refs/review-pr/<n>`, never add the fork as a remote. When the current directory is not a clone of `<o>/<r>`, get the code as branch 2 says, and still run nothing. See the fork rule below.
 2. **The current directory is not a clone of `<o>/<r>`** (ADR 0418) → [references/other-repo.md](references/other-repo.md): use an existing clone without ever checking out or stashing in it — a temporary ref and a worktree in the system temp folder — or, when none is found, a blobless clone in temp. Say which clone you used.
 3. **Same-repo PR, clean tree** → `gh pr checkout <n> -R <o>/<r>` — note the branch you came from.
-4. **Same-repo PR, dirty tree (any WIP at all)** → do NOT stash, do NOT checkout. `git fetch origin pull/<n>/head:pr-<n>`, read full files via `git show pr-<n>:<path>`, or mount a throwaway worktree (`git worktree add <tmp> pr-<n>`) to browse with file tools or run tests.
+4. **Same-repo PR, dirty tree (any WIP at all)** → do NOT stash, do NOT checkout. `git fetch origin <base> +pull/<n>/head:refs/review-pr/<n>`, read full files via `git show refs/review-pr/<n>:<path>`, or mount a throwaway worktree (`git worktree add --detach <tmp> refs/review-pr/<n>`) to browse with file tools or run tests.
 
 ### 3. Scope — what is reviewed, in one pass or in areas
 
@@ -110,7 +110,7 @@ Nothing is posted, pushed, approved, or merged before the user picks. If the use
 
 ### 8. Teardown
 
-If step 2 switched branches (`gh pr checkout`), switch back (`git switch -`); remove any worktree, delete the temp ref (`git branch -D pr-<n>`). For another repo, [references/other-repo.md](references/other-repo.md) says what to remove; the clone you used is left exactly as you found it. Leave every tree exactly as you found it.
+If step 2 switched branches (`gh pr checkout`), switch back (`git switch -`); remove any worktree, delete the temp ref (`git update-ref -d refs/review-pr/<n>`). For another repo, [references/other-repo.md](references/other-repo.md) says what to remove; the clone you used is left exactly as you found it. Leave every tree exactly as you found it.
 
 ## Fork rule — never execute fork code locally
 
@@ -135,7 +135,7 @@ There is no reviewing task that requires checking a fork out: `git show` plus an
 - An option (b) that does not say whose branch it pushes to and which approvals the push drops.
 - Reaching for `git stash` to make room for a checkout.
 - `git checkout`, `git switch` or `git stash` in a clone you found for another repo — clean or not.
-- `git switch --detach FETCH_HEAD`, `git checkout pr-<n>`, or `gh pr checkout` on a fork PR — even "just to browse". `git show` is the reading path.
+- `git switch --detach FETCH_HEAD`, `git checkout refs/review-pr/<n>`, or `gh pr checkout` on a fork PR — even "just to browse". `git show` is the reading path.
 - Any command that would execute fork code.
 - Rebasing, force-pushing, or merging the base into a PR branch — even to "clear" the behind finding.
 - Posting one comment per finding instead of one review.
