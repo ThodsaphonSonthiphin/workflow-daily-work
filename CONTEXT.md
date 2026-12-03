@@ -908,3 +908,22 @@ The skill's script draws, lays out and checks the page from it; the agent never 
 coordinates. It is kept inside the published page itself, so the page and its model are one
 copy (ADRs 0398, 0399).
 _Avoid_: schema file (the database's own schema), spec, layout file.
+
+## review-pr terms (dev-workflows plugin)
+
+**PR picture**:
+The UML pictures `review-pr` shows the reviewer before its findings: what the PR does and what
+it changes. It teaches by showing; it asks nothing and the review never waits on it - the
+reviewer asks when they want to (ADRs 0414, 0415).
+_Avoid_: walkthrough (that is `problem-description`'s page), lesson, quiz.
+
+**Re-review**:
+A `review-pr` run on a PR where the person running it has already submitted a review. It starts
+from the commit that review was on, and gives every open review thread one verdict - ADDRESSED,
+NOT ADDRESSED or DISPUTED (ADR 0416).
+_Avoid_: second review, follow-up review.
+
+**Area**:
+One part of a big PR that gets its own subagent review: a project or top folder, with a test
+project counted in the area of the code it tests; at most five per PR (ADR 0417).
+_Avoid_: chunk, slice, module.
