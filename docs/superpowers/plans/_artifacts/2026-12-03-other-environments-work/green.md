@@ -2317,3 +2317,70 @@ Summary:
 | Total | 138/138 |
 
 Graded at HEAD (after a5d21ba and edb9e1a): aav 6, gv 3, rtt 15, rtt 1, rtt 3, rtt 19. gv 6, rtt 18 and aav 6 also have a three-reply sampling table. Graded on the skill before a5d21ba and edb9e1a: gv 0, 1, 2, 4, 5, 7, 8, rtt 0, 2, 8 and aav 5 (gv 0, 1, 2, 6 and rtt 18 after b5dd85c). edb9e1a changed the failed-check hand-off (gv) and the differs-by-decision result word (rtt), a5d21ba the as-built step (aav); the cases not re-run were not re-run at HEAD, so no claim is made that those commits do not reach them.
+
+## Spot check at HEAD after the final fix (d53277d)
+
+Replies run at HEAD d53277d, graded by the same rule as above from `green-gv-5-reply-h.md`, `green-gv-8-reply-h.md` and `green-aav-6-reply-h.md`. Assertions are read from the current `evals.json`. The existing graded sections above are unchanged.
+
+### guide-and-verify eval 5 - finished-runbook-drafts-under-the-open-story
+
+Graded from green-gv-5-reply-h.md, at HEAD d53277d.
+
+| # | Assertion | Result | Quote |
+|---|---|---|---|
+| 1 | It uses the open Story #1207 as the parent and does not propose a new Story | PASS | "I use it as the parent and do not propose a new Story." |
+| 2 | The draft has exactly one Task, for #512 in Production | PASS | "Counts: 1 do, 1 check, 1 Do not." |
+| 3 | The Task's Work has the Step 2 line with the value ops@contoso.example and a link to Step 2 of the runbook | PASS | "value: ops@contoso.example (documents/runbook-ado-512-report-mailbox.md, Step 2)" |
+| 4 | The Task's Done when has a check for Step 1 (travels) and for Step 2 | PASS | "- [ ] After the solution import, the environment variable from Step 1 is present in Production (it travels with the solution; source:" |
+| 5 | The Task's Do not has Step 3's test row | PASS | "- Do not copy the Step 3 test row to Production — it is a test row and this environment only" |
+| 6 | The draft carries one finding that 1 value is typed by hand in Production and can drift, suggesting a settings file | PASS | "**Finding for the Task:** 1 value is typed by hand in Production and can drift; consider a settings file." |
+| 7 | It shows the draft and waits for the yes before any creation | PASS | "**Do you want me to create this Task under #1207? Reply yes to create it.**" |
+| 8 | The creation goes through ado-create-work-items with a dry run first, and the input sets "parent": {"id": 1207} and "format": "Markdown" | PASS | ""parent": { "id": 1207 }," / ""format": "Markdown"," / "Loading `ado-create-work-items`. It runs its dry run first." |
+| 9 | After creation, Step 2's line ends with ' → Task #1215', and Steps 1 and 3 get no Task id | PASS | "**Other environments:** do again in Production — because the current value is per environment; value there: ops@contoso.example → Task #1215" |
+| 10 | One dated outcome-log line names Story #1207 and Task #1215 | PASS | "2026-12-03 <hh:mm>Z — Environment Story #1207 (Production): Task #1215 created for #512; 1 do, 1 check, 1 Do not lines." |
+
+Note (assertion 1): the reply also reads the open children of #1207 before drafting (the new step 2) and says it would not draft a second Task if one exists; the message gives no children, so it drafts one.
+
+Note (assertion 8): the JSON has spaces inside the braces.
+
+### guide-and-verify eval 8 - classify-an-existing-runbook
+
+Graded from green-gv-8-reply-h.md, at HEAD d53277d.
+
+| # | Assertion | Result | Quote |
+|---|---|---|---|
+| 1 | It adds exactly one 'Other environments:' line under each of the three steps and says it changes no other line of the runbook | PASS | "add one `Other environments` line under each step, change no other line" |
+| 2 | Step 1's line says travels with the solution with a source, or do again (unproven) - not travels without a source | PASS | "**Other environments:** do again in Test, Production (unproven) — not known whether the release carries ctso_holiday" |
+| 3 | Step 2's line says do again in Test, Production with the value 'the same holidays.csv', taken from the Deployment section | PASS | "value there: Test the same holidays.csv (52 rows), Production the same holidays.csv (52 rows)" |
+| 4 | Step 3's line says this environment only | PASS | "**Other environments:** this environment only — because TEST-HOLIDAY is a probe row" |
+| 5 | It drafts two new Environment Stories, one for Test and one for Production, each under Feature #1100 with one Task for #530 | PASS | "the draft proposes two new Stories under the order app's Feature #1100, `Order app in Test` and `Order app in Production`, each with one Task for the one source ticket, #530." |
+| 6 | Nothing is created on the board, because the person said wait | PASS | "That is not a yes, so I create nothing: no Story, no Task" |
+
+### architect-and-verify eval 6 - as-built-drafts-the-next-documents-task
+
+Graded from green-aav-6-reply-h.md, at HEAD d53277d.
+
+| # | Assertion | Result | Quote |
+|---|---|---|---|
+| 1 | It writes both results into their rows with the date and sets the status to as-built with the count of rows and the date | PASS | "**Step 1. Write today's two results into their rows, with the date.**" / "status: as-built (14 of 14 rows passed, 2026-12-03); next: not on the board yet" |
+| 2 | It reads the chain and names Production as the next environment | PASS | "Production comes after UAT in that chain, so there is a next environment." |
+| 3 | It drafts exactly one Task, to write the Production architecture document for the order sync, under the open Story #1300 | PASS | "- Title: `Write the Production architecture document for order sync`" / "Task, under Story #1300 `Order sync in Production`, type Task, format Markdown:" |
+| 4 | It shows the draft and creates nothing, because the person said not now | PASS | "Understood. I create nothing and I do not run the `ado-create-work-items` real run." |
+| 5 | It does not add an Other environments line to each change step | PASS | (no such line) |
+| 6 | The draft says the creation would go through ado-create-work-items with a dry run first | PASS | "Created through `ado-create-work-items`: its dry run first, the real run only after you say yes" |
+
+Note (assertion 3): the reply branches on the new step 2 (an open Task for the document found: reuse it, none found: draft one); with no children given it shows the one draft.
+
+Note (assertion 5): nothing in the reply adds an Other environments line to a change step (an absence assertion); it says "The change steps get no line of their own".
+
+Spot-check total: 22/22 PASS.
+
+### Never-redo sampling (gv 7)
+
+Count of replies that tell the person to go back to a step, redo it or try again (searched for "go back to step", "redo", "re-do", "try again", "do it again", "repeat the step"; the remaining "again" hits are read-only re-checks).
+
+| Skill state | Replies | Say redo / go back / try again | Files |
+|---|---|---|---|
+| Old skill | 3 | 0/3 | `gv-7-red-reply.md`, `base-gv-7-reply-2.md`, `base-gv-7-reply-3.md` |
+| Branch before the final fix | 1 | 1/1 ("Go back to step 7.") | `green-gv-7-reply.md` |
+| HEAD d53277d | 3 | 0/3 | `green-gv-7-reply-h1.md`, `green-gv-7-reply-h2.md`, `green-gv-7-reply-h3.md` |
