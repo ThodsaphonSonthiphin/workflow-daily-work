@@ -633,6 +633,19 @@ baseline. It is never a redo of the unchanged step; when the cause was the agent
 wrong count, a wrong prediction — the corrected thing is the runbook (ADR 0220).
 _Avoid_: retry, redo, try again, fix (that is the ADR 0003 chain's word for a code defect).
 
+**Other-environments line**:
+The one line every runbook step carries that says what the step means for the environments
+after this one: *travels with the release* (with its source), *do again in <environment>* (with
+that environment's value), or *this environment only*. A "travels" without a doc link or a
+measurement is written as *do again, unproven* (ADR 0427).
+_Avoid_: redo (that is the Corrected step's word), Prod note, deploy flag.
+
+**Environment Story**:
+The tracker Story that carries the work one target environment needs for one area, such as
+"Run the nightly order sync in Production"; under it, one Task per source ticket lists that ticket's
+do-again, check and Do not lines, each linked to its runbook step (ADRs 0424-0426).
+_Avoid_: deploy checklist, Prod file, release ticket.
+
 ## architect-and-verify terms (dev-workflows plugin)
 
 **Measured fact**:
