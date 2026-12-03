@@ -163,10 +163,10 @@ Read `references/change-steps.md` before the first change is guided or the first
   as-built, with the count of rows and the date.
 
 **When the document turns as-built, put the next environment's document on the board** (ADR 0432).
-First write each result the person has just reported into the row it tests, with its date, and
-show the changed rows: the status line counts them. Then read the project's environment chains - `## Environments` in its `CLAUDE.md` or `AGENTS.md`; when
-the section is missing, ask once and write the answer there before you use it. If an environment
-comes after this document's one:
+First write each result the person has just reported into the row it tests, with its date, and show
+the changed rows: the status line counts them. Then read the project's environment chains - `##
+Environments` in its `CLAUDE.md` or `AGENTS.md`; when the section is missing, ask once and write the
+answer there before you use it. If an environment comes after this document's one:
 
 1. Look on the board, read only, for an open Story for that environment and this system.
 2. Draft one Task, `Write the <next environment> architecture document for <system>`, under it -
