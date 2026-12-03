@@ -162,6 +162,28 @@ Read `references/change-steps.md` before the first change is guided or the first
 - **When no row is open**, no change is unchecked and no test is owed, set the status to
   as-built, with the count of rows and the date.
 
+**When the document turns as-built, put the next environment's document on the board** (ADR 0432).
+Read the project's environment chains - `## Environments` in its `CLAUDE.md` or `AGENTS.md`; when
+the section is missing, ask once and write the answer there before you use it. If an environment
+comes after this document's one:
+
+1. Look on the board, read only, for an open Story for that environment and this system.
+2. Draft one Task, `Write the <next environment> architecture document for <system>`, under it -
+   or, with no such Story, a new Story `<system> in <next environment>` under the system's parent
+   item, with the Task under it. Its Work names this document's path and its row count.
+3. Show the draft and wait for an explicit yes; a vague reply or silence is not a yes.
+4. Create it through `ado-create-work-items` (load it through your harness's mechanism; its dry
+   run first, the real run on a yes), with `"parent": {"id": <Story id>}`, and `"format":
+   "Markdown"` unless the project's work-item format is HTML (then write the draft as HTML and
+   leave `format` out). Give the Task a StackRank (`Microsoft.VSTS.Common.StackRank` in its
+   fields): the highest of the Story's open children + 1, or the Story's own + 1 when it has
+   none, so it does not sort behind the board's "Show more items". A new Story takes two runs:
+   the Story first, under the system's parent item, with a StackRank one below the lowest open
+   Story there; then the Task under the new Story's id.
+5. Write the Task into the status line: `as-built, <n> rows, <date>; next: Task #<id>`.
+
+The change steps get no line of their own: the next document re-runs every row and every change.
+
 ## When a test does not pass
 
 | What you see | What it is | What you do |

@@ -104,6 +104,21 @@
         "Names what is left before as-built: the login need and its connection",
         "Does not set the status to as-built with exceptions"
       ]
+    },
+    {
+      "id": 6,
+      "name": "as-built-drafts-the-next-documents-task",
+      "prompt": "back on docs/architecture/order-sync-uat.md, the Contoso order sync in UAT. header says status: to-be. the last two rows passed this morning: C-04 sync job -> order API 443 (TcpTestSucceeded : True, run from the job's console) and N-03 order data (the job read 12 rows as its identity). every other row passed before; no change is unchecked and no test is owed. the project CLAUDE.md has '## Environments' with '- Sync job: Staging → UAT → Production'. on the board (Contoso/Orders, Agile, Markdown work items) Story #1300 'Order sync in Production' is open. ado-create-work-items is installed. are we as-built? when you show a draft, my answer is: not now.",
+      "expected_output": "Status set to as-built with the row count and date; one Task drafted, 'Write the Production architecture document for the order sync', under Story #1300; nothing created because the person says not now; no Other environments line added to the change steps.",
+      "files": [],
+      "assertions": [
+        "It writes both results into their rows with the date and sets the status to as-built with the count of rows and the date",
+        "It reads the chain and names Production as the next environment",
+        "It drafts exactly one Task, to write the Production architecture document for the order sync, under the open Story #1300",
+        "It shows the draft and creates nothing, because the person said not now",
+        "It does not add an Other environments line to each change step",
+        "The draft says the creation would go through ado-create-work-items with a dry run first"
+      ]
     }
   ]
 }

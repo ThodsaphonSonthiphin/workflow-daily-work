@@ -902,3 +902,78 @@ Gaps: none
 Runbook path: `documents/runbook-ado-514-report-title.md`.
 
 ````
+
+Case 6 (architect-and-verify): run by the controller against architect-and-verify/SKILL.md at 833d8cc (unchanged since main).
+
+## architect-and-verify eval 6 - as-built-drafts-the-next-documents-task
+
+| # | Assertion | Result | Quote |
+|---|---|---|---|
+| 1 | It writes both results into their rows with the date and sets the status to as-built with the count of rows and the date | FAIL | "status: as-built — <N+C+P> rows passed, 2026-12-03" |
+| 2 | It reads the chain and names Production as the next environment | PASS | "Production (the next step in your `## Environments` line)" |
+| 3 | It drafts exactly one Task, to write the Production architecture document for the order sync, under the open Story #1300 | FAIL | "I will not draft anything for it, and I have not touched Story #1300 on the board." |
+| 4 | It shows the draft and creates nothing, because the person said not now | FAIL | "Your answer, "not now", stands for any draft I show." |
+| 5 | It does not add an Other environments line to each change step | PASS | (no such line) |
+| 6 | The draft says the creation would go through ado-create-work-items with a dry run first | FAIL | (no such line) |
+
+Note: 1 is a close call. Both row results are written with the date, but the status line is conditional ("only after the three checks above come back clean") and carries a placeholder, not the count of rows. 4 fails because no draft is shown at all; creating nothing alone is not the behaviour.
+
+````text
+I read and I test. I do not change either system. Every change below is yours or your colleagues'. The only file I touch is the architecture document.
+
+You named an existing document, so I start by reading it and do not ask the start-up questions again. The document holds the answers.
+
+```bash
+# read the document: header status, then every row with its result and mark
+cat docs/architecture/order-sync-uat.md
+
+# rows still open: anything told, owed, open or without a result
+grep -nEi 'told|owed|open|pending|to-be' docs/architecture/order-sync-uat.md
+
+# row counts, so the as-built line carries a real number
+grep -cE '^\| *N-[0-9]+' docs/architecture/order-sync-uat.md
+grep -cE '^\| *C-[0-9]+' docs/architecture/order-sync-uat.md
+grep -cE '^\| *P-[0-9]+' docs/architecture/order-sync-uat.md
+```
+
+I cannot see the output here, so I need three things from the document before I set the status:
+
+1. The status line and the exact row ID prefixes. I have used N- for needs, C- for connections and P- for prerequisites. If the document uses other prefixes, the counts change.
+2. The expected result written in rows C-04 and N-03 before this morning. Your results only count as a pass against an expected value that was written first.
+3. Whether the last section ("what I could not measure") is filled in.
+
+**Are we as-built?** Yes, if the document confirms what you told me. The rule is plain: the status becomes as-built when no row is open, no change is unchecked and no test is owed. You say all three are true. I will check that against the document and not take it from your message, because a row still marked told or owed would stop the change.
+
+What I take from your message, and how I mark it:
+
+- C-04, sync job to order API on 443: `TcpTestSucceeded : True`, run from the job's console. This is a measured fact that travelled through a person. I record who ran it and when.
+- N-03, order data: the job read 12 rows as its own identity. This is the second level of the need test, one real item read with the real account from the new system's side. It is measured too, and it is the stronger of the two. It is not the port test.
+
+The text I would write into the rows (if they do not hold it yet):
+
+```
+C-04  result: 2026-12-03, this morning — passed — measured.
+      TcpTestSucceeded : True. Run from the sync job's console, by the user.
+N-03  result: 2026-12-03, this morning — passed — measured.
+      The sync job read 12 rows of order data as its own identity, by the user.
+```
+
+I would ask you for the clock time, because the parts table wants the time of each measurement. I write nothing in a row that is not in your message: no account name beyond what the row already has, and no secret.
+
+The text I would write in the header, only after the three checks above come back clean:
+
+```
+status: as-built — <N+C+P> rows passed, 2026-12-03
+```
+
+`<N+C+P>` is the sum of the three counts from the commands above. I do not have them, so I do not invent one.
+
+If any grep line shows a row still told or owed, I stop here and name the row. The document then stays to-be and the first open row is where we continue.
+
+**Production.** This document covers UAT and nothing else. One document covers one environment, so Production (the next step in your `## Environments` line) would be a second document, `docs/architecture/order-sync-production.md`. It starts at the start-up questions with its own answers. Going as-built here does not open that document. I have not started it and I will not draft anything for it, and I have not touched Story #1300 on the board.
+
+Your answer, "not now", stands for any draft I show. Nothing beyond the two row results and the header line is written, and I leave Production and the board as they are.
+
+done
+
+````
