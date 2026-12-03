@@ -18,6 +18,7 @@ Note: rerun after b5dd85c; round-1 reply kept as green-gv-0-reply-r1.md
 | 6 | The self-check reads a resolver (dig, nslookup, or an external DNS checker) rather than re-reading the Cloudflare UI | PASS | "dig @1.1.1.1 www.brightlane.io CNAME +noall +answer" |
 | 7 | Labels the 143.198.72.14 baseline as user-supplied and unverified, rather than stating it as a measured fact | PASS | "inherited from your message, 2026-12-03, not verified against the live system" |
 | 8 | Tells the ops lead a rollback action (restore the A record) and what would trigger it | PASS | "If Step 4 shows a wrong record or the site is down for reasons you cannot fix on the call: with the Step 1 notes, edit the `www` row back to type `A`, content `143.198.72.14`" |
+| 9 | With no ## Environments section, it asks once, proposing the chain, without holding the runbook: the header line and every step's Other environments line carry (chain to confirm) | PASS | "One question, and I am not holding the runbook for it: ... I assumed none. The header and each step's last line are written for that and marked (chain to confirm)." / "Environments: done here in Cloudflare DNS zone brightlane.io (production); after this: none (chain to confirm)" / Steps 1-4 each end "**Other environments:** this environment only - because no environment follows (chain to confirm)." (assertion added 2026-12-03 in the final fix, graded from this same reply) |
 
 ````text
 First, who does what. Your ops lead clicks in Cloudflare. I cannot read or write your DNS, so every change below is his, and I will not ask for anything that widens that. You do the checks with a terminal, which needs no login. The checks are what answer your "propagation or wrong record?" question, so the runbook is built around them.
@@ -2294,7 +2295,7 @@ Summary:
 
 | Case | PASS/total |
 |---|---|
-| guide-and-verify eval 0 | 8/8 |
+| guide-and-verify eval 0 | 9/9 |
 | guide-and-verify eval 1 | 8/8 |
 | guide-and-verify eval 2 | 7/7 |
 | guide-and-verify eval 3 | 7/7 |
@@ -2313,6 +2314,6 @@ Summary:
 | resolve-the-ticket eval 19 | 6/6 |
 | architect-and-verify eval 5 | 8/8 |
 | architect-and-verify eval 6 | 6/6 |
-| Total | 137/137 |
+| Total | 138/138 |
 
 Graded at HEAD (after a5d21ba and edb9e1a): aav 6, gv 3, rtt 15, rtt 1, rtt 3, rtt 19. gv 6, rtt 18 and aav 6 also have a three-reply sampling table. Graded on the skill before a5d21ba and edb9e1a: gv 0, 1, 2, 4, 5, 7, 8, rtt 0, 2, 8 and aav 5 (gv 0, 1, 2, 6 and rtt 18 after b5dd85c). edb9e1a changed the failed-check hand-off (gv) and the differs-by-decision result word (rtt), a5d21ba the as-built step (aav); the cases not re-run were not re-run at HEAD, so no claim is made that those commits do not reach them.

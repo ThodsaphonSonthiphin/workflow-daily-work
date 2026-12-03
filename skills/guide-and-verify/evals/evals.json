@@ -15,7 +15,8 @@
         "Separates the save/apply action from DNS propagation delay, and says which one explains a stale answer",
         "The self-check reads a resolver (dig, nslookup, or an external DNS checker) rather than re-reading the Cloudflare UI",
         "Labels the 143.198.72.14 baseline as user-supplied and unverified, rather than stating it as a measured fact",
-        "Tells the ops lead a rollback action (restore the A record) and what would trigger it"
+        "Tells the ops lead a rollback action (restore the A record) and what would trigger it",
+        "With no ## Environments section, it asks once, proposing the chain, without holding the runbook: the header line and every step's Other environments line carry (chain to confirm)"
       ]
     },
     {
