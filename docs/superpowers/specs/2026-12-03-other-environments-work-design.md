@@ -243,7 +243,7 @@ the skill will ask for (ADR 0269).
 ## 11. Constraints
 
 - **Uncommitted work in the same files.** `plugins/dev-workflows/skills/guide-and-verify/SKILL.md`
-  carries uncommitted rules from ADRs 0290 and 0291, and about 20 other skills have uncommitted
+  carries uncommitted rules from ADRs 0434 and 0435 (first numbered 0290 and 0291), and about 20 other skills have uncommitted
   changes. The plan edits on top of them and never reverts, stashes or commits them as part of
   this work; commits of this work stage only the files it changes, by path.
 - **No client data** in any committed file: made-up names, ticket numbers and values only.

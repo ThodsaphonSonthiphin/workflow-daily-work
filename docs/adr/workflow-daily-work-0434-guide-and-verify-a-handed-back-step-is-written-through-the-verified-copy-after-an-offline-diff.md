@@ -19,10 +19,12 @@ flowchart TD
     taken as harmless"]
 ```
 
-Ruled 2026-11-06 by the user (Pon) through `/reflect` ("do all"), in the MG-AI-Creditor-Enquiry-Agent
-session that built ADO #150 (Power Automate Workflow 2). Pon handed back about 7 single steps.
-A FlowAgent save refused with 400 left the Flow service copy with empty `connectionReferences`
-("Invalid connection" in the designer) while the Dataverse copy the agent checked was intact; Pon
-found it first and repaired it in 2 steps. The method above, used at 09:22Z through Dataverse
-`PATCH workflows(<id>)`, caught a script bug in the offline diff, proved a refusal changed 0 keys,
-and wrote exactly the 40 expected keys.
+Ruled 2026-11-06 by the user (Pon) through `/reflect` ("do all"), in a client project's session
+that built a low-code flow. Pon handed back about 7 single steps. A flow tool's save, refused
+with 400, left the flow's second copy with its connections emptied (the designer showed an invalid
+connection) while the copy the agent checked was intact; Pon found it first and repaired it in 2
+steps. The method above, used later in the same session through the copy the after-check reads,
+caught a script bug in the offline diff, proved a refusal changed 0 keys, and wrote exactly the 40
+expected keys.
+
+Renumbered from 0290 on 2026-12-03: those numbers belong to the media-workflows ADRs.

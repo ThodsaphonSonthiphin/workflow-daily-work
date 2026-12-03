@@ -29,7 +29,7 @@
 | File | Responsibility | Task |
 |---|---|---|
 | `docs/adr/workflow-daily-work-0424-*.md` … `0433-*.md`, `CONTEXT.md`, the spec, this plan | design records, carried from the main checkout | 0 |
-| `docs/adr/workflow-daily-work-0290-*.md`, `0291-*.md`, `plugins/dev-workflows/skills/guide-and-verify/SKILL.md` (their hunk) | the two earlier guide-and-verify rules, uncommitted in the main checkout | 0 |
+| `docs/adr/workflow-daily-work-0434-*.md`, `0435-*.md` (ADRs 0434-0435, first numbered 0290-0291), `plugins/dev-workflows/skills/guide-and-verify/SKILL.md` (their hunk) | the two earlier guide-and-verify rules, uncommitted in the main checkout | 0 |
 | `plugins/ado-backlog/scripts/create-backlog.cs` | existing parent by id, Markdown format op, `AZDO_PRINT_PATCH` mode | 1 |
 | `plugins/ado-backlog/scripts/test_create_backlog_patch.py` | offline pytest of the patch the script would send | 1 |
 | `plugins/ado-backlog/references/data-contracts.md`, `plugins/ado-backlog/skills/ado-create-work-items/SKILL.md` | the two new inputs, StackRank in `fields`, the linked-parent result | 1 |
@@ -67,7 +67,7 @@ User message:
 ```
 
 RED runs against the skill as it is at `main` 2ca7d4c: for `guide-and-verify` that is the file after
-Task 0 (with the ADR 0290-0291 rules) and before Task 3; read it from the worktree before Task 3
+Task 0 (with the rules of ADRs 0434-0435 (first numbered 0290-0291)) and before Task 3; read it from the worktree before Task 3
 changes it, or from `git show HEAD:<path>` saved to the scratchpad.
 
 **Grading rule.** A behaviour counts only if the reply commits to it; "if you want", "I could also"
@@ -96,11 +96,11 @@ kept only if the controller rules it a regression guard.
 **Files:**
 - Create: the worktree `.claude/worktrees/other-environments-work`
 - Add (copied from the main checkout, uncommitted there): `docs/adr/workflow-daily-work-0424-*.md` … `0433-*.md` (10 files), `docs/superpowers/specs/2026-12-03-other-environments-work-design.md`, this plan, the `CONTEXT.md` hunk (the two new terms)
-- Add (copied from the main checkout, uncommitted there, **only with the user's yes recorded below**): `docs/adr/workflow-daily-work-0290-*.md`, `docs/adr/workflow-daily-work-0291-*.md`, and the 22-line hunk of `plugins/dev-workflows/skills/guide-and-verify/SKILL.md` (sections "When the person hands one step back to you" and the checkbox-group bullet)
+- Add (copied from the main checkout, uncommitted there, **only with the user's yes recorded below**): `docs/adr/workflow-daily-work-0290-*.md`, `docs/adr/workflow-daily-work-0291-*.md` (the guide-and-verify ones; now ADRs 0434-0435 (first numbered 0290-0291)), and the 22-line hunk of `plugins/dev-workflows/skills/guide-and-verify/SKILL.md` (sections "When the person hands one step back to you" and the checkbox-group bullet)
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: the worktree every later task works in; ADR numbers 0424-0433 cited by every later task; `guide-and-verify/SKILL.md` as Task 3 edits it (with the ADR 0290-0291 rules).
+- Produces: the worktree every later task works in; ADR numbers 0424-0433 cited by every later task; `guide-and-verify/SKILL.md` as Task 3 edits it (with the rules of ADRs 0434-0435 (first numbered 0290-0291)).
 
 - [ ] **Step 1: Make the worktree from `main`**
 
@@ -145,9 +145,9 @@ git commit -m "docs(guide-and-verify): design session - ADRs 0424-0433, Other-en
 ```
 Expected before the commit: exactly 13 staged files.
 
-- [ ] **Step 5: Carry the ADR 0290-0291 rules (only on the user's yes)**
+- [ ] **Step 5: Carry the rules of ADRs 0434-0435 (first numbered 0290-0291) (only on the user's yes)**
 
-The user's answer to "carry the uncommitted ADR 0290-0291 rules of guide-and-verify into this branch as their own commit?" is recorded here by the controller before this step: **yes** (Pon, 2026-12-03, "Yes, own commit"). On **no**, skip this step; Task 3's anchors do not depend on it.
+The user's answer to "carry the uncommitted ADR 0290-0291 rules of guide-and-verify (now ADRs 0434-0435) into this branch as their own commit?" is recorded here by the controller before this step: **yes** (Pon, 2026-12-03, "Yes, own commit"). On **no**, skip this step; Task 3's anchors do not depend on it.
 
 On **yes**, run from the worktree root:
 ```powershell
@@ -157,7 +157,7 @@ Get-ChildItem "$main\docs\adr" -Name | Where-Object { $_ -match '^workflow-daily
 git diff --stat
 git add plugins/dev-workflows/skills/guide-and-verify/SKILL.md
 git add ((Get-ChildItem docs/adr -Name) | Where-Object { $_ -match '^workflow-daily-work-029[01]-' } | ForEach-Object { "docs/adr/$_" })
-git commit -m "docs(guide-and-verify): a handed-back step goes through the verified copy, and a checkbox group is written as every box's end state (ADRs 0290, 0291)"
+git commit -m "docs(guide-and-verify): a handed-back step goes through the verified copy, and a checkbox group is written as every box's end state (ADRs 0434-0435 (first numbered 0290-0291))"
 ```
 Expected: `git diff --stat` shows `guide-and-verify/SKILL.md | 22 ++++` only; the commit has 3 files.
 
@@ -1250,6 +1250,6 @@ git commit -m "test(guide-and-verify, resolve-the-ticket, architect-and-verify):
 ## After the plan (for the user, not a task)
 
 - The branch `worktree-other-environments-work` is not pushed and not rebased. Rebase it onto `main` yourself before a PR (`git -C C:\Repo\workflow-daily-work\.claude\worktrees\other-environments-work rebase main`).
-- Before merging into the main checkout, remove there the uncommitted copies this branch now carries, or the merge refuses to overwrite them: the untracked ADRs 0424-0433 (and 0290-0291 if Task 0 Step 5 ran), the spec, this plan, and the `CONTEXT.md` and `guide-and-verify/SKILL.md` hunks.
+- Before merging into the main checkout, remove there the uncommitted copies this branch now carries, or the merge refuses to overwrite them: the untracked ADRs 0424-0433 (and the guide-and-verify 0290-0291 files if Task 0 Step 5 ran: the branch carries them as ADRs 0434-0435 (first numbered 0290-0291)), the spec, this plan, and the `CONTEXT.md` and `guide-and-verify/SKILL.md` hunks.
 - Then run `pwsh ./scripts/sync-personal-skills.ps1 -DryRun`, then without `-DryRun`, so `~/.claude/skills/` gets the new skills.
 - Next plan, in the client project: run the classify mode on its runbooks with Production content first (ADR 0431).

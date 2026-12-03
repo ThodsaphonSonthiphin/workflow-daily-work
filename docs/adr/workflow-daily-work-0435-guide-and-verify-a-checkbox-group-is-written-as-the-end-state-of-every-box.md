@@ -11,7 +11,9 @@ flowchart TD
     each kept one of the two boxes"]
 ```
 
-Ruled 2026-11-06 by the user (Pon) through `/reflect` ("do all"), in the MG-AI-Creditor-Enquiry-Agent
-session that built ADO #150. Step F4-9 said "Run after: `SaveFailed` is successful and is skipped";
-the saves at 08:54Z and 08:56Z each held one of the two boxes, and the step passed only at 09:00Z
-on the third save.
+Ruled 2026-11-06 by the user (Pon) through `/reflect` ("do all"), in a client project's session
+that built a low-code flow. A step said "Run after: <the previous action> is successful and is
+skipped"; the first two saves each held one of the two boxes, and the step passed only on the third
+save.
+
+Renumbered from 0291 on 2026-12-03: those numbers belong to the media-workflows ADRs.
