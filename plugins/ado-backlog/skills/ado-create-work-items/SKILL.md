@@ -72,7 +72,7 @@ doesn't exist on the board is the most common dry-run failure.
 Before the dry run, check that the tracker gate is registered:
 
 ```powershell
-python -I -c "import json,os,sys; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=json.dumps(s.get('hooks',{})); p=[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]=='dev-workflows']; sys.exit(0 if 'tracker-gate.py' in h or p else 1)"
+python -I -c "import json,os,sys; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=json.dumps(s.get('hooks',{})); p=[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]=='dev-workflows']; sys.exit(0 if ('tracker-gate.py' in h or p) and not s.get('disableAllHooks') else 1)"
 ```
 
 Exit 0: go on. Any other exit: stop before any tracker write and say "The tracker gate is not
@@ -93,6 +93,7 @@ a line with no Task or waiting on a Decision ticket, `not needed` outside an `En
 open Decision ticket, a key the table does not name: go back to the plan stage of ticket
 `#<n>`, never work around it. Any other reason is the run's - no ticket named, no input file,
 no tracker project, no `Runbooks:` line, no items: fix the input or the command and run again.
+A reason that starts "Tracker gate: the gate script failed" is the gate's own error: relay it to the person and stop - never create the items another way.
 
 ## Step 1 — DRY RUN (default; creates nothing)
 
