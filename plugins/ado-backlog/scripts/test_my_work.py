@@ -1,0 +1,58 @@
+"""Offline tests of my-work.cs against the recorded fixture in examples/my-work-fixture.
+
+--fixture <dir> replaces every az / Azure DevOps / gh answer with <dir>/<key>.json, so no
+auth and no network call happens. --json prints the classified board. --today pins the date.
+"""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+
+import pytest
+
+pytestmark = pytest.mark.skipif(shutil.which("dotnet") is None, reason="needs the .NET 10 SDK")
+
+SCRIPT = pathlib.Path(__file__).with_name("my-work.cs")
+FIXTURE = pathlib.Path(__file__).resolve().parent.parent / "examples" / "my-work-fixture"
+TODAY = "2026-12-04"
+
+
+def run(fixture=FIXTURE, as_json=True, env_extra=None):
+    # UseAppHost=false: no apphost .exe is built, so Windows cannot refuse to start one (ADR 0439).
+    env = dict(os.environ, UseAppHost="false", AZDO_ORG="fixture-org", NO_COLOR="1")
+    for name in ("AZDO_PAT", "AZDO_INCLUDE_CLOSED", "AZDO_SHOW_DONE"):
+        env.pop(name, None)
+    env.update(env_extra or {})
+    cmd = ["dotnet", "run", str(SCRIPT), "--", "--fixture", str(fixture), "--today", TODAY]
+    if as_json:
+        cmd.append("--json")
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=900)
+    assert result.returncode == 0, result.stdout + result.stderr
+    if not as_json:
+        return result.stdout
+    # The first build after a source change prints compiler warnings (IL2026) on stdout before the JSON.
+    out = result.stdout
+    return json.loads(out if out.startswith("{") else out[out.index(chr(10) + "{" + chr(10)) + 1:])
+
+
+@pytest.fixture(scope="module")
+def board():
+    return run()
+
+
+def test_reads_tickets_links_blockers_and_sprints(board):
+    assert board["org"] == "fixture-org"
+    assert board["date"] == TODAY
+    by_id = {t["id"]: t for t in board["tickets"]}
+    assert set(by_id) == {141, 196, 394, 399, 400, 406, 466, 143, 144, 405, 408, 404, 402, 395}
+    assert by_id[406]["parent"] == 196
+    assert by_id[406]["iteration"] == "Acme\\Sprint 4"
+    assert by_id[406]["tags"] == "Blocked; Waiting on Lead"
+    assert by_id[143]["resolvedDate"] == "2026-10-29"
+    assert by_id[405]["closedDate"] == "2026-12-03"
+    assert set(board["children"]["196"]) == {394, 399, 400, 406, 466, 405, 408, 404, 402, 395}
+    assert board["predecessors"]["406"] == [460]
+    assert board["predecessors"]["394"] == [395]
+    assert board["blockers"]["460"] == {"id": 460, "title": "Release develop to Staging", "state": "Active", "owner": "Lead One"}
+    assert board["sprints"]["Acme"] == {"current": "Sprint 3", "endsIn": 0, "next": "Sprint 4", "nextStarts": "2026-12-07"}
