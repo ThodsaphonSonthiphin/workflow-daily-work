@@ -35,7 +35,7 @@ Each one installs on its own. Start with `dev-workflows`.
 | **dev-workflows** | The daily-work arc — design, debugging, review, system study, documents, communication. | `/dev-workflows:daily` | Python 3, the `superpowers` plugin |
 | **ado-backlog** | Findings from any source — spreadsheet, audit doc, pasted list — become an **Azure DevOps** backlog, dry-run gated, with ticket links written back to the source. | `/ado-backlog:run <file>` | Azure CLI, .NET 10 SDK, Python 3 + `openpyxl` |
 | **github-backlog** | The same pipeline against **GitHub Issues** — labels, a milestone, a tracking issue, write-back. | `/github-backlog:run <file>` | `gh` CLI, Python 3 + `openpyxl` |
-| **decision-map** | Plan an effort too big for one agent session as a map of decision tickets, and resolve exactly one per session. Markdown in your repo, or GitHub Issues. | `/decision-map:chart` | Python 3 (`gh` for the GitHub backend) |
+| **decision-map** | Plan an effort too big for one agent session as a map of decision tickets, and resolve exactly one per session. Markdown in your repo or a Map home, or GitHub Issues. | `/decision-map:chart` | Python 3 (`gh` for the GitHub backend) |
 | **react-workflows** | Opt-in React/TSX structure conventions. Install it only on React repos so it stays quiet during backend work. | no command — it triggers on React/TSX work | nothing |
 | **media-workflows** | Opt-in. A day's footage in Meta's Edits app becomes a vlog cut on the beat of a song you pick — your style rules first, a shot plan to approve, every edit checked. Install it only on a Mac that edits video with Edits. | `/media-workflows:cut-vlog <edits project name>` | a Mac with Edits and its MCP server, `ffmpeg`, Python 3.10+ |
 

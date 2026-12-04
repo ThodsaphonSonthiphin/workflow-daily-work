@@ -106,11 +106,13 @@ wins. `<home>` is the folder that line names. Every command below takes `--root 
 
 **The tracker project** is a folder name, lowercase, as the runbook home names it:
 `ado-<org>-<project>` from an Azure DevOps ticket URL, `gh-<owner>-<repo>` from a GitHub
-ticket URL, and for a GitHub-backed map `gh-<owner>-<repo>` from `--repo`. **Never derive it
+ticket URL, and for a GitHub-backed map `gh-<owner>-<repo>` from `--repo` (for a GitHub-backed map `--repo` decides, even when a ticket URL names another tracker). **Never derive it
 from the git remote**: a remote names where the code is hosted, not where the tickets are
 (ADR 0448).
 
-**No ticket URL, absolute Map home.** List the folders that exist in the Map home, add
+On an absolute Map home, a map still under the project's `docs/decision-map/` predates the Map home: say so when you find one, and move it into the home before you work or re-chart it; never read its absence from the home as "no map".
+
+**No ticket URL and no `--repo`, absolute Map home.** List the folders that exist in the Map home, add
 `no-tracker-<project folder name, lowercase>` (the main checkout's folder name, not a worktree's), and recommend one. Run the dry run with the
 recommended folder, and in the gate message name the other folders as the choices: a
 different pick re-runs the dry run with that folder (ADR 0448).
@@ -152,9 +154,9 @@ home's own (`git -C "<home>"`).
 
 Before any grilling, probe the slug. On an absolute Map home with a ticket URL or `--repo`,
 the tracker project is known: probe only that folder's `<map root>`. Without one, look for
-`<home>/*/decision-map/<slug>/map.md`: one hit names the folder, so use it as `<map root>`;
+`<home>/*/decision-map/<slug>/map.md`: one hit: name its folder and confirm it is this effort's map, then use it as `<map root>`;
 several hits, name them and let the person pick (a slug is unique only inside one tracker
-project, ADR 0443); no hit, the map does not exist yet. Then:
+project, ADR 0443); no hit, the map does not exist yet (first check the project's `docs/decision-map/<slug>/`: a map there predates the Map home). Then:
 
 ```
 python "<ops>" read --root "<map root>" --map <slug>
@@ -439,15 +441,14 @@ the plan you just showed — if the input changes at all, re-run the dry run and
 show the new plan.
 
 **Carry the end-of-session commit offer in this same ask, on both backends.** In
-the same message, ask whether to commit what `--real` will leave in the repo once
+the same message, ask whether to commit what `--real` will leave behind once
 the session ends — on local the new `<map root>/<slug>/` folder, on GitHub the
-**Map pointer** `<map root>/<slug>/map.md` (ADRs 0173, 0445), each in the repository
-that holds `<map root>` — alongside any repo docs it produced, which go in the
-project's repository: when there are such docs on an absolute Map home, that is two commits,
-so name both. The
-session pauses once, here, instead of twice. This
-does not weaken assisted git: a bundled offer is still an explicit offer the user
-answers, and nothing is committed without that yes.
+**Map pointer** `<map root>/<slug>/map.md` (ADRs 0173, 0445), in the repository that holds
+`<map root>` — and any repo docs this session produced, each in the repository that holds
+it (a project document in the project's, a document in the Map home with the map); on an
+absolute Map home that is usually two commits, so name both. The session pauses once,
+here, instead of twice. This does not weaken assisted git: a bundled offer is still an
+explicit offer the user answers, and nothing is committed without that yes.
 
 **4. On approval, re-run with `--real`:**
 

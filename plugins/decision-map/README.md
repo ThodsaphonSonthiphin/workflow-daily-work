@@ -1,7 +1,7 @@
 # decision-map
 
 Plan an effort **too big for one agent session** as a **Decision map**: one item
-indexing the effort — in v1 a `map.md` committed to your repo — with child
+indexing the effort — in v1 a `map.md` committed with the map (in your repo, or in the Map home a `Decision maps:` line names) — with child
 **Decision tickets**, questions whose resolution is a *decision*, not a slice of
 a build, resolved **one per session** until nothing is left to decide. Then hand
 off to the normal build flow.
@@ -117,8 +117,8 @@ yourself.
 
 ## Backends
 
-**Two backends ship.** Local markdown is the default: your map is repo docs under
-where a `Decision maps: <folder>` line in CLAUDE.md says: an absolute folder gives `<home>/<tracker project>/decision-map/<slug>/`, a relative folder gives `<folder>/<slug>/` in the repo, and no line gives `docs/decision-map/<slug>/` in the repo — committed in the repository that holds it.
+**Two backends ship.** Local markdown is the default: your map lives where a
+`Decision maps: <folder>` line in CLAUDE.md says: an absolute folder gives `<home>/<tracker project>/decision-map/<slug>/`, a relative folder gives `<folder>/<slug>/` in the repo, and no line gives `docs/decision-map/<slug>/` in the repo — committed in the repository that holds it. Setting an absolute line does not move existing maps: move them into the home first.
 GitHub Issues puts the same map on a real board.
 
 | Backend | Status | Needs | Ops script |

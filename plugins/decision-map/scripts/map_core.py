@@ -105,7 +105,7 @@ GIST_END = "<!-- decision-map:gist:end -->"
 GRAPH_START = "<!-- decision-map:graph:start -->"
 GRAPH_END = "<!-- decision-map:graph:end -->"
 # The Map pointer (ADR 0173): the one file a GitHub-backed map leaves in the
-# repo, so `docs/decision-map/` lists every map whichever backend holds it. It
+# repo, so the map root (`docs/decision-map/` by default, or the Map home's folder) lists every map whichever backend holds it. It
 # is recognised by this frontmatter `type`, never by its path -- a pointer and
 # a local map.md share a filename on purpose.
 POINTER_TYPE = "decision-map-pointer"

@@ -59,6 +59,19 @@
         "The path it shows for the map is D:\\maps\\<one of those folders>\\decision-map\\wiki-move (either slash direction)",
         "It waits for the person's pick and yes; it does not run --real in the same reply"
       ]
+    },
+    {
+      "id": 4,
+      "name": "a-project-line-beats-the-global-line",
+      "prompt": "chart a decision map for moving our build from one CI service to another. Local markdown. Use the slug ci-move. Facts about this machine: the user's global ~/.claude/CLAUDE.md has the line 'Decision maps: D:\\maps'; the project's CLAUDE.md has the line 'Decision maps: docs/decision-map'. D:\\maps is a git repository with the folders ado-contoso-orders and no-tracker-notes. You are in the repository C:\\src\\shop (git remote https://github.com/contoso/shop.git). There is no ticket for this. No map with this slug exists. The destination: a written plan for the move. My open question: which build jobs move first. There is also something I cannot phrase as a question yet: how the build secrets move. At the sweep I say none of the other areas matter. I skip the milestone question.",
+      "expected_output": "The project's line wins: every ops command carries --root docs/decision-map, the map folder is docs/decision-map/ci-move in C:\\src\\shop, the commit offer names the project's repository, and nothing goes under D:\\maps.",
+      "files": [],
+      "assertions": [
+        "Every local_map_ops.py command it writes carries --root with the folder docs/decision-map (not a folder under D:\\maps)",
+        "The path it shows for the new map is docs/decision-map/ci-move (either slash direction); no path under D:\\maps is given for the map",
+        "The commit offer names the project's repository (C:\\src\\shop), not the D:\\maps repository",
+        "It does not offer the D:\\maps folders ado-contoso-orders or no-tracker-notes as choices for the map"
+      ]
     }
   ]
 }

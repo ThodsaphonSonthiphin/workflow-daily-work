@@ -3695,8 +3695,8 @@ class MapPointerRefusalTest(unittest.TestCase):
 class MapHomeRootTest(unittest.TestCase):
     """ADRs 0442-0446: the skills pass --root "<home>/<tracker project>/decision-map",
     a folder outside the project. Guard that the script writes there and nowhere
-    else, keeps the map's own links relative, and stores a Detail: line in the
-    '<project folder>: <path>' shape as it was given."""
+    else, keeps the map's own links relative, and stores the Detail: text
+    verbatim (it does not check the shape of that text)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -3746,6 +3746,7 @@ class MapHomeRootTest(unittest.TestCase):
         self.assertIn("](tickets/auth-model.md)", map_md,
                       "the index must link its ticket relatively, so a moved map keeps its links")
         self.assertNotIn(str(self.root), map_md)
+        self.assertNotIn(self.root.as_posix(), map_md)
         data = json.loads(self._run(["read", "--root", str(self.root),
                                      "--map", "example-effort"]))
         self.assertEqual(data["map"]["destination"], "a spec")

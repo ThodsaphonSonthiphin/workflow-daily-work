@@ -131,10 +131,12 @@ wins. `<home>` is the folder that line names. Every command below takes `--root 
 
 **The tracker project** is a folder name, lowercase, as the runbook home names it:
 `ado-<org>-<project>` from an Azure DevOps ticket URL, `gh-<owner>-<repo>` from a GitHub
-ticket URL, and for a GitHub-backed map `gh-<owner>-<repo>` from `--repo`. **Never derive it
+ticket URL, and for a GitHub-backed map `gh-<owner>-<repo>` from `--repo` (for a GitHub-backed map `--repo` decides, even when a ticket URL names another tracker). **Never derive it
 from the git remote**: a remote names where the code is hosted, not where the tickets are
 (ADR 0448). On an absolute Map home, the map's folder is wherever the map is: Step 1 finds
 it.
+
+On an absolute Map home, a map still under the project's `docs/decision-map/` predates the Map home: say so when you find one, and move it into the home before you work or re-chart it; never read its absence from the home as "no map".
 
 Give `<map root>` as a full path when it is outside the project; a search of the project never
 reaches it.
@@ -178,8 +180,9 @@ For a GitHub map charted before pointers existed, fall back to the issues labell
 `decision-map:map`. If the user named a map, on an absolute Map home look in the handed
 ticket's tracker-project folder first, else for every `<home>/*/decision-map/<slug>/map.md`;
 if several folders hold that slug, name them and let the person pick (a slug is unique only
-inside one tracker project, ADR 0443). The folder of the picked map gives `<map root>`. If
-there is no map at all, this is the wrong skill: point at `/decision-map:chart`.
+inside one tracker project, ADR 0443). The folder of the picked map gives `<map root>`. On an
+absolute Map home, also list any map still under the project's `docs/decision-map/`, marked as
+not yet moved. If there is no map at all, this is the wrong skill: point at `/decision-map:chart`.
 
 **Read the map first**, and read it before the frontier:
 

@@ -1438,7 +1438,7 @@ write the new order and must not reorder a card it did not create.
 
 <gist — one or two lines>
 
-Detail: <link to repo ADR / commit, when one exists (ADR 0036)>
+Detail: <link to repo ADR / commit, when one exists (ADR 0036)> (a local map in an absolute Map home writes `<project folder>: <path>`, ADR 0446)
 
 <optional --body-file content, which may contain its own "## " sub-headings>
 <!-- decision-map:resolution:end -->
