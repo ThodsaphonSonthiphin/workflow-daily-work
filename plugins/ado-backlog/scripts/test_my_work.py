@@ -60,6 +60,7 @@ def test_fixture_run_records_the_requests_it_makes(board):
     assert wiql["path"] == "/_apis/wit/wiql?api-version=7.1"
     assert "[System.AssignedTo] = @Me" in wiql["body"]
     assert "[Microsoft.VSTS.Common.ClosedDate] >= @Today - 30" in wiql["body"]
+    assert "[System.State] NOT IN ('Closed','Removed','Done','Completed','Inactive')" in wiql["body"]
     links = by_key["links"]["body"]
     assert "System.LinkTypes.Hierarchy-Forward" in links and "System.LinkTypes.Dependency-Reverse" in links
     assert "MODE (MustContain)" in links
@@ -69,6 +70,9 @@ def test_fixture_run_records_the_requests_it_makes(board):
     assert by_key["gh-search-open"]["path"] == (
         "gh search prs --limit 100 --json repository,number,url,author,title,isDraft,state,createdAt,updatedAt,closedAt "
         "--involves=@me --state=open")
+    assert by_key["gh-search-review-requested"]["path"] == (
+        "gh search prs --limit 100 --json repository,number,url,author,title,isDraft,state,createdAt,updatedAt,closedAt "
+        "--review-requested=@me --state=open")
     assert by_key["gh-search-merged"]["path"] == (
         "gh search prs --limit 100 --json repository,number,url,author,title,isDraft,state,createdAt,updatedAt,closedAt "
         "--author=@me --merged --merged-at=>=2026-11-04")
@@ -84,7 +88,7 @@ def test_reads_pull_requests_and_matches_them_to_tickets(board):
     prs = {p["number"]: p for p in board["prs"]}
     assert set(prs) == {72, 69, 63, 71, 62, 13, 68, 64, 60, 48}
     assert prs[13]["stale"] is True and prs[13]["detailed"] is False
-    assert prs[72]["detailed"] is True and prs[72]["branch"] == "394-raw-allow-list"
+    assert prs[72]["detailed"] is True and prs[72]["branch"] == "394-raw-fields"
     assert prs[72]["requested"] == ["dev-two", "lead-one"]
     assert prs[71]["checksBad"] is True and prs[72]["checksBad"] is False
     assert prs[68]["merged"] is True and prs[68]["mergedAt"] == "2026-12-03"
@@ -187,18 +191,20 @@ def test_table_names_every_block_and_the_pull_request(board):
     assert "My Work — fixture-org" in out
     assert "Sprint 3 · ends today · Sprint 4 starts Mon 7 Dec" in out
     assert "7 open: 2 pick up · 1 waiting for review · 1 blocked · 1 later · 2 containers" in out
-    assert "PR #72 · review required · waiting: dev-two, lead-one" in out
+    assert "│ PR #72 · review required · waiting: d… │" in out   # the cell fits the line; the next line names both
     assert "waiting: dev-two, lead-one · since 4 Dec" in out
     assert 'tag "Blocked; Waiting on Lead" · after #460 Release develop to Staging (Lead One, Active)' in out
     assert "later sprints: S4: 466" in out
     assert "containers you own: Epic 141 · User Story 196" in out
     assert "resolved, waiting for close: 2 (oldest #143, 29 Oct) · closed this sprint: 405 408 404 402" in out
-    assert "mine, open ........ #72 394-raw-allow-list · review required · waiting: dev-two, lead-one" in out
+    assert "mine, open ........ #72 394-raw-fields · review required · waiting: dev-two, lead-one" in out
     assert "waiting on me ..... #71 475-fix-uat-db-config (lead-one) · review requested · ✗ checks" in out
-    assert "waiting on them ... #69 289-switch (dev-two) · changes requested, nothing pushed since; #63 168-collapsible-menu (dev-two) · commented, nothing pushed since" in out
+    assert "waiting on them ... #69 289-switch (dev-two) · changes requested, nothing pushed since" in out
+    assert "\n" + " " * 24 + "#63 168-collapsible-menu (dev-two) · commented, nothing pushed since" in out
     assert "also commented on / mentioned in: #62" in out
     assert "stale (>30 days) ... me-dev/tools #13" in out
     assert "\x1b[" not in out   # stdout is redirected, so colors and links are off whatever NO_COLOR says
+    assert max(len(line) for line in out.splitlines()) < 110   # spec §8
 
 
 def test_show_done_prints_the_resolved_and_closed_tables():
@@ -230,3 +236,82 @@ def test_a_long_title_is_capped_at_40_characters(tmp_path):
     out = run(fixture, as_json=False)
     assert "Find the API endpoint of the appointmen… │" in out   # 39 characters and the ellipsis = 40
     assert "Find the API endpoint of the appointment service" not in out
+
+
+def set_field(ticket_id, field, value):
+    def change(batch):
+        for wi in batch["value"]:
+            if wi["id"] == ticket_id:
+                wi["fields"][field] = value
+    return change
+
+
+def test_a_done_ticket_is_finished_work(tmp_path):
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", set_field(400, "System.State", "Done"))
+    acme = run(fixture)["projects"][0]
+    assert 400 not in [r["id"] for r in acme["pickUp"]]
+    assert [r["id"] for r in acme["pickUp"]] == [399]
+    assert 400 not in acme["closedThisSprint"]   # no ClosedDate
+
+
+def test_the_blocked_tag_alone_blocks(tmp_path):
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", set_field(399, "System.Tags", "Blocked"))
+    acme = run(fixture)["projects"][0]
+    assert 399 in [r["id"] for r in acme["blocked"]]
+    assert [r["id"] for r in acme["pickUp"]] == [400]
+
+
+def test_a_predecessor_alone_blocks(tmp_path):
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", set_field(406, "System.Tags", ""))
+    acme = run(fixture)["projects"][0]
+    blocked = {r["id"]: r for r in acme["blocked"]}
+    assert 406 in blocked
+    assert [b["id"] for b in blocked[406]["blockers"]] == [460]
+
+
+def test_an_approved_pull_request_waits_for_merge(tmp_path):
+    fixture = mutate_fixture(tmp_path, "gh-pr-acme-shop-72.json",
+                             lambda d: d.update(reviewDecision="APPROVED", reviewRequests=[]))
+    acme = run(fixture)["projects"][0]
+    assert [r["id"] for r in acme["waitingForReview"]] == [394]
+    assert acme["waitingForReview"][0]["github"] == "PR #72 · approved · waiting: merge"
+
+
+def test_another_authors_pull_request_does_not_match_my_ticket(tmp_path):
+    def add_80(prs):
+        prs.append({"repository": {"name": "shop", "nameWithOwner": "acme/shop"}, "number": 80,
+                    "url": "https://github.com/acme/shop/pull/80", "author": {"login": "dev-two", "type": "User"},
+                    "title": "fix: AB#394 follow-up", "isDraft": False, "state": "open",
+                    "createdAt": "2026-12-04T12:00:00Z", "updatedAt": "2026-12-04T12:00:00Z",
+                    "closedAt": "0001-01-01T00:00:00Z"})
+    fixture = mutate_fixture(tmp_path, "gh-search-open.json", add_80)
+    (fixture / "gh-pr-acme-shop-80.json").write_text(json.dumps({
+        "headRefName": "394-follow-up", "body": "AB#394", "isDraft": False, "reviewDecision": "REVIEW_REQUIRED",
+        "reviewRequests": [], "latestReviews": [], "commits": [{"committedDate": "2026-12-04T12:00:00Z"}],
+        "statusCheckRollup": [], "mergedAt": None, "state": "OPEN"}), encoding="utf-8")
+    b = run(fixture)
+    assert b["matches"]["394"] == 72
+    shop = {r["name"]: r for r in b["github"]["repos"]}["acme/shop"]
+    assert 80 in shop["also"]
+
+
+def test_ab_reference_matches_the_whole_number(tmp_path):
+    fixture = mutate_fixture(tmp_path, "gh-pr-acme-shop-72.json",
+                             lambda d: d.update(headRefName="feature-x", body="AB#3940"))
+    search = fixture / "gh-search-open.json"   # the title of #72 says (AB#394) too: make it AB#3940 as well
+    prs = json.loads(search.read_text(encoding="utf-8"))
+    for p in prs:
+        if p["number"] == 72:
+            p["title"] = p["title"].replace("(AB#394)", "(AB#3940)")
+    search.write_text(json.dumps(prs), encoding="utf-8")
+    assert "394" not in run(fixture)["matches"]
+
+
+def test_a_push_after_my_review_waits_on_me(tmp_path):
+    fixture = mutate_fixture(tmp_path, "gh-pr-acme-shop-69.json",
+                             lambda d: d["commits"].append({"committedDate": "2026-12-04T09:00:00Z"}))
+    shop = {r["name"]: r for r in run(fixture)["github"]["repos"]}["acme/shop"]
+    assert 69 in shop["waitingOnMe"]
+    assert 69 not in shop["waitingOnThem"]
+    out = run(fixture, as_json=False)
+    assert "#69 289-switch (dev-two) · pushed after your review" in out

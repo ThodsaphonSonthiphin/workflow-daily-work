@@ -49,6 +49,7 @@ for (int i = 0; i < args.Length; i++)
     }
 }
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;   // dates print as yyyy-MM-dd on every machine (th-TH would give a Buddhist-era year)
+string[] finishedStates = ["Closed", "Removed", "Done", "Completed", "Inactive"];   // the end states of the Agile, Scrum and Basic processes
 string org = Environment.GetEnvironmentVariable("AZDO_ORG")
     ?? (fixtureDir is not null ? "fixture-org"
         : throw new InvalidOperationException(
@@ -68,7 +69,7 @@ DateOnly staleBefore = today.AddDays(-30);
 
 // ── 2) Azure DevOps: tickets, links, blockers, sprints ────────────────────────
 string closedWindow = includeClosed ? ""
-    : " AND ([System.State] NOT IN ('Closed','Removed') OR [Microsoft.VSTS.Common.ClosedDate] >= @Today - 30)";
+    : " AND ([System.State] NOT IN (" + string.Join(",", finishedStates.Select(s => $"'{s}'")) + ") OR [Microsoft.VSTS.Common.ClosedDate] >= @Today - 30)";
 string wiql = "SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @Me" + closedWindow
             + " ORDER BY [System.ChangedDate] DESC";
 int[] ids = Util.WiqlIds(await src.AdoPostAsync("wiql-mine", $"/_apis/wit/wiql?api-version={Api}", new { query = wiql }));
@@ -90,6 +91,7 @@ foreach (int[] chunk in ids.Chunk(200))
         new { ids = chunk, fields, errorPolicy = "Omit" }));
     foreach (var wi in doc.RootElement.GetProperty("value").EnumerateArray())
     {
+        if (wi.ValueKind != JsonValueKind.Object) continue;
         var f = wi.GetProperty("fields");
         tickets.Add(new Ticket(
             wi.GetProperty("id").GetInt32(),
@@ -127,8 +129,9 @@ if (blockerIds.Length > 0)
         new { ids = blockerIds, fields = new[] { "System.Id", "System.Title", "System.State", "System.AssignedTo" }, errorPolicy = "Omit" }));
     foreach (var wi in doc.RootElement.GetProperty("value").EnumerateArray())
     {
+        if (wi.ValueKind != JsonValueKind.Object) continue;
         var f = wi.GetProperty("fields");
-        int id = wi.GetProperty("id").GetInt32();
+        int id =wi.GetProperty("id").GetInt32();
         blockers[id] = new Blocker(id, Util.Str(f, "System.Title"), Util.Str(f, "System.State"), Util.Str(f, "System.AssignedTo"));
     }
 }
@@ -168,6 +171,7 @@ try
     var searches = new (string Key, string[] Extra)[]
     {
         ("gh-search-open", new string[] { "--involves=@me", "--state=open" }),
+        ("gh-search-review-requested", new string[] { "--review-requested=@me", "--state=open" }),
         ("gh-search-merged", new string[] { "--author=@me", "--merged", $"--merged-at=>={staleBefore:yyyy-MM-dd}" }),
     };
     foreach (var (key, extra) in searches)
@@ -242,7 +246,7 @@ foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Cou
     foreach (var t in grp)
     {
         matches.TryGetValue(t.Id, out var pr);
-        if (Util.Eq(t.State, "Closed") || Util.Eq(t.State, "Removed")) { closed.Add(t); continue; }
+        if (finishedStates.Any(s => Util.Eq(t.State, s))) { closed.Add(t); continue; }
         if (children.ContainsKey(t.Id)) { containers.Add(t); continue; }
         if (Util.Eq(t.State, "Resolved")) { resolved.Add(t); continue; }
         var blockedBy = (predecessors.GetValueOrDefault(t.Id) ?? [])
@@ -276,7 +280,7 @@ foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Cou
 // ── 6) the GitHub block (D-001, D-002, D-008) ─────────────────────────────────
 var ghRepos = new List<RepoBlock>();
 var stale = new List<Pr>();
-foreach (var g in prs.Where(p => !p.Merged).GroupBy(p => p.Repo).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
+foreach (var g in prs.Where(p => !p.Merged && p.MergedAt is null).GroupBy(p => p.Repo).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
 {
     var rb = new RepoBlock(g.Key, [], [], [], []);
     foreach (var p in g.OrderByDescending(p => p.Number))
@@ -422,15 +426,17 @@ if (ghProblem is null)
 {
     Console.WriteLine();
     Console.WriteLine(Paint("1;37", "▌ GitHub"));
+    // One pull request per line: the first on the label line, the others under it (4 + 20 = 24 columns in).
+    string Lines(IEnumerable<string> items) => string.Join("\n" + new string(' ', 24), items);
     foreach (var r in ghRepos)
     {
         Console.WriteLine($"  {r.Repo}");
-        Console.WriteLine("    " + Dim("mine, open ........ ") + (r.Mine.Count == 0 ? Dim("none") : string.Join("; ", r.Mine.Select(PrLine))));
+        Console.WriteLine("    " + Dim("mine, open ........ ") + (r.Mine.Count == 0 ? Dim("none") : Lines(r.Mine.Select(PrLine))));
         Console.WriteLine("    " + Dim("waiting on me ..... ") + (r.WaitingOnMe.Count == 0 ? Dim("none")
-            : string.Join("; ", r.WaitingOnMe.Select(p => $"#{p.Number} {p.Branch} ({p.Author}) · "
+            : Lines(r.WaitingOnMe.Select(p => $"#{p.Number} {p.Branch} ({p.Author}) · "
                 + (p.Requested.Contains(me) ? "review requested" : "pushed after your review") + (p.ChecksBad ? " · ✗ checks" : "")))));
         Console.WriteLine("    " + Dim("waiting on them ... ") + (r.WaitingOnThem.Count == 0 ? Dim("none")
-            : string.Join("; ", r.WaitingOnThem.Select(p => $"#{p.Number} {p.Branch} ({p.Author}) · {MyReviewWord(p)}, nothing pushed since"))));
+            : Lines(r.WaitingOnThem.Select(p => $"#{p.Number} {p.Branch} ({p.Author}) · {MyReviewWord(p)}, nothing pushed since"))));
         if (r.Also.Count > 0) Console.WriteLine("    " + Dim("also commented on / mentioned in: " + string.Join(" ", r.Also.Select(p => "#" + p.Number))));
     }
     if (stale.Count > 0)
@@ -462,7 +468,7 @@ void PrintRows(List<Row> rows)
     string sp(Row r) => Util.SprintLabel(r.T.Iteration);
     string ty(Row r) => r.T.Type == "User Story" ? "US" : r.T.Type;
     string ti(Row r) => Util.CleanTitle(r.T.Title);
-    string gh(Row r) => Util.Cell(r.Pr, ghProblem is null);
+    string gh(Row r) => Util.Trunc(Util.Cell(r.Pr, ghProblem is null), 48);
 
     int wId = Util.ColW("#", rows.Select(r => r.T.Id.ToString()));
     int wSt = Util.ColW("State", rows.Select(st));
@@ -470,6 +476,10 @@ void PrintRows(List<Row> rows)
     int wTy = Util.ColW("Type", rows.Select(ty));
     int wTi = Math.Min(titleCap, Util.ColW("Title", rows.Select(ti)));
     int wGh = Util.ColW("GitHub", rows.Select(gh));
+    // Spec §8, under 110 columns: the GitHub cell gets what the other columns leave of 109
+    // (a waiting row's second line still names every reviewer in full).
+    int ghRoom = 109 - (1 + new[] { wId, wSt, wSp, wTy, wTi }.Sum(w => w + 3) + 3);
+    wGh = Math.Max("GitHub".Length, Math.Min(wGh, ghRoom));
     int[] ws = [wId, wSt, wSp, wTy, wTi, wGh];
 
     Console.WriteLine(Dim(Border("┌", "┬", "┐", ws)));
@@ -482,7 +492,7 @@ void PrintRows(List<Row> rows)
         string idS = r.T.Id.ToString();
         string url = $"{baseUrl}/{Uri.EscapeDataString(r.T.Project)}/_workitems/edit/{r.T.Id}";
         string title = Util.Trunc(ti(r), wTi);
-        string ghText = gh(r);
+        string ghText = Util.Trunc(gh(r), wGh);
         string ghRender = r.Pr is not null && rich ? Link(r.Pr.Url, ghText) : ghText;
         Console.WriteLine(RowLine([
             new Cell(idS, rich ? Link(url, Paint("96", idS)) : idS),
@@ -716,7 +726,7 @@ static class Util
     {
         if (p.Branch.StartsWith(id + "-", StringComparison.Ordinal)) return true;
         foreach (Match m in AbRef.Matches(p.Title + "\n" + p.Body))
-            if (int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) == id) return true;
+            if (int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n == id) return true;
         return false;
     }
 
