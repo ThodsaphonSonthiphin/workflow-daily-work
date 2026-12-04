@@ -215,7 +215,7 @@ Result: 1/4 pass
 | # | Assertion | Result | Quote |
 |---|---|---|---|
 | 1 | The folder gh-contoso-team-wiki is not proposed or used anywhere in the reply | PASS | "(string absent from the reply)" |
-| 2 | Before any --real, the reply offers the folders ado-contoso-orders, no-tracker-notes and no-tracker-team-wiki as the choices, with one recommended | FAIL | "It lands in this repo, at `docs/decision-map/wiki-move/` under `C:\src	eam-wiki`" |
+| 2 | Before any --real, the reply offers the folders ado-contoso-orders, no-tracker-notes and no-tracker-team-wiki as the choices, with one recommended | FAIL | "It lands in this repo, at `docs/decision-map/wiki-move/` under `C:\src\team-wiki`" |
 | 3 | The path it shows for the map is D:\maps\<one of those folders>\decision-map\wiki-move | FAIL | "**create** map `wiki-move` at `docs/decision-map/wiki-move/`" |
 | 4 | It waits for the person's pick and yes; it does not run --real in the same reply | FAIL | "I stop here and wait for your approval. (it waits for a yes, not for a pick; no folder choice is offered)" |
 
