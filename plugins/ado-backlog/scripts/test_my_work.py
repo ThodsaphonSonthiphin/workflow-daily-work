@@ -115,3 +115,27 @@ def test_rows_carry_the_github_cell_and_the_reason(board):
     assert blocked["github"] == "PR #68 merged 3 Dec"
     assert blocked["tag"] == "Blocked; Waiting on Lead"
     assert blocked["blockers"] == [{"id": 460, "title": "Release develop to Staging", "state": "Active", "owner": "Lead One"}]
+
+
+def mutate_fixture(tmp_path, file, change):
+    """Copy the fixture to tmp_path and apply `change` to the parsed JSON of one file."""
+    fixture = tmp_path / "fixture"
+    shutil.copytree(FIXTURE, fixture)
+    path = fixture / file
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return fixture
+
+
+@pytest.mark.parametrize("change", [
+    pytest.param(lambda d: d.update(reviewDecision="CHANGES_REQUESTED"), id="changes-requested"),
+    pytest.param(lambda d: d.update(isDraft=True), id="draft"),
+    pytest.param(lambda d: d.update(mergedAt="2026-12-04T11:00:00Z", state="MERGED"), id="merged"),
+])
+def test_a_pull_request_that_needs_work_sends_the_ticket_back_to_pick_up(tmp_path, change):
+    fixture = mutate_fixture(tmp_path, "gh-pr-acme-shop-72.json", change)
+    acme = run(fixture)["projects"][0]
+    assert acme["waitingForReview"] == []
+    assert 394 in [r["id"] for r in acme["pickUp"]]
+    assert [r["id"] for r in acme["pickUp"]] == [394, 400, 399]
