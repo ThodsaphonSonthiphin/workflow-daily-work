@@ -134,14 +134,18 @@ build drift apart. Skip this entirely for designs with no visual surface. Put th
   a glossary only; no implementation detail. Create it lazily on the first
   resolved term if it doesn't exist. Use the format in
   [CONTEXT-FORMAT.md](./CONTEXT-FORMAT.md).
-- **Always create an ADR for every design decision** — one ADR per decision, the
-  moment the decision is made. Do not batch or defer. Create `docs/adr/` lazily
-  on the first ADR. Use the format in [ADR-FORMAT.md](./ADR-FORMAT.md). Every
-  ADR opens with a small Mermaid decision diagram (chosen vs rejected paths) —
-  see `${CLAUDE_PLUGIN_ROOT}/references/diagram-convention.md`, Rule 3. A
-  decision qualifies if the user chose one option over another — architectural
-  shape, technology choice, naming, scope boundary, safety mechanism. When in
-  doubt, write the ADR. A short ADR is better than a missing one.
+- **Record every decision the moment it is made** — one record per decision, never
+  batched or deferred. An **architecturally significant** decision gets an ADR: it
+  changes the structure, a quality attribute, an external dependency or interface,
+  or how the system is built or deployed; or it is hard to reverse; or it rejects the
+  obvious option on purpose. Create `docs/adr/` lazily on the first ADR. Use the
+  format in [ADR-FORMAT.md](./ADR-FORMAT.md). Every ADR opens with a small Mermaid
+  decision diagram (chosen vs rejected paths) — see
+  `${CLAUDE_PLUGIN_ROOT}/references/diagram-convention.md`, Rule 3. **Every other
+  decision** (a name, a scope line between tickets, a test setting, a Done when, who
+  approves) is a row in the project's decision log, with its rejected options; when
+  unsure, write the row. ADR-FORMAT.md, "When to write an ADR", has the tests and
+  where the log is (ADR 0440).
 
 ## Step 4.5 — Recap & confirm
 

@@ -113,6 +113,13 @@ Search the project you run in for the ticket's number and each child's number:
 Match the number whole: `151` does not match `1510`, a date or a GUID. Drop a hit that only
 shares the digits.
 
+**The runbook home.** When the project's CLAUDE.md / AGENTS.md or the user's global
+`~/.claude/CLAUDE.md` names one (`Runbooks: <folder>`), search it too, in the subfolder for the
+ticket's tracker project (`ado-<org>-<project>`, `gh-<owner>-<repo>`, lowercase): file names, file
+contents, and `git -C <folder> log --all --grep`. Give its path explicitly - it is outside the
+project, so a search of the project never reaches it. A runbook found there is the ticket's
+runbook: this skill's blocks are appended there and committed in that repository (ADR 0441).
+
 Print the list before reading, grouped by kind:
 
 ```

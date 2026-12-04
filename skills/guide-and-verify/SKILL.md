@@ -43,6 +43,17 @@ the next goes back to them in the fixed shape. This never applies to a change th
 5. **Log it on the ticket as an exception:** who asked, which path, the result, the time. The outcome
    log must show which steps the person made and which you made.
 
+## Where the runbook lives
+
+Use the **runbook home** when one is named: a line `Runbooks: <folder>` in the project's
+CLAUDE.md / AGENTS.md, else in the user's global `~/.claude/CLAUDE.md`. The runbook goes in that
+folder's subfolder for the ticket's tracker project - `ado-<org>-<project>` for Azure DevOps,
+`gh-<owner>-<repo>` for GitHub, lowercase - and its snapshots go in `snapshots/` beside it. The
+home is a git repository of its own: commit the runbook and its snapshots there, never in the
+project's repository, so a project's history carries no runbooks (ADR 0441). Before you create
+one, look for this ticket's runbook in the home and in the project. When no home is named, follow
+the project's own convention.
+
 ## The five phases
 
 ### 1. Measure the baseline — before you write a single instruction

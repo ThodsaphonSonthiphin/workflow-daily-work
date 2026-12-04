@@ -7,7 +7,7 @@ flowchart TD
     Q -->|rejected| BATCH["write them up at the end of<br/>the session — cheapest, but the<br/>reasoning has evaporated by then"]
 ```
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR 0440 (2026-12-04): an ADR only for an architecturally significant decision; every other decision is a row in the decision log
 - **Date:** 2026-08-18
 - **Context:** the two grilling skills (`sp-grill-with-doc`, `grill-then-plan`) and their shared `ADR-FORMAT.md`
 

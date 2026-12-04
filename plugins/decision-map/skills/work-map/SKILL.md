@@ -184,7 +184,7 @@ instruction being skipped in silence, so the remedy could not be another instruc
 python "<ops>" lint --map <slug>
 ```
 
-A closed `grilling` ticket with no ADR is the **more common** failure and the more
+A closed `grilling` ticket with no ADR and no decision-log row is the **more common** failure and the more
 expensive one, because nothing about the map's state looks wrong — the frontier is
 clean, the destination looks nearer, and the reasoning is gone. Measured on one real
 map: **8 closed `grilling` tickets, 1 ADR, 0 glossary terms**, while a sibling feature
@@ -456,12 +456,12 @@ conversation is lost the moment the session ends.
 
 There are two shapes, and which one you use depends on whether repo docs exist:
 
-**1. The resolution produced repo docs** — an ADR, a CONTEXT.md term, a spec.
+**1. The resolution produced repo docs** — an ADR, a decision-log row, a CONTEXT.md term, a spec.
 Those stay **canonical**. The ticket only gists, links and *pictures* them; it
 never restates them:
 
 ```
-python "<ops>" resolve --map <slug> --ticket <key> --gist "<one line>" --link <adr-path-or-url> --body-file <workdir>/body-<key>.md
+python "<ops>" resolve --map <slug> --ticket <key> --gist "<one line>" --link <adr-or-decision-log-path-or-url> --body-file <workdir>/body-<key>.md
 ```
 
 **2. There is no repo doc** — research findings, task facts. Then the

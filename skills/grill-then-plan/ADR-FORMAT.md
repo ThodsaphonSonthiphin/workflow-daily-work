@@ -180,20 +180,43 @@ which one; the width it does not mandate at all — that it only reads.
 
 ## When to write an ADR
 
-Write one for **every** design decision — any point where one option was chosen over
-another. One ADR per decision, written the moment it is made, never batched. When in
-doubt, write it: a short ADR is better than a missing one, and an ADR that later reads
-as obvious cost you a paragraph.
+Write an ADR for a decision that is **architecturally significant**: at least one of
+these holds (ADR 0440).
 
-Record the options, not just the winner — every alternative that was genuinely on the
-table gets its own `|rejected|` branch in the diagram with a one-line reason for losing.
-A decision recorded without its rejected options is half a record: the next reader
+- It changes the **structure**: the parts, their boundaries, where data lives, how
+  contexts talk to each other.
+- It changes a **quality attribute**: security, reliability, performance, cost,
+  operability.
+- It adds or changes an **external dependency or interface**: a technology with
+  lock-in, a vendor API, a contract that other systems rely on.
+- It changes **how the system is built or deployed**.
+- It is **hard to reverse**.
+- It **rejects the obvious option on purpose**: a reasonable reader would assume the
+  opposite and "fix" it.
+
+Each test is a property you can see when the decision is made, not a judgment that
+needs hindsight. One ADR per decision, written the moment it is made, never batched.
+
+**Every other decision is a row in the project's decision log**, written at the same
+moment: a resource or branch name, a scope line between tickets, a test setting, a
+Done when, who approves, how documents are kept. The row holds the question, the
+decision with who made it and when, and every rejected option with its reason, so the
+reasoning survives without an ADR. The log is the one the project's CLAUDE.md /
+AGENTS.md names (a Decisions table in a runbook or a spec, a `docs/decisions.md`);
+when it names none, ask the person once where it goes and write the answer there.
+When you cannot tell whether a decision is significant, write the row: it keeps the
+same reasoning, and it can become an ADR later that cites it.
+
+Record the options, not just the winner, in an ADR and in a row alike — every
+alternative that was genuinely on the table gets its own `|rejected|` branch in the
+ADR's diagram (a "Rejected:" clause in a row) with a one-line reason for losing. A
+decision recorded without its rejected options is half a record: the next reader
 re-proposes what you already ruled out.
 
-### Give these extra care
+### What a significant decision usually looks like
 
-Every decision gets an ADR, but these carry the most weight — give them real reasoning
-rather than a bare statement of what was picked:
+These are the shapes the tests above usually take; give them real reasoning rather
+than a bare statement of what was picked:
 
 - **Architectural shape.** "We're using a monorepo." "The write model is event-sourced, the read model is projected into Postgres."
 - **Integration patterns between contexts.** "Ordering and Billing communicate via domain events, not synchronous HTTP."

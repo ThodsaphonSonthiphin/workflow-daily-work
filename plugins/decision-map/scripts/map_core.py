@@ -182,8 +182,9 @@ TYPES_EXPECTING_A_DOC = (DEFAULT_TICKET_TYPE,)
 # recoverable by re-resolving, and resolve() is idempotent by design.
 MISSING_DOC_LINK = (
     "warning: this is a '{type}' ticket and it closed with no --link. The"
-    " grilling arc is supposed to leave an ADR behind (and a CONTEXT.md term"
-    " when one resolved), and the ticket is where that artifact is reachable"
+    " grilling arc is supposed to leave an ADR or a decision-log row behind"
+    " (and a CONTEXT.md term when one resolved), and the ticket is where that"
+    " artifact is reachable"
     " from. Recorded anyway -- if you wrote one, re-resolve with --link <path>;"
     " if you did not, write it now while the reasoning is still in your head."
     " A closed ticket with no artifact loses the WHY, and the code cannot"
@@ -1691,7 +1692,8 @@ def lint_findings(map_text, tickets, resolution_bodies=True):
                     f"{key!r} is a closed {t.get('type') or DEFAULT_TICKET_TYPE!r} "
                     "ticket whose resolution names no durable artifact (no Detail: "
                     "line and no docs/adr/ path). The grilling arc is supposed to "
-                    "leave an ADR behind; without one the decision survives as a "
+                    "leave an ADR or a decision-log row behind; without one the "
+                    "decision survives as a "
                     "one-line gist and the WHY is unrecoverable from the code"))
         gist = one_line(t.get("gist") or "")
         gist_chars += len(gist)

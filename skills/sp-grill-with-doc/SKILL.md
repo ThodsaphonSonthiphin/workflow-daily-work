@@ -105,15 +105,20 @@ When a term is resolved, update `CONTEXT.md` right there. Don't batch these up �
 
 `CONTEXT.md` should be totally devoid of implementation details. Do not treat `CONTEXT.md` as a spec, a scratch pad, or a repository for implementation decisions. It is a glossary and nothing else.
 
-### Record every decision as an ADR
+### Record every decision: an ADR or a decision-log row
 
-Always create an ADR for **every** design decision — one ADR per decision, the
-moment the decision is made. Do not batch or defer. Create `docs/adr/` lazily on the
-first ADR. Use the format in [ADR-FORMAT.md](./ADR-FORMAT.md).
+Record **every** decision the moment it is made, one record per decision; do not
+batch or defer. An **architecturally significant** decision gets an ADR: it changes
+the structure, a quality attribute, an external dependency or interface, or how the
+system is built or deployed; or it is hard to reverse; or it rejects the obvious
+option on purpose. Create `docs/adr/` lazily on the first ADR. Use the format in
+[ADR-FORMAT.md](./ADR-FORMAT.md).
 
-A decision qualifies if one option was chosen over another — architectural shape,
-technology choice, naming, scope boundary, safety mechanism, a deliberate no. When in
-doubt, write the ADR. A short ADR is better than a missing one.
+Every other decision — a name, a scope line between tickets, a test setting, a Done
+when, who approves — is a row in the project's decision log: the question, the
+decision with who and when, and each rejected option with its reason. When you cannot
+tell, write the row; it can become an ADR later. ADR-FORMAT.md, "When to write an
+ADR", says where the log is (ADR 0440).
 
 Record the **options**, not just the winner. Every ADR opens with a small Mermaid
 decision diagram (see `references/diagram-convention.md`,
