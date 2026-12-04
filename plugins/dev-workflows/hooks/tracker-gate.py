@@ -35,6 +35,9 @@ ARG = r"""(?:"([^"]+)"|'([^']+)'|([^\s"'`;|]+))"""
 # A command starts at the text start, after a separator or a block keyword, or after
 # `cmd /c`, so a grep that only mentions a create is not one.
 CMD_START = r"(?:^|[;&|(){}\n]|\b(?:do|then|else|elif)\b|\bcmd(?:\.exe)?\s+/c)\s*"
+# Where the command word itself starts (after the separator): the point checked
+# against the quiet spans, so a heredoc body's first line is quiet too.
+AT = r"(?P<at>)"
 # Bash prefix assignments before the launcher, e.g. AZDO_DRY_RUN=false dotnet run ...
 ENV_PREFIX = r"(?:[A-Za-z_]\w*=\S*\s+)*"
 # An optional quote and path before the launcher name, e.g. "C:/Python312/python.exe".
@@ -43,8 +46,8 @@ LAUNCH_PREFIX = r"[\"']?(?:[^\s\"';&|]*[\\/])?"
 # backtick line continuation is allowed.
 SEGMENT = r"(?:[^;&|\n]|`\n)*?"
 DIRECT_CREATE = [
-    re.compile(CMD_START + r"az(?:\.exe)?\s+boards\s+work-item\s+create\b", re.I),
-    re.compile(CMD_START + r"gh(?:\.exe)?\s+issue\s+create\b", re.I),
+    re.compile(CMD_START + AT + r"az(?:\.exe)?\s+boards\s+work-item\s+create\b", re.I),
+    re.compile(CMD_START + AT + r"gh(?:\.exe)?\s+issue\s+create\b", re.I),
 ]
 WORKITEM_CREATE_URL = re.compile(r"_apis/wit/workitems/`?(?:\$|%24)[A-Za-z]", re.I)
 HTTP_CLIENT = re.compile(
@@ -52,16 +55,24 @@ HTTP_CLIENT = re.compile(
     re.I)
 
 ADO_RUN = re.compile(
-    CMD_START + ENV_PREFIX + LAUNCH_PREFIX + r"dotnet(?:\.exe)?[\"']?\s+run\b"
+    CMD_START + AT + ENV_PREFIX + LAUNCH_PREFIX + r"dotnet(?:\.exe)?[\"']?\s+run\b"
     + SEGMENT + r"create-backlog\.cs", re.I)
 GH_RUN = re.compile(
-    CMD_START + ENV_PREFIX + LAUNCH_PREFIX
+    CMD_START + AT + ENV_PREFIX + LAUNCH_PREFIX
     + r"(?:python[\w.]*|py(?:\.exe)?|uv\s+run)[\"']?(?=\s)"
     + SEGMENT + r"create_github_issues\.py", re.I)
 ADO_INPUT = re.compile(r"create-backlog\.cs[\"']?\s+(?:--\s+)?" + ARG, re.I)
 GH_INPUT = re.compile(r"--input\s+" + ARG)
-# The end of the current shell segment: a separator, or a newline not continued by a backtick.
-SEGMENT_END = re.compile(r"[;&|]|(?<!`)\n")
+# The end of the current shell segment: a separator, or a newline (LF or CRLF) not
+# continued by a backtick.
+SEGMENT_END = re.compile(r"[;&|]|(?<!`)(?<!`\r)\n")
+
+# Text where a command cannot start (ADR 0456): a bash heredoc body (<<EOF, <<'EOF',
+# <<-EOF), a PowerShell here-string (@' ... '@, @" ... "@), a quoted string that opens
+# and closes on one line.
+HEREDOC = re.compile(
+    r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2[ \t]*\r?(?=\n|$|\))", re.S)
+HERESTRING = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.S)
 
 
 def first_group(match):
@@ -77,6 +88,53 @@ def assigned(command, name, before=None):
     return values[-1] if values else None
 
 
+def quiet_spans(command):
+    """(start, end) spans of the command where a command cannot start.
+
+    Heredoc and here-string bodies, and the inside of each quoted string that opens and
+    closes on one line. The quote scan runs on a copy with the here-strings (their
+    delimiters too) and heredoc bodies blanked, so their quote characters pair with
+    nothing. In single quotes nothing is escaped; in double quotes a backslash (bash)
+    or a backtick (PowerShell) escapes the next character.
+    """
+    spans, chars = [], list(command)
+    for m in HEREDOC.finditer(command):
+        spans.append((m.start(3), m.end(3)))
+        chars[m.start(3):m.end()] = [c if c == "\n" else " " for c in command[m.start(3):m.end()]]
+    for m in HERESTRING.finditer(command):
+        spans.append((m.start(2), m.end(2)))
+        chars[m.start():m.end()] = [c if c == "\n" else " " for c in command[m.start():m.end()]]
+    pos = 0
+    for line in "".join(chars).split("\n"):
+        i = 0
+        while i < len(line):
+            q = line[i]
+            if q in "\"'":
+                j = i + 1
+                while j < len(line) and line[j] != q:
+                    j += 2 if q == '"' and line[j] in "\\`" else 1
+                if j < len(line):
+                    spans.append((pos + i + 1, pos + j))
+                    i = j
+            i += 1
+        pos += len(line) + 1
+    return spans
+
+
+def _loud(rx, command, spans):
+    """Matches of rx whose command word starts outside every quiet span."""
+    out, pos = [], 0
+    while True:
+        m = rx.search(command, pos)
+        if not m:
+            return out
+        if any(a <= m.start("at") < b for a, b in spans):
+            pos = m.start() + 1
+            continue
+        out.append(m)
+        pos = m.end()
+
+
 def classify(command):
     """List the tracker create runs in a command.
 
@@ -85,12 +143,16 @@ def classify(command):
     create-backlog.cs dry-runs unless AZDO_DRY_RUN is "false"; the variable can come
     from outside the command, so without an explicit "true" set in the same command
     before the run, the run may be real and is checked.
+    A create or run whose command word lies in quoted text or a heredoc / here-string
+    body only names it (quiet_spans); a work item create URL with an HTTP client is
+    direct wherever it is quoted.
     """
-    if any(rx.search(command) for rx in DIRECT_CREATE) or (
+    spans = quiet_spans(command)
+    if any(_loud(rx, command, spans) for rx in DIRECT_CREATE) or (
             WORKITEM_CREATE_URL.search(command) and HTTP_CLIENT.search(command)):
         return [("direct", None)]
     runs = []
-    for m in ADO_RUN.finditer(command):
+    for m in _loud(ADO_RUN, command, spans):
         # The script name starts the last len("create-backlog.cs") characters of the match.
         script = m.end() - len("create-backlog.cs")
         dry = assigned(command, "AZDO_DRY_RUN", before=script)
@@ -98,7 +160,7 @@ def classify(command):
             continue
         im = ADO_INPUT.match(command, script)
         runs.append(("ado", first_group(im) if im else None))
-    for m in GH_RUN.finditer(command):
+    for m in _loud(GH_RUN, command, spans):
         # Search for --input only up to the end of the same shell segment.
         end = SEGMENT_END.search(command, m.end())
         rest = command[m.end():end.start()] if end else command[m.end():]
@@ -361,7 +423,11 @@ def gate(payload, home):
     """The deny reason for one PreToolUse payload, or None to let it go on."""
     if payload.get("tool_name") not in ("Bash", "PowerShell"):
         return None
-    command = (payload.get("tool_input") or {}).get("command") or ""
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(command, str):
+        # a Bash / PowerShell payload with no command is a broken delivery (ADR 0458)
+        raise ValueError("the payload has no tool_input.command")
     cwd = payload.get("cwd") or os.getcwd()
     runs = classify(command)
     if not runs:
@@ -375,9 +441,11 @@ def gate(payload, home):
         reasons += check_run(kind, input_path, command, cwd, home)
     if not reasons:
         return None
-    tail = PLAN_TAIL if any(PLAN_REASON.match(r) for r in reasons) else RUN_TAIL
-    return ("Tracker gate (ADR 0457): nothing was created - the plan is not complete. "
-            + "; ".join(reasons) + tail)
+    if any(PLAN_REASON.match(r) for r in reasons):
+        head, tail = "nothing was created - the plan is not complete. ", PLAN_TAIL
+    else:
+        head, tail = "nothing was created. ", RUN_TAIL
+    return "Tracker gate (ADR 0457): " + head + "; ".join(reasons) + tail
 
 
 def deny(reason):
@@ -402,8 +470,12 @@ def user_entry():
     }]}
 
 
+def _is_gate_hook(hook):
+    return HOOK_NAME in str(hook.get("command", ""))
+
+
 def is_gate_entry(entry):
-    return any(HOOK_NAME in str(h.get("command", "")) for h in entry.get("hooks") or [])
+    return any(_is_gate_hook(h) for h in entry.get("hooks") or [])
 
 
 def install(home):
@@ -425,9 +497,25 @@ def install(home):
     pre = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
     found = [i for i, e in enumerate(pre) if is_gate_entry(e)]
     if found:
-        pre[found[0]] = user_entry()
+        first = pre[found[0]]
+        if all(_is_gate_hook(h) for h in first["hooks"]):
+            pre[found[0]] = user_entry()
+        else:
+            # other hooks share the entry: replace only the gate hook, keep the rest
+            gate_hook, hooks = user_entry()["hooks"][0], []
+            for h in first["hooks"]:
+                if not _is_gate_hook(h):
+                    hooks.append(h)
+                elif gate_hook not in hooks:
+                    hooks.append(gate_hook)
+            first["hooks"] = hooks
+        # duplicates collapse: later gate hooks go, other hooks of their entries stay
         for i in reversed(found[1:]):
-            del pre[i]
+            rest = [h for h in pre[i]["hooks"] if not _is_gate_hook(h)]
+            if rest:
+                pre[i]["hooks"] = rest
+            else:
+                del pre[i]
     else:
         pre.append(user_entry())
     tmp = path + ".tmp-tracker-gate"
@@ -445,7 +533,9 @@ def main(argv):
     if "--install" in argv:
         return install(home)
     try:
-        payload = json.loads(sys.stdin.buffer.read() or b"{}")
+        payload = json.loads(sys.stdin.buffer.read())  # 0 bytes raise: fail closed
+        if not isinstance(payload, dict) or "tool_name" not in payload:
+            raise ValueError("the hook got no PreToolUse payload")
         reason = gate(payload, home)
     except Exception as e:  # fail closed (ADR 0458)
         reason = (f"Tracker gate: the gate script failed ({type(e).__name__}: {e}), "

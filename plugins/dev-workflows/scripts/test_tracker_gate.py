@@ -636,3 +636,160 @@ def test_plugin_hooks_json_registers_the_gate():
     assert "tracker-gate.py" in entry["hooks"][0]["command"]
     assert entry["hooks"][0]["onFailure"] == "block"
     assert "SessionStart" in hooks
+
+
+# ---- Final fix wave: A. a missing payload fails closed ------------------------------
+
+@pytest.mark.parametrize("raw", [
+    "",
+    "{}",
+    "[]",
+    '{"tool_name": "Bash"}',
+    '{"tool_name": "PowerShell", "tool_input": {}}',
+    '{"tool_name": "Bash", "tool_input": "git status"}',
+])
+def test_a_missing_or_broken_payload_fails_closed(world, raw):
+    out = run_hook(world, "", raw=raw)
+    assert out["permissionDecision"] == "deny"
+    assert "fail closed" in out["permissionDecisionReason"]
+
+
+def test_another_tool_with_no_input_passes(world):
+    assert run_hook(world, "", raw='{"tool_name": "Read"}') is None
+
+
+# ---- Final fix wave: B. creates named in quoted text or heredoc bodies ---------------
+
+@pytest.mark.parametrize("cmd", [
+    r'grep -n "gh issue create\|az boards work-item create" plugins/dev-workflows/hooks/tracker-gate.py',
+    'grep -E "x|gh issue create" file.md',
+    'git commit -m "fix: the gate; gh issue create is stopped"',
+    'git commit -m "docs (dotnet run create-backlog.cs)"',
+    "git commit -F - <<'EOF'\nsubject\n\ndotnet run create-backlog.cs -- now\nEOF",
+    "git commit -F - <<'EOF'\ndotnet run create-backlog.cs -- now\nEOF\ngit log -1",
+    "cat <<-EOF > note.md\n\tx; gh issue create --title t\n\tEOF",
+    "$m = @'\ngh issue create --title x\n'@; git commit -m $m",
+    '$m = @"\nfix; python create_github_issues.py --input a.json\n"@\r\ngit commit -m $m',
+    "git commit -m 'see: az boards work-item create'",
+])
+def test_creates_named_in_quotes_or_heredoc_bodies_are_not_creates(cmd):
+    assert tg.classify(cmd) == []
+
+
+@pytest.mark.parametrize("cmd", [
+    r'grep -n "gh issue create\|az boards work-item create" plugins/dev-workflows/hooks/tracker-gate.py',
+    'git commit -m "fix: the gate; gh issue create is stopped"',
+    "git commit -F - <<'EOF'\nsubject\n\ndotnet run create-backlog.cs -- now\nEOF",
+    "$m = @'\ngh issue create --title x\n'@; git commit -m $m",
+])
+def test_quoted_mentions_pass_the_hook(world, cmd):
+    assert run_hook(world, cmd, tool="Bash") is None
+
+
+@pytest.mark.parametrize("cmd", [
+    'curl -X POST "https://dev.azure.com/o/p/_apis/wit/workitems/$Task?api-version=7.1"',
+    "echo x; gh issue create --title t",
+    'echo "a;b"; gh issue create --title "t"',
+    "cat <<'EOF' > a.md\nnote\nEOF\ngh issue create --title t",
+])
+def test_creates_outside_quotes_are_still_direct(cmd):
+    assert tg.classify(cmd) == [("direct", None)]
+
+
+def test_a_run_after_a_here_string_that_writes_another_file_is_checked():
+    cmd = ("$j = @'\n{\"items\": []}\n'@\nSet-Content other.json $j\n"
+           '$env:AZDO_DRY_RUN = "false"; dotnet run "C:/s/create-backlog.cs" -- "in.json"')
+    assert tg.classify(cmd) == [("ado", "in.json")]
+
+
+def test_a_run_after_a_here_string_denies_an_incomplete_plan(world):
+    path = _input(world, [_item("t9")])
+    cmd = ("$j = @'\n{\"items\": []}\n'@\nSet-Content other.json $j\n" + _real(path))
+    out = run_hook(world, cmd)
+    assert "#12: item t9 is not named in the Task table" in out["permissionDecisionReason"]
+
+
+# ---- Final fix wave: C. deny wording, CRLF continuation, install, project order -----
+
+def test_run_deny_does_not_say_the_plan_is_not_complete(world):
+    reason = run_hook(world, _real(_input(world, [_item("t1")], parent=None)))[
+        "permissionDecisionReason"]
+    assert "nothing was created" in reason
+    assert "the plan is not complete" not in reason
+
+
+def test_plan_deny_says_the_plan_is_not_complete(world):
+    _ticket(world["tickets"] / "12-api-refresh.md", "open", "Touches #12 Spec-3.")
+    reason = run_hook(world, _real(_input(world, [_item("t1")])))["permissionDecisionReason"]
+    assert "nothing was created - the plan is not complete" in reason
+
+
+def test_github_command_with_crlf_backtick_continuations_keeps_its_input(world):
+    tables = world["rb"] / "gh-contoso-shop" / "task-tables"
+    tables.mkdir(parents=True)
+    (tables / "gh-12.md").write_text(TABLE, encoding="utf-8")
+    plan = {"owner": "Contoso", "repo": "shop", "parent": 12,
+            "items": [{"key": "t1", "title": "x"}]}
+    path = world["work"] / "gh.json"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    cmd = (f'python "C:/s/create_github_issues.py" `\r\n'
+           f'  --input  "{path}" `\r\n'
+           f'  --output "{world["work"] / "out.json"}"')
+    assert tg.classify(cmd) == [("gh", str(path))]
+    assert run_hook(world, cmd) is None
+
+
+def test_install_keeps_other_hooks_in_a_mixed_gate_entry(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    other_hook = {"type": "command", "command": "echo hi"}
+    old_gate = {"type": "command", "command": "python old/tracker-gate.py"}
+    dup = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python b/tracker-gate.py"}]}
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps(
+        {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [other_hook, old_gate]}, dup]}}),
+        encoding="utf-8")
+    s = _install(tmp_path)
+    pre = s["hooks"]["PreToolUse"]
+    assert pre[0]["hooks"][0] == other_hook
+    gate_hooks = [h for e in pre for h in e["hooks"] if "tracker-gate.py" in h["command"]]
+    assert gate_hooks == [tg.user_entry()["hooks"][0]]
+
+
+def test_command_org_beats_environment_org(world):
+    path = _input(world, [_item("t1")])
+    out = run_hook(world, '$env:AZDO_ORG = "Cmd"; ' + _real(path), extra_env={"AZDO_ORG": "Env"})
+    assert "ado-cmd-" in out["permissionDecisionReason"]
+    assert "ado-env-" not in out["permissionDecisionReason"]
+
+
+def test_github_environment_owner_beats_input_owner(world):
+    plan = {"owner": "Contoso", "repo": "shop", "parent": 12,
+            "items": [{"key": "t1", "title": "x"}]}
+    path = world["work"] / "gh.json"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    cmd = f'python "C:/s/create_github_issues.py" --input "{path}"'
+    out = run_hook(world, cmd, extra_env={"GH_OWNER": "Other"})
+    assert "gh-other-shop" in out["permissionDecisionReason"]
+
+
+# ---- Final fix wave: D. the plugin hook falls back from python3 to python -----------
+
+def test_plugin_hooks_json_runs_python3_then_python():
+    path = os.path.join(os.path.dirname(HOOK), "hooks.json")
+    with open(path, encoding="utf-8") as fh:
+        entry = json.load(fh)["hooks"]["PreToolUse"][0]
+    assert entry["hooks"][0]["command"] == (
+        'python3 -I "${CLAUDE_PLUGIN_ROOT}/hooks/tracker-gate.py" 2>/dev/null'
+        ' || python -I "${CLAUDE_PLUGIN_ROOT}/hooks/tracker-gate.py"')
+
+
+# ---- Final fix wave: F. a Task cell may carry the created Task's id ----------------
+
+def test_task_cells_with_ids_are_complete_and_keyed_by_the_backticks():
+    t = ("| Line | What | Task | Waits on |\n|---|---|---|---|\n"
+         "| AC-1 | a | `t1` #480 | |\n"
+         "| AC-2 | b | `t1` `t3` #481 #482 | |\n")
+    rows = tg.parse_task_table(t)
+    assert tg.table_problems(rows) == []
+    keys = tg.table_keys(rows)[0]
+    assert {"t1", "t3"} <= keys
+    assert not any("#" in k for k in keys)
