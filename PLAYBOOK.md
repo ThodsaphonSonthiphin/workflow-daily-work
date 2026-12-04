@@ -15,7 +15,7 @@ flowchart TD
     DAILY -.wrap.-> WRAP
 
     subgraph CIRCLE [" the daily circle "]
-        START["☀️ 1. START<br/><b>ado-backlog:my-work</b><br/>what's on my plate"]
+        START["☀️ 1. START<br/><b>ado-backlog:my-work</b><br/>the board: tickets + their PRs"]
         WORK["🔧 2. WORKING<br/><b>situational toolbox</b><br/>(see router below)"]
         FILE["📋 3. FILING<br/><b>findings-to-ado-backlog</b> (batch)<br/><b>ado-create-work-items</b> (direct)"]
         REPORT["📣 4. REPORTING<br/><b>management-talk</b>"]
@@ -31,7 +31,7 @@ flowchart TD
 
 | Station | Say | Skill that runs |
 |---|---|---|
-| 1. START | `/daily start` | `ado-backlog:my-work` — ADO task hub (GitHub view on request) |
+| 1. START | `/daily start` | `ado-backlog:my-work` — the board: your Azure DevOps tickets with their GitHub pull requests (`github-my-work` for a GitHub-Issues project) |
 | 2. WORKING | `/daily work` | the situational router below |
 | 3. FILING | `/daily file` | `findings-to-ado-backlog` (batch) or `ado-create-work-items` (direct) — GitHub twins on request |
 | 4. REPORTING | `/daily report` | `management-talk` |

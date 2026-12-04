@@ -12,7 +12,7 @@
       "name": "ado-backlog",
       "source": "./plugins/ado-backlog",
       "description": "Turn findings from any input (spreadsheet, doc, pasted text) into an Azure DevOps backlog: extract, triage, classify by your project's process, create with a dry-run gate, and write ticket links back to the source.",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "author": {
         "name": "ThodsaphonSonthiphin",
         "url": "https://github.com/ThodsaphonSonthiphin"

@@ -73,9 +73,9 @@ Then continue: on bare `/daily` go to **Auto board** (below) before the menu; on
 On **bare `/daily`** only, after the welcome-back line (or after skipping it when
 there is no state), **auto-render the work board as a supplement** before the menu —
 so the user sees their resume-point AND their open work in one glance, without
-picking a station. Invoke the **`my-work`** skill (`ado-backlog:my-work`; the
-`github-backlog` twin `github-my-work` only if the project is GitHub-context or the
-user asks).
+picking a station. Invoke the **`my-work`** skill (`ado-backlog:my-work`: the board — your
+Azure DevOps tickets with their GitHub pull requests; the `github-backlog` twin
+`github-my-work` only for a project whose tickets are GitHub Issues, or when the user asks).
 
 - If the board cannot load (not logged in / offline / `ado-backlog` not installed),
   print a single line — *"board unavailable: <reason>"* — and continue. **A board
@@ -118,8 +118,9 @@ state exists, print the one-line welcome-back BEFORE the handoff — so the user
 where they left off, then their board. Skip silently if there's no state.
 
 Then invoke the **`my-work`** skill from the ado-backlog plugin
-(`ado-backlog:my-work`). Mention the GitHub equivalent (`github-backlog`'s
-`github-my-work`) ONLY if the user asks for GitHub.
+(`ado-backlog:my-work`): the board — your Azure DevOps tickets with their GitHub pull
+requests. Mention `github-backlog`'s `github-my-work` ONLY for a project whose tickets are
+GitHub Issues, or when the user asks for it.
 
 ### 2. WORK
 

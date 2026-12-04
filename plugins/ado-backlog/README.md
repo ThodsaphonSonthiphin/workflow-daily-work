@@ -24,12 +24,12 @@ extract-findings → triage-findings → classify-work-items → ado-create-work
 | `ado-create-work-items` | Create from `backlog_input.json`: **dry-run first**, real only on approval → `backlog_result.json`. |
 | `ado-writeback-tracking` | Add tracking columns and write ticket IDs/URLs back to a spreadsheet source. |
 | `findings-to-ado-backlog` | **Orchestrator** — the end-to-end pipeline with gates. |
-| `my-work` | List *your* assigned ADO work items as a grouped table with clickable ticket links — open work first, by priority (daily "what's on my plate"). |
+| `my-work` | The morning board: *your* ADO tickets, pick-up work first, each with its GitHub pull request, plus the pull requests waiting on you (daily "what's on my plate"). |
 
 ## Commands
 
 - **`/ado-backlog:run <file-or-text>`** — run the full pipeline (wraps the orchestrator).
-- **`/ado-backlog:my-work`** — show your assigned work items as a table with clickable ticket links.
+- **`/ado-backlog:my-work`** — the morning board: your tickets, pick-up work first, with their GitHub pull requests.
 - **`/ado-backlog:setup-check`** — verify prerequisites (az login, .NET 10, Python+openpyxl, org/project).
 
 ## Prerequisites & auth

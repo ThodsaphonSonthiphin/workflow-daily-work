@@ -29,7 +29,7 @@ Then just answer the prompts:
 
 ## See your own work (daily "what's on my plate")
 ```text
-/ado-backlog:my-work                             # grouped table, clickable ticket #, open work first
+/ado-backlog:my-work                             # the morning board: pick up next, waiting for review, blocked, GitHub
 ```
 
 ## Use one piece on its own
