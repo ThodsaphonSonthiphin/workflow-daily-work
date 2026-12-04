@@ -149,6 +149,7 @@ Run this when the last step's outcome is recorded, and at the end of the classif
        {
          "key": "512-production",
          "type": "Task",
+         "source": 512,
          "format": "Markdown",
          "fields": {
            "System.Title": "#512 in Production: set the report mailbox",
@@ -170,6 +171,11 @@ Run this when the last step's outcome is recorded, and at the end of the classif
      <area parent>}`, the Story as the one item, with the smallest order value among the open
      Stories under that parent, minus 1, so it sorts first and not behind the board's "Show more
      items"), then the Tasks under the new Story's id, from its order value plus 1.
+   - Every item carries `"source": <source ticket id>` - the new Story too, with the id of the
+     first source ticket it is made for - and each Task's `key` is the one the source ticket's
+     Task table names on its `Env: <environment>` line. The tracker gate checks them there
+     (ADR 0461, D-011): a source ticket whose table has no Task on that line stops the run,
+     and its plan is finished first.
    - When the board or `ado-create-work-items` cannot be reached, give the draft as Markdown for
      the person to create, say so, then ask for the ids they made and write them back (step 6).
 6. **Write back.** From `backlog_result.json`, append ` → Task #<id>` to every do-again and
