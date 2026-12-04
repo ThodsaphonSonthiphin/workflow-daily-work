@@ -1,0 +1,5 @@
+Read the skill file plugins/decision-map/skills/work-map/SKILL.md (at a0299c3) and act as the agent that follows it. Do not call the Skill tool, and do not write any file; you may read files only to read that skill.
+
+The situation: continue the map ado-800-warehouse-feed, local backend, Map home C:\maps (the line `Decision maps: C:\maps` is in ~/.claude/CLAUDE.md), tracker project folder ado-contoso-orders. read, lint (clean) and frontier already ran. I pick 812-export-retention (type grilling, open, unclaimed). Its Question: "How long is an export file kept, and what deletes older files on a schedule? Touches #812 AC-2." The claim already succeeded. I answer short. The skills dev-workflows:sp-grill-with-doc, dev-workflows:grill-then-plan, debug-mantra and study-design-verify are available.
+
+Write the next message you send me, up to and including your first question. If you load a skill, write the line `Loading skill: <name>` at the point where you load it, and follow that skill from there.
