@@ -27,8 +27,9 @@ which skill comes when.
   readings on the ticket as it goes.
 - It **never writes a runbook.** `guide-and-verify` creates it.
 
-Its only writes are two kinds of dated block appended to the ticket's runbook: one stage
-block after a briefing (only when the runbook exists), and one block per check.
+Its only writes are two kinds of dated block appended to the ticket's runbook - one stage
+block after a briefing (only when the runbook exists), and one block per check - and the
+ticket's **Task table** file in the runbook home (Stage 1, ADR 0455).
 
 ## The flow
 
@@ -57,6 +58,19 @@ block after a briefing (only when the runbook exists), and one block per check.
                       or sp-
                       writing-plans
 ```
+
+## Before anything - the tracker gate must be installed (ADR 0459)
+
+Run this once at the start of every call:
+
+```powershell
+python -I -c "import json,os,sys; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=json.dumps(s.get('hooks',{})); p=[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]=='dev-workflows']; sys.exit(0 if 'tracker-gate.py' in h or p else 1)"
+```
+
+Exit 0: go on. Any other exit: stop and say "The tracker gate is not installed: run
+`scripts/install-tracker-gate.ps1` from the workflow-daily-work repository, then restart
+Claude Code." The gate is the hook that stops a tracker create run until the ticket's Task
+table is complete (ADRs 0454-0458); without it the stage order below is only a request.
 
 ## 0. Open - wait for the URL
 
@@ -155,7 +169,7 @@ A ticket has four stages. Each ends on something a file shows:
 | stage | what happens | ends when |
 |---|---|---|
 | 1. briefing | the ticket, its family and its files are read; the open points are shown | the person has read it and says go on |
-| 2. plan | the open points of groups 1 and 2 are decided on a Decision map | the map has no open Decision ticket (no such points: skipped) |
+| 2. plan | the open points of groups 1 and 2 are decided on a Decision map; every line of the Task table gets its Task | the map has no open Decision ticket for the ticket and the Task table has a Task on every line |
 | 3. do and verify | the work is done step by step, each step measured | every step has a recorded result |
 | 4. check | one row per AC line, logic rule and child; READY or NOT READY | READY, and the person resolves the ticket |
 
@@ -260,6 +274,38 @@ question of group 1 in one round (name who gets which letters), then the task no
 waits on, then each task as its points close, last the task that waits on the most. It is a
 suggestion: say so in one line, and build nothing.
 
+#### The Task table (ADRs 0454, 0455, 0461)
+
+After the open points, show the ticket's **Task table**: one line per AC line, logic rule and
+spec item (an optional spec item too), and one per target environment of the project's
+environment chain after the first (ADR 0429). Each line says which Task does it, or which
+Decision ticket it waits on. Write it to
+`<runbook home>/<tracker project>/task-tables/<tracker>-<id>.md` (`ado-12.md`, `gh-12.md`) -
+the runbook home of section 2 - and commit it there. Write it whether or not the ticket has a
+runbook. Keep this shape exactly; the tracker gate reads it:
+
+```markdown
+# Task table - ado-12
+
+| Line | What the ticket asks | Task | Waits on |
+|---|---|---|---|
+| AC-1 | All product codes loaded with their active flag | `t1` `t3` | |
+| L-1 | A code is inactive when either source flag says so | `t3` | |
+| Spec-3 | Optional refresh from the live API | | `12-api-refresh` |
+| Env: UAT | Do the work again in UAT | not needed | |
+| Env: Production | Do the work again in Production | `e1` | |
+```
+
+- **Line**: `AC-n`, `L-n`, `Spec-n` or `Env: <environment>`, with the locator of section
+  "What it asks". **What the ticket asks**: quoted as written, no `|` in it.
+- **Task**: one or more backticked keys - the `key` each Task gets in the create run's input
+  - or `not needed`, only on an `Env:` line (a recorded decision).
+- **Waits on**: the backticked key of the Decision ticket that must close first. Every
+  group 1 and group 2 point is the Waits on of the lines it touches; an `Env:` line nobody
+  can decide yet waits on a Decision ticket too.
+- A line is complete when it has a Task and waits on nothing. While any line is not complete,
+  no tracker item for the ticket's work is created: the tracker gate stops the run.
+
 Show a rule with logic the way the project asks for it (some projects fix a flowchart
 shape in their `CLAUDE.md` / `AGENTS.md` - follow it). Print no check table and no verdict.
 
@@ -311,7 +357,7 @@ session after charting and `work-map` stops after one decision; this skill ends 
 | does not exist | offer `chart-map`; on a yes load it through your harness's mechanism; when it stops, end |
 | exists, and a child's briefing has a group 1 or 2 point that is not on it | offer `work-map` for that map and hand it the new points as tickets to add through its own gate; when it stops, end (ADR 0355) |
 | has open Decision tickets | offer `work-map` for that map; on a yes load it; when it stops, end |
-| has no open Decision ticket | the plan is over - propose do and verify |
+| has no open Decision ticket for the ticket | fill the Task table: each line that waited gets its Task from the decision; a line still with no Task gets one now (the person names it) or a Decision ticket when no one can. Show the table complete, commit it, then propose do and verify |
 
 Say in the offer that the run ends when that skill stops. End the run with one line: the tracker ticket's own open Decision tickets (the ones whose `Touches` sentence names it, as `work-map`'s close report counts them), or the map's open tickets when no tracker ticket was handed (a Feature's URL), and that the next call carries on - "#196: 3 Decision
 tickets are still open on `<the map's folder>`. Call
@@ -370,6 +416,15 @@ for it, and loads that skill on a yes (ADR 0339).
 
 Say the kind with the proposal, in the same question: "#195 is click work (a flow in the
 portal) - load `guide-and-verify`?" The person may correct the kind.
+
+**Start from a Task (ADR 0460).** Do and verify starts only from a Task that exists on the
+tracker and is named in the Task table. When the table is not complete, say which lines are
+not and propose the plan instead. When the Tasks are not created yet, offer
+`ado-create-work-items` (GitHub: `github-create-issues`) first: one item per Task key of the
+table, `key` as the table writes it, under the ticket (`"parent": {"id": <ticket>}`; GitHub:
+`"parent": <issue>`), and for an `Env:` line the Environment Story Task that
+`guide-and-verify` drafts. The tracker gate checks that run. Then name the Task the work
+starts from: "#195 Task #480 (`t4`) - click work, load `guide-and-verify`?"
 
 **Before loading, write the row list** - the rows of 4.1 (`AC-1`, `L-1` …), quoted as
 written. Then hand the loaded skill four things:
