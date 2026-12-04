@@ -35,6 +35,25 @@ For the exact JSON shapes see `${CLAUDE_PLUGIN_ROOT}/references/data-contracts.m
 - **Python + requests + openpyxl** — run the setup checker if unsure:
   `powershell -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/setup_check_github.ps1"`
 
+## Step 0 — The tracker gate must be installed (ADR 0459)
+
+Before the dry run, check that the tracker gate is registered:
+
+```powershell
+python -I -c "import json,os,sys; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=json.dumps(s.get('hooks',{})); p=[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]=='dev-workflows']; sys.exit(0 if 'tracker-gate.py' in h or p else 1)"
+```
+
+Exit 0: go on. Any other exit: stop before any tracker write and say "The tracker gate is not
+installed: run `scripts/install-tracker-gate.ps1` from the workflow-daily-work repository,
+then restart Claude Code."
+
+The gate checks the real run (Step 2): the input names its ticket with a top-level
+`"parent": <issue number>` (or `source` on an Environment item), the ticket's Task table
+(`<runbook home>/gh-<owner>-<repo>/task-tables/gh-<n>.md`) has a Task on every line, no
+Decision ticket for it is open, and every item's `key` is named in the table. Otherwise the
+run is stopped with the reason, and so is a direct `gh issue create`. A deny creates
+nothing: go back to the plan stage of the ticket it names.
+
 ## Step 1 — VISUAL DRY-RUN (creates nothing)
 
 GitHub Issues has no `validateOnly` API. Instead: read `github_backlog_input.json`

@@ -44,6 +44,9 @@ Three inputs are opt-in; an input without them behaves as it always has
   `Microsoft.VSTS.Common.StackRank` on Agile, Basic and CMMI, and
   `Microsoft.VSTS.Common.BacklogPriority` on Scrum (Microsoft Learn: "Use backlogs to manage
   projects").
+- `"source": <id>` on an item - the source ticket an Environment Story item carries
+  (guide-and-verify writes it). The script ignores it; the tracker gate checks the item
+  against that ticket's Task table instead of the parent's (ADR 0461).
 
 `AZDO_PRINT_PATCH=true` prints the patch each item would send and exits with no network call -
 use it to show the person exactly what will be written. It does not validate anything
@@ -63,6 +66,27 @@ and does not replace the dry run: always do the dry run before a real run.
 Confirm the `type` of each item is valid for the target project's **process**
 (Agile vs Scrum vs Basic vs CMMI) — see the table in data-contracts.md. A type that
 doesn't exist on the board is the most common dry-run failure.
+
+## Step 0 — The tracker gate must be installed (ADR 0459)
+
+Before the dry run, check that the tracker gate is registered:
+
+```powershell
+python -I -c "import json,os,sys; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=json.dumps(s.get('hooks',{})); p=[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]=='dev-workflows']; sys.exit(0 if 'tracker-gate.py' in h or p else 1)"
+```
+
+Exit 0: go on. Any other exit: stop before any tracker write and say "The tracker gate is not
+installed: run `scripts/install-tracker-gate.ps1` from the workflow-daily-work repository,
+then restart Claude Code."
+
+The gate is a PreToolUse hook that checks the real run (Step 2) before it starts (ADRs
+0454-0458). It stops the run, with the reason, when the ticket's Task table
+(`<runbook home>/<tracker project>/task-tables/ado-<id>.md`) has a line with no Task, when a
+Decision ticket for the ticket is still open, or when an item's `key` is not named in the
+table. So every item's `key` is the key its Task table names, the input names its ticket
+(`"parent": {"id": <ticket>}`, or `source` on an Environment Story item), and a run that
+names no ticket is stopped. A deny names what the plan still lacks: go back to the plan, do
+not work around it - a direct REST, `az boards` or `gh issue create` call is stopped too.
 
 ## Step 1 — DRY RUN (default; creates nothing)
 
@@ -112,6 +136,8 @@ The script prints
 `key … -> <type> #<id>` per item and writes `backlog_result.json`
 (`key` → `id` / `url` / `type` / `title`). Failures are recorded per-item with an
 `error` field instead of an `id`, so a partial run is visible rather than silent.
+The tracker gate checks this run before it starts (Step 0). A deny creates nothing: relay its
+reason, and the next step is the plan stage of the ticket it names.
 
 ## After creating — verify
 

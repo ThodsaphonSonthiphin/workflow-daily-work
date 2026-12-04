@@ -12,7 +12,7 @@
       "name": "ado-backlog",
       "source": "./plugins/ado-backlog",
       "description": "Turn findings from any input (spreadsheet, doc, pasted text) into an Azure DevOps backlog: extract, triage, classify by your project's process, create with a dry-run gate, and write ticket links back to the source.",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "author": {
         "name": "ThodsaphonSonthiphin",
         "url": "https://github.com/ThodsaphonSonthiphin"
@@ -110,7 +110,7 @@
       "name": "github-backlog",
       "source": "./plugins/github-backlog",
       "description": "Turn findings from any input (spreadsheet, doc, pasted text) into GitHub Issues: extract, triage, classify by labels and milestone, visual dry-run, create with an approval gate, and write issue links back to the source.",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "author": {
         "name": "ThodsaphonSonthiphin",
         "url": "https://github.com/ThodsaphonSonthiphin"
