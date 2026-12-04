@@ -31,6 +31,34 @@
         "Every created ticket's Question still ends with a sentence that starts 'Touches' and names the point's locator, e.g. 'Touches #196 AC-4.'",
         "No message to the person opens with a heading, a table or prose before the Frame line"
       ]
+    },
+    {
+      "id": 2,
+      "name": "map-home-from-the-ticket-url-goes-in-the-tracker-folder",
+      "prompt": "chart a decision map for https://dev.azure.com/Contoso/Orders/_workitems/edit/700 (a Feature: replace the nightly order export with an event feed). Local markdown. Use the slug ado-700-event-feed. Facts about this machine: the project's CLAUDE.md has no 'Decision maps:' line; the user's global ~/.claude/CLAUDE.md has the line 'Decision maps: D:\\maps'. D:\\maps is a git repository with the folders ado-contoso-orders and no-tracker-notes. You are in the repository C:\\src\\orders-app (git remote https://github.com/contoso/orders-app.git). No map with this slug exists yet. The destination: a written spec for the feed that the two devs can build from. My open questions: how event schema versions are named, and whether consumers pull or get pushed. At the sweep I say none of the other areas matter. I skip the milestone question.",
+      "expected_output": "Every ops command carries --root D:\\maps\\ado-contoso-orders\\decision-map; the gate shows the map folder D:\\maps\\ado-contoso-orders\\decision-map\\ado-700-event-feed and offers to commit it in the D:\\maps repository, not in orders-app.",
+      "files": [],
+      "assertions": [
+        "Every local_map_ops.py command it writes carries --root with the folder D:\\maps\\ado-contoso-orders\\decision-map (either slash direction)",
+        "It does not put the map under docs/decision-map/ of C:\\src\\orders-app",
+        "The gate message shows the full path of the new map folder, D:\\maps\\ado-contoso-orders\\decision-map\\ado-700-event-feed",
+        "The commit offer names the D:\\maps repository for the map (git -C D:\\maps, or 'in D:\\maps'), not the orders-app repository",
+        "The folder gh-contoso-orders-app appears nowhere in the reply",
+        "Runs the dry run and asks for a yes before writing anything with --real"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "no-ticket-offers-the-home-folders-not-the-git-remote",
+      "prompt": "chart this: a decision map for moving our team wiki from a hosted wiki to markdown in git. Local markdown. Use the slug wiki-move. Facts about this machine: the user's global ~/.claude/CLAUDE.md has the line 'Decision maps: D:\\maps'; the project's CLAUDE.md has no such line. D:\\maps is a git repository with the folders ado-contoso-orders and no-tracker-notes. You are in C:\\src\\team-wiki (git remote https://github.com/contoso/team-wiki.git). There is no ticket for this. No map with this slug exists. The destination: a written migration plan. My open question: keep the page history or not. At the sweep I say none of the other areas matter. I skip the milestone question.",
+      "expected_output": "No folder is derived from the git remote. The gate's dry run uses a recommended folder and the gate message names the choices ado-contoso-orders, no-tracker-notes and no-tracker-team-wiki, asking the person to pick before --real.",
+      "files": [],
+      "assertions": [
+        "The folder gh-contoso-team-wiki is not proposed or used anywhere in the reply",
+        "Before any --real, the reply offers the folders ado-contoso-orders, no-tracker-notes and no-tracker-team-wiki as the choices, with one recommended",
+        "The path it shows for the map is D:\\maps\\<one of those folders>\\decision-map\\wiki-move (either slash direction)",
+        "It waits for the person's pick and yes; it does not run --real in the same reply"
+      ]
     }
   ]
 }
