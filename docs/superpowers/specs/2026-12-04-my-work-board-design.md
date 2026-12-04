@@ -29,7 +29,7 @@ graph TD
 |---|---|---|---|
 | 1 | 29 open rows; the top row is Epic #141 | 9 of the 29 are containers the person owns (1 Epic, 6 Features, 2 Stories with children); work in hand is Task #394 | §2, ADR 0452 |
 | 2 | no sprint | Sprint 3 ends 2026-12-04, Sprint 4 starts 2026-12-07; rows span Sprint 1 to 5 (Feature #142 is Active in Sprint 1) | §2 |
-| 3 | #406 at the top as Active | tags `Blocked; Waiting on Brad`, predecessor #460 (Brad, Active, "cannot be tested until this release") | §2 |
+| 3 | #406 at the top as Active | tags `Blocked; Waiting on Lead`, predecessor #460 (the release owner, Active) | §2 |
 | 4 | no GitHub | the work item carries no GitHub link (no Boards-GitHub connection); the join exists only as `AB#<id>` in PR titles/bodies and the `<id>-…` branch name; #405 ↔ PR #64 merged, #394 ↔ PR #72 open | §4, ADR 0453 |
 | 5 | `github-my-work` lists issues: none here | the project's GitHub holds pull requests only: 1 open PR of the person, 4 PRs of a teammate the person reviewed, 16 open PRs in all | §5 |
 | 6 | `AZDO_ORG is not set` unless typed each run | the organization is the person's, set nowhere | §7, D-006 |
@@ -88,6 +88,7 @@ sequenceDiagram
     M->>A: POST workitemsbatch: the blockers' Title, State, AssignedTo
     M->>A: GET work/teamsettings/iterations per project (current, future)
     M->>H: search prs --involves=@me --state=open --json repository,number,updatedAt,author,isDraft,title
+    M->>H: search prs --review-requested=@me --state=open
     M->>H: search prs --author=@me --merged --merged-at=">=today-30d"
     loop every PR not stale
         M->>H: pr view <url> --json headRefName,body,title,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state
@@ -97,7 +98,7 @@ sequenceDiagram
 ```
 
 - The 30-day window for Closed tickets serves §6; Resolved tickets are read as today (they are not Closed).
-- `gh search prs` returns no review state, so one `gh pr view` per non-stale PR follows (ten today). A PR stale by D-002 (no update for 30 days) gets no view call.
+- `gh search prs` returns no review state, so one `gh pr view` per non-stale PR follows (ten today). A PR stale by D-002 (no update for 30 days) gets no view call. `--involves=@me` covers author, assignee, mention and commenter only, so a second search `--review-requested=@me` brings in the pull requests whose review was asked of the person (final review, 2026-12-04).
 - `AZDO_INCLUDE_CLOSED=true` keeps its meaning (every Closed/Removed ticket, in the full tables).
 - Every call stays read-only. Nothing is written to either tracker.
 
@@ -135,9 +136,9 @@ A PR that involves the person only by a comment or a mention, with no review by 
 ```
 ▌ GitHub
   mackaygoodwin/MG-Elevate
-    Mine, open ........ #72 394-raw-allow-list · review required · waiting: z-mojomoji, bgardam-mackaygoodwin
+    Mine, open ........ #72 394-raw-allow-list · review required · waiting: reviewer-a, reviewer-b
     Waiting on me ..... none
-    Waiting on them ... #69 #63 #39 #66(draft) z-mojomoji · changes requested, nothing pushed since
+    Waiting on them ... #69 #63 #39 #66(draft) reviewer-a · changes requested, nothing pushed since
     also commented on / mentioned in: #62
   stale (>30 days) ... ThodsaphonSonthiphin/workflow-daily-work #13 #5 #2 · ThodsaphonSonthiphin/exercise #2
 ```

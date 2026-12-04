@@ -236,15 +236,6 @@ the combination scarce) — rarity is an add-on to employability, never a replac
 _Avoid_: strength, unique selling point (marketing term), specialty (implies depth
 only — a moat is a combination).
 
-## GitHub terms (github-backlog plugin)
-
-**GitHub Owner**:
-The org or user name segment of a GitHub repo URL (e.g. `Cartagena365`). Carried as
-`GH_OWNER`. It is **not** a URL. Mirrors `AZDO_ORG` from the ADO side.
-_Avoid_: org URL, full repo path.
-
-**GitHub Repo**:
-The repository name (e.g. `GlassHull`). Carried as `GH_REPO`. Mirrors `AZDO_PROJECT`.
 ## my-work terms (ado-backlog plugin)
 
 **Pick-up work**:
@@ -260,7 +251,7 @@ _Avoid_: parent (that is the link, not the ticket's role on the board), epic (on
 **Blocked ticket**:
 A leaf ticket whose tags contain `Blocked`, or that has a Predecessor link to a ticket not yet
 in a Completed state. my-work shows it apart, with the tag text and the blocker.
-_Avoid_: waiting (the tag's free text, "Waiting on Brad", is shown, not used as the rule).
+_Avoid_: waiting (the tag's free text, "Waiting on Lead", is shown, not used as the rule).
 
 **Waiting for review**:
 A leaf ticket whose matched pull request is open, not a draft, and either awaits a review or is
@@ -272,6 +263,15 @@ _Avoid_: in review (says nothing about who must act), blocked (that block is a t
 A leaf ticket in a future iteration that is not yet Active. Listed by id only.
 _Avoid_: backlog (a ticket with no iteration is the backlog; it is pick-up when Active).
 
+## GitHub terms (github-backlog plugin)
+
+**GitHub Owner**:
+The org or user name segment of a GitHub repo URL (e.g. `Cartagena365`). Carried as
+`GH_OWNER`. It is **not** a URL. Mirrors `AZDO_ORG` from the ADO side.
+_Avoid_: org URL, full repo path.
+
+**GitHub Repo**:
+The repository name (e.g. `GlassHull`). Carried as `GH_REPO`. Mirrors `AZDO_PROJECT`.
 _Avoid_: repo URL, full path.
 
 **Tracking Issue**:

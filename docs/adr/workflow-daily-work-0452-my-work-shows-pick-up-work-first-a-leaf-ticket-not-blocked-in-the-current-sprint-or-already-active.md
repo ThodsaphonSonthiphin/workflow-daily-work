@@ -45,4 +45,4 @@ Only tickets assigned to the person appear in any block. A blocker in the Blocke
 
 A fifth block, **Waiting for review**, sits between Pick up next and Blocked. A leaf ticket goes there when its matched pull request (D-004) is open, not a draft, and its review decision is *review required* or *approved but not merged*. The row shows the pull request, the state, whom it waits on and since when. *Changes requested* returns the ticket to Pick up next (there is work to do); a merged pull request with the ticket still open is Pick up next too (check, then resolve), unless the ticket is Blocked.
 
-Rejected: folding it into Blocked as "Waiting on others" (a release Brad owns and a one-day review wait would read the same); keeping it in Pick up next at the bottom (the first row of Pick up next would not always be work in hand).
+Rejected: folding it into Blocked as "Waiting on others" (a release the lead owns and a one-day review wait would read the same); keeping it in Pick up next at the bottom (the first row of Pick up next would not always be work in hand).
