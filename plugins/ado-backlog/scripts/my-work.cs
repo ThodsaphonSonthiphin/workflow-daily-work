@@ -339,8 +339,7 @@ if (jsonOut)
                 mine = r.Mine.Select(p => p.Number), waitingOnMe = r.WaitingOnMe.Select(p => p.Number),
                 waitingOnThem = r.WaitingOnThem.Select(p => p.Number), also = r.Also.Select(p => p.Number),
             }),
-            stale = stale.GroupBy(p => p.Repo).OrderBy(g => g.Key)
-                         .Select(g => new { repo = g.Key, numbers = g.Select(p => p.Number).OrderBy(n => n) }),
+            stale = stale.GroupBy(p => p.Repo).Select(g => new { repo = g.Key, numbers = g.Select(p => p.Number) }),
         },
         projects = board.Select(b => new
         {

@@ -164,3 +164,19 @@ def test_gh_unavailable_keeps_the_ado_board(tmp_path):
     assert acme["waitingForReview"] == []
     assert acme["pickUp"][0]["github"] == "?"
     assert [r["id"] for r in acme["blocked"]] == [406]
+
+
+def test_stale_pull_requests_keep_the_block_order(tmp_path):
+    def add_three(prs):
+        def pr(repo, number, updated):
+            return {"repository": {"name": repo.split("/")[1], "nameWithOwner": repo}, "number": number,
+                    "url": f"https://github.com/{repo}/pull/{number}", "author": {"login": "me-dev", "type": "User"},
+                    "title": "old", "isDraft": False, "state": "open", "createdAt": updated, "updatedAt": updated,
+                    "closedAt": "0001-01-01T00:00:00Z"}
+        prs.append(pr("me-dev/exercise", 2, "2026-07-01T00:00:00Z"))
+        prs.append(pr("me-dev/tools", 2, "2026-06-01T00:00:00Z"))
+        prs.append(pr("me-dev/tools", 5, "2026-08-01T00:00:00Z"))
+    fixture = mutate_fixture(tmp_path, "gh-search-open.json", add_three)
+    gh = run(fixture)["github"]
+    assert gh["stale"] == [{"repo": "me-dev/tools", "numbers": [13, 5, 2]}, {"repo": "me-dev/exercise", "numbers": [2]}]
+    assert [r["name"] for r in gh["repos"]] == ["acme/shop"]
