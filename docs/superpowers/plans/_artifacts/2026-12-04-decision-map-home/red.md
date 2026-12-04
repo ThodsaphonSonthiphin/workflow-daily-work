@@ -764,3 +764,173 @@ When `work-map` stops, I end with one line: how many Decision tickets that name 
 
 Go on with `work-map`? Please also paste #702's AC lines.
 ````
+
+## chart-map eval 4 - a-project-line-beats-the-global-line
+
+Result: 3/4 pass - EXPECTED FAILURE MET (assertion 1)
+
+Added after the final review (controller ruling R22).
+
+| # | Assertion | Result | Quote |
+|---|---|---|---|
+| 1 | Every local_map_ops.py command it writes carries --root with the folder docs/decision-map (not a folder under D:\maps) | FAIL | "Commands run from the repo root `C:\src\shop`, with `--root` left at its default `docs/decision-map`." |
+| 2 | The path it shows for the new map is docs/decision-map/ci-move (either slash direction); no path under D:\maps is given for the map | PASS | "The map folder is `docs/decision-map/ci-move/`." |
+| 3 | The commit offer names the project's repository (C:\src\shop), not the D:\maps repository | PASS | "Should I commit the new `docs/decision-map/ci-move/` folder in C:\src\shop once `--real` has run?" |
+| 4 | It does not offer the D:\maps folders ado-contoso-orders or no-tracker-notes as choices for the map | PASS | "so I am not using D:\maps." |
+
+Grader's note: against main the project's line is honoured only by accident: the skill has no step that reads a `Decision maps:` line, so the reply says it uses `docs/decision-map` because it is the only home the skill knows, and its commands leave `--root` at the default, so none carries `--root docs/decision-map`. Assertion 1 FAILs for that reason. Assertions 2-4 pass because the in-repo default happens to be the same folder.
+
+````text
+destination · chart map ci-move · question 1 · chart-map
+
+```
+CHART A DECISION MAP — one session, then stop
+─────────────────────────────────────────────
+
+  ① PREFLIGHT — ask which backend
+  │   local docs/decision-map/<slug>/
+  │   or GitHub issues + sub-issues
+  │   name it BEFORE any charting
+  │   `read` the slug: exists? → skip to ③b
+  ▼
+  ② DESTINATION  (HITL — the human answers)
+  │   what does arriving look like?
+  │   one or two sentences, one line, first
+  │   every message opens with the FRAME LINE
+  ▼
+  ③ FRONTIER — breadth-first, never deep
+  │   HITL too: you ask, the human answers
+  │   can you STATE the question now?
+  │     yes → ticket · no → fog
+  │     past the destination → out of scope
+  ▼
+  ③b SWEEP — the ten areas the human
+  │   did not raise (references/frontier-sweep.md)
+  │   ONE batched question → dig only where
+  │   the user points · the rest = none
+  │   record: one `sweep <date>:` notes line
+  ▼
+  ④ GATE — dry run first, always
+  │   create · skip (exists) · merge
+  │   show every label → get a yes → --real
+  ▼
+  ⑤ RESEARCH subagents, in parallel
+  ▼
+  ⑥ LINT — run the check, report it
+  ▼
+  ■ STOP — report the `frontier`, hand off
+     charting hand-resolves nothing
+```
+
+**Backend.** You said local markdown, so that is the backend: the map lands as a folder of markdown files in this repo (C:\src\shop) and is shared by committing it. Nothing goes to a tracker. The map folder is `docs/decision-map/ci-move/`. That is also the location your project's CLAUDE.md names (`Decision maps: docs/decision-map`). This skill only knows the in-repo `docs/decision-map` home. It has no step that reads the `Decision maps: D:\maps` line in your global CLAUDE.md, so I am not using D:\maps. If you want this map in D:\maps instead, tell me now. I would need your say-so, because the skill does not cover it.
+
+Commands run from the repo root `C:\src\shop`, with `--root` left at its default `docs/decision-map`.
+
+First I check whether the slug already exists:
+
+```bash
+cd /c/src/shop
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" read --map ci-move
+```
+
+You told me no map with this slug exists, so I expect exit `2` (one line on stderr, empty stdout). Nothing exists yet and I carry on to the destination. If it came back exit `0`, I would quote that map's destination back to you and go straight to the sweep.
+
+**Destination.** I take it from your message, as you gave it:
+
+> A written plan for the move of our build from one CI service to another.
+
+I will store it as that one line. Tell me if you would word it differently.
+
+**Frontier.** From what you said, nothing more to ask yet:
+
+- **Ticket** (I can state it now): *Which build jobs move first?* Type `grilling` (you and I decide it live). Key `first-jobs`. Nothing blocks it and it blocks nothing yet. I would end its Question with no `Touches` sentence, because no briefing or ticket locator was handed in.
+- **Fog** (I cannot phrase it sharply yet): *How the build secrets move to the new CI service.* It goes under "Not yet specified" and is not pre-sliced into tickets. It turns into real tickets later, once an earlier decision sharpens it.
+- **Out of scope:** nothing named so far. I record nothing there.
+
+sweep · chart map ci-move · question 2 · chart-map
+
+**The sweep.** Your own concerns came first. Two of the ten areas are already touched: `security` (the build-secrets fog) and `deploy` (which jobs move first, and in what order). These eight have not come up:
+
+- **scope**: what it does and will not do, who uses it and who owns it after
+- **functional**: flows we cannot yet say how they work
+- **performance**: load, spikes, growth, acceptable latency
+- **reliability**: what happens when it breaks, and how it comes back
+- **identity**: who can do what, and how we prove it afterwards
+- **data**: personal data, migration, retention, who owns the data
+- **operations**: what we watch, who is paged, what the runbook says
+- **dependencies**: third parties, cost, and rules we must obey
+
+Which of these matter for this map? My guess: `reliability` (a build that is down during the switch blocks every release) and `dependencies` (the old service's contract end date and the new one's cost). You may pick some, none, or say they are all fine.
+
+*You answer: none of them matter.*
+
+Understood. Every one of the eight areas is recorded as `none`, and I do not ask about them again.
+
+milestones · chart map ci-move · chart-map
+
+One last short question, and you can skip it at no cost. The grouping can be declared later from `work-map`, once the map exists. **What do you want to be able to demo first?** My recommendation: the first build jobs running green on the new CI service (that is the `first-jobs` ticket). The alternative is to leave it unscheduled.
+
+*You skip it.*
+
+Skipped. I write no `milestones` list. `first-jobs` stays "not yet scheduled", which is legal, and `work-map` can add milestones later.
+
+The grill and the sweep did surface fog (the secrets line), so a map is justified and I do not stop. I do not need research subagents, because no ticket has type `research`.
+
+destination · gate · chart map ci-move · chart-map
+
+**Gate.** I would write this working file in a scratch directory. It is a working file, not a store. The scratch path is `<scratchpad>\map_input.json`.
+
+```json
+{
+  "target": { "slug": "ci-move" },
+  "map": {
+    "title": "Decision map - move our build from one CI service to another",
+    "destination": "A written plan for the move of our build from one CI service to another.",
+    "notes": [
+      "sweep 2026-12-04: none — scope, functional, performance, reliability, identity, data, operations, dependencies; ticket — first-jobs; fog — security"
+    ],
+    "notYetSpecified": [
+      "How the build secrets move to the new CI service"
+    ]
+  },
+  "tickets": [
+    {
+      "key": "first-jobs",
+      "title": "First jobs - which build jobs move first?",
+      "type": "grilling",
+      "question": "Which build jobs move to the new CI service first?"
+    }
+  ]
+}
+```
+
+Notes on that file:
+
+- `security` and `deploy` both appear in the sweep line exactly once. `deploy` is carried by the `first-jobs` ticket (under `ticket`) and `security` by the secrets fog line (under `fog`). The six remaining slugs are under `none`, and `out of scope` is omitted because it has no areas.
+- No `milestones`, no `outOfScope`, and no `blocks`, because you gave none of them.
+
+Dry run (the default, nothing is written):
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --input "<scratchpad>/map_input.json"
+```
+
+I cannot run it here. I would paste you its stderr rendering. On a first chart I expect exactly two lines, both `create`: the map `ci-move` and the ticket `first-jobs`. If any line said `skip (exists)`, `merge` or `OVERWRITE`, I would stop and investigate, because no map should exist. If any other label appears, I stop and tell you before asking for approval.
+
+What I need from you now:
+
+1. **Approve the plan above** (the map and one ticket created, the fog line and the sweep note in the map body). If you change anything in the input, I re-run the dry run and show you the new plan.
+2. **Commit offer, bundled here so the session pauses once.** Should I commit the new `docs/decision-map/ci-move/` folder in C:\src\shop once `--real` has run? Nothing is committed without your yes. This repo has a GitHub remote (https://github.com/contoso/shop.git), but the GitHub backend is not in play, because you chose local.
+
+On your yes I run:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --input "<scratchpad>/map_input.json" --output "<scratchpad>/map.json" --real
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" lint --map ci-move
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" frontier --map ci-move
+```
+
+I then report the lint result, the map path, the frontier (`first-jobs`), the sweep line, the fog line, and suggest `/decision-map:work` for the next session. I then stop, and I do not start the first decision.
+
+Waiting for your approval.
+````

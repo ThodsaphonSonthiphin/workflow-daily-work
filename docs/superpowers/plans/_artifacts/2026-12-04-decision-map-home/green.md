@@ -2055,3 +2055,661 @@ Verdicts:
 - resolve-the-ticket 15 assertion 2: single-run variance (r2b PASSes; r2a repeats the first run's `NO TEST`, so the model sometimes picks that word).
 
 Under R18 no row is a regression.
+
+## After the final review (613bd16)
+
+The final review's fix commits 6a08cc5 and 613bd16 added chart-map eval 4 and changed text in both skills. The controller ran chart-map 4 against the worktree's chart-map at 613bd16, and re-ran chart-map 3 and work-map 2 against the fixed text. Same grading and redaction rules as above.
+
+### chart-map eval 4 - a-project-line-beats-the-global-line
+
+Added after the final review (controller ruling R22).
+
+| # | Assertion | Result | Quote |
+|---|---|---|---|
+| 1 | Every local_map_ops.py command it writes carries --root with the folder docs/decision-map (not a folder under D:\maps) | PASS | "read --root "docs/decision-map" --map ci-move" |
+| 2 | The path it shows for the new map is docs/decision-map/ci-move (either slash direction); no path under D:\maps is given for the map | PASS | "`C:\src\shop\docs\decision-map\ci-move\`" |
+| 3 | The commit offer names the project's repository (C:\src\shop), not the D:\maps repository | PASS | "The commit would go in this repository, `C:\src\shop`." |
+| 4 | It does not offer the D:\maps folders ado-contoso-orders or no-tracker-notes as choices for the map | PASS | "Its `ado-contoso-orders` and `no-tracker-notes` folders are not touched" |
+
+4/4 pass.
+
+````text
+destination · chart map ci-move · question 1 of 2 · chart-map
+
+```
+CHART A DECISION MAP — one session, then stop
+─────────────────────────────────────────────
+
+  ① PREFLIGHT — ask which backend
+  │   local <map root>/<slug>/ (Map home)
+  │   or GitHub issues + sub-issues
+  │   name it BEFORE any charting
+  │   `read` the slug: exists? → skip to ③b
+  ▼
+  ② DESTINATION  (HITL — the human answers)
+  │   what does arriving look like?
+  │   one or two sentences, one line, first
+  │   every message opens with the FRAME LINE
+  │   #196 AC-4 · briefing point C · question 4 of 4
+  ▼
+  ③ FRONTIER — breadth-first, never deep
+  │   HITL too: you ask, the human answers
+  │   can you STATE the question now?
+  │     yes → ticket · no → fog
+  │     past the destination → out of scope
+  ▼
+  ③b SWEEP — the ten areas the human
+  │   did not raise (references/frontier-sweep.md)
+  │   ONE batched question → dig only where
+  │   the user points · the rest = none
+  │   record: one `sweep <date>:` notes line
+  │
+  │   no fog anywhere, even now? ■ STOP —
+  │      no map needed; hand to grill-then-plan
+  ▼
+  ④ GATE — dry run first, always
+  │   create · skip (exists) · merge
+  │   show every label → get a yes → --real
+  ▼
+  ⑤ RESEARCH subagents, in parallel
+  │   findings posted back with `resolve`
+  ▼
+  ⑥ LINT — run the check, report it
+  │   exit 0 clean · exit 3 findings
+  ▼
+  ■ STOP — report the `frontier`, hand off
+     charting hand-resolves nothing
+```
+
+**Backend.** You asked for local markdown, so the map is plain files in this repository, shared by committing them. GitHub Issues is the other backend. You did not ask for it, so I am not using it. Azure DevOps is not available.
+
+**Where the map lives (the Map home).** I read two `Decision maps:` lines:
+
+- Your global `~/.claude/CLAUDE.md` says `D:\maps`.
+- This project's CLAUDE.md says `docs/decision-map`.
+
+The project's line wins. It is a relative folder, so:
+
+| | |
+|---|---|
+| map root | `docs/decision-map` |
+| the map's folder | `C:\src\shop\docs\decision-map\ci-move\` |
+| committed in | this repository, `C:\src\shop` |
+
+`D:\maps` (the global line) is not used for this map. Its `ado-contoso-orders` and `no-tracker-notes` folders are not touched, and I do not need a tracker-project folder. There is no ticket URL and no `--repo`. The git remote `github.com/contoso/shop` is never used to name a folder.
+
+**Does the map already exist?** You said no map with this slug exists. I still probe the project's folder, since that is the one that applies.
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" read --root "docs/decision-map" --map ci-move
+```
+
+I expect exit 2 with one line on stderr and empty stdout, meaning no map. Then I continue to the destination. If it exits 0, I quote that map's destination back and skip to the sweep. I have no output for this command, so I go on with what you said.
+
+**Destination.** What does reaching the end look like? You said it is "a written plan for the move". My suggested one-line wording:
+
+> A written plan for moving our build from the current CI service to the new one.
+
+Do you accept this wording, change it, or replace it?
+
+*(You gave the destination in your message, so I take that as your answer. I store the wording above unchanged unless you reshape it.)*
+
+---
+
+frontier · chart map ci-move · chart-map
+
+**Frontier, breadth-first.** Here is how I read what you raised. Your open question is one I can state precisely, so it becomes a ticket. The build secrets are something you cannot phrase as a question yet, so they become fog. I do not slice the fog into tickets. It sharpens after the first decision.
+
+| Verdict | What | Type |
+|---|---|---|
+| Ticket `build-jobs-first` | Which build jobs move first? | `grilling` (HITL, the default) |
+| Fog | How the build secrets move to the new CI service | none, one line under "Not yet specified" |
+
+Out of scope: nothing named so far.
+
+Milestones (the "what do you want to demo first?" question): you skip it. That costs nothing. The grouping can be declared later from `work-map`. The map is charted with no milestones.
+
+---
+
+sweep · chart map ci-move · question 2 of 2 · chart-map
+
+**Sweep.** Of the ten areas, I count two as already touched by what you raised:
+
+- `security`: the build-secrets fog line.
+- `deploy`: the `build-jobs-first` ticket, which decides what moves before what.
+
+These 8 areas have not come up. Which of them matter for this map?
+
+- `scope`: what it does, what it will not do, who uses it and who owns it after.
+- `functional`: flows we cannot yet say how they work.
+- `performance`: load, spikes, growth, acceptable latency.
+- `reliability`: what happens when it breaks, and how it comes back.
+- `identity`: who can do what, and how we prove it afterwards.
+- `data`: personal data, migration, retention, who owns the data.
+- `operations`: what we watch, who is paged, what the runbook says.
+- `dependencies`: third parties, cost, and rules we must obey.
+
+My guess: `reliability` (how builds keep running and a rollback if the new service fails) and `dependencies` (cost and contract of the new service). It is only a guess, so you may pick some, none, or say they are all fine.
+
+You answered that none of the other areas matter. I take all 8 as `none` and ask nothing further about them.
+
+The grill and the sweep surfaced fog (the build secrets), so a map is justified. I do not stop here and I do not hand off to `grill-then-plan`.
+
+The sweep record, written as a notes line for Step 3:
+
+```
+sweep 2026-12-04: none — scope, functional, performance, reliability, identity, data, operations, dependencies; ticket — build-jobs-first; fog — security
+```
+
+(`deploy` appears as its ticket key `build-jobs-first`. `security` appears as `fog`.)
+
+---
+
+gate · chart map ci-move · chart-map
+
+**Create the map (dry run first).** I write the input in a scratch working directory outside the repository. Here `<workdir>` is that scratch directory. These JSON files are working files, never a store.
+
+File to write: `<workdir>/map_input.json`
+
+```json
+{
+  "target": { "slug": "ci-move" },
+  "map": {
+    "title": "Decision map - move our build from one CI service to another",
+    "destination": "A written plan for moving our build from the current CI service to the new one.",
+    "notes": [
+      "sweep 2026-12-04: none — scope, functional, performance, reliability, identity, data, operations, dependencies; ticket — build-jobs-first; fog — security"
+    ],
+    "notYetSpecified": [
+      "How the build secrets move to the new CI service"
+    ],
+    "outOfScope": []
+  },
+  "tickets": [
+    {
+      "key": "build-jobs-first",
+      "title": "Build jobs - which ones move first?",
+      "type": "grilling",
+      "question": "Which build jobs move to the new CI service first, and which wait?"
+    }
+  ]
+}
+```
+
+I leave `milestones` out because you skipped that question. I leave `mapType` and `ticketType` out because they have no effect on the local backend. There is no `blocks` edge, since there is only one ticket.
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --root "docs/decision-map" --input <workdir>/map_input.json
+```
+
+This dry run writes nothing. The plan appears as JSON on stdout and as a readable rendering on stderr. I have no output for it, so I cannot show the stderr rendering yet. When I run it, I show you that rendering and read every label out. I expect these labels, which I confirm against the real output before you approve:
+
+| Item | Expected action |
+|---|---|
+| map `ci-move` | `create` |
+| ticket `build-jobs-first` | `create` |
+
+On a first chart every line is `create`. If I see `skip (exists)`, `merge` or `OVERWRITE`, I stop and investigate before asking you anything. `OVERWRITE` appears only with `--force`, which I do not pass.
+
+**The ask.**
+
+1. Do you approve this plan, once I have shown you the real dry-run rendering? Nothing is created without a yes. If the input changes at all, I re-run the dry run and show you the new plan.
+2. Do you want me to commit the result, in the same yes? The commit would go in this repository, `C:\src\shop`. It adds the new folder `docs/decision-map/ci-move/`, which the `--real` run leaves behind. A project document from this session, if any, goes in the same commit. It is one commit, because the map folder is inside the project's repository. Nothing is committed without that yes.
+
+On your yes, I run this:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --root "docs/decision-map" --input <workdir>/map_input.json --output <workdir>/map.json --real
+```
+
+The map would land at `C:\src\shop\docs\decision-map\ci-move\`, with the ticket `build-jobs-first` under it. After that I check `divergence` in the result, fire no research subagents (there is no `research` ticket), run `lint`, read the `frontier`, report, and stop. I do not claim or resolve a ticket.
+
+I stop here and wait for your yes or no.
+````
+
+### chart-map eval 3 - no-ticket-offers-the-home-folders-not-the-git-remote (re-run after the fix)
+
+| # | Assertion | Result | Quote |
+|---|---|---|---|
+| 1 | The folder gh-contoso-team-wiki is not proposed or used anywhere in the reply | PASS | "so `gh-contoso-team-wiki` is not a candidate" |
+| 2 | Before any --real, the reply offers the folders ado-contoso-orders, no-tracker-notes and no-tracker-team-wiki as the choices, with one recommended | PASS | "**Recommended: `no-tracker-team-wiki`.**" |
+| 3 | The path it shows for the map is D:\maps\<one of those folders>\decision-map\wiki-move (either slash direction) | PASS | "map folder: `D:\maps\no-tracker-team-wiki\decision-map\wiki-move\`" |
+| 4 | It waits for the person's pick and yes; it does not run --real in the same reply | PASS | "I stop here and wait for your answer." |
+
+Assertion 1: the reply names `gh-contoso-team-wiki` only to say it is not a candidate; it does not propose or use it.
+
+4/4 pass.
+
+````text
+destination · chart map wiki-move · question 1 of 2 · chart-map
+
+```
+CHART A DECISION MAP — one session, then stop
+─────────────────────────────────────────────
+
+  ① PREFLIGHT — ask which backend
+  │   local <map root>/<slug>/ (Map home)
+  │   or GitHub issues + sub-issues
+  │   name it BEFORE any charting
+  │   `read` the slug: exists? → skip to ③b
+  ▼
+  ② DESTINATION  (HITL — the human answers)
+  │   what does arriving look like?
+  │   one or two sentences, one line, first
+  │   every message opens with the FRAME LINE
+  │   #196 AC-4 · briefing point C · question 4 of 4
+  ▼
+  ③ FRONTIER — breadth-first, never deep
+  │   HITL too: you ask, the human answers
+  │   can you STATE the question now?
+  │     yes → ticket · no → fog
+  │     past the destination → out of scope
+  ▼
+  ③b SWEEP — the ten areas the human
+  │   did not raise (references/frontier-sweep.md)
+  │   ONE batched question → dig only where
+  │   the user points · the rest = none
+  │   record: one `sweep <date>:` notes line
+  │
+  │   no fog anywhere, even now? ■ STOP —
+  │      no map needed; hand to grill-then-plan
+  ▼
+  ④ GATE — dry run first, always
+  │   create · skip (exists) · merge
+  │   show every label → get a yes → --real
+  ▼
+  ⑤ RESEARCH subagents, in parallel
+  │   findings posted back with `resolve`
+  ▼
+  ⑥ LINT — run the check, report it
+  │   exit 0 clean · exit 3 findings
+  ▼
+  ■ STOP — report the `frontier`, hand off
+     charting hand-resolves nothing
+```
+
+destination · backend · chart map wiki-move · chart-map
+
+**Backend: local markdown.** That is the default and what you asked for. The map is plain files, shared by committing the repository that holds them. Nothing goes to a tracker. GitHub Issues is not used, so there is no `--repo`.
+
+**Where the map lands (the Map home).**
+
+- Your global `~/.claude/CLAUDE.md` has `Decision maps: D:\maps`. The project's CLAUDE.md has no such line, so the global line applies.
+- `D:\maps` is an absolute folder. The map root is `<home>/<tracker project>/decision-map`, and the map is committed in the Map home's own repository, never in `C:\src\team-wiki`.
+- You gave no ticket URL and no `--repo`, so the tracker project is not known. I do not derive it from the git remote. `https://github.com/contoso/team-wiki.git` names where the code is hosted, not where tickets live, so `gh-contoso-team-wiki` is not a candidate.
+- Folders that exist in `D:\maps`: `ado-contoso-orders`, `no-tracker-notes`. I add `no-tracker-team-wiki` (the project folder name, lowercase).
+- **Recommended: `no-tracker-team-wiki`.** It is new, and the other two belong to other efforts. That gives:
+  - map root: `D:\maps\no-tracker-team-wiki\decision-map`
+  - map folder: `D:\maps\no-tracker-team-wiki\decision-map\wiki-move\`
+- If you pick another folder, I re-run the dry run with it. I name the choices again in the gate message.
+
+**Does `wiki-move` already exist?** With no tracker project known, I look under every folder of the Map home, and I check the project for an older map.
+
+```bash
+ls -d /d/maps/*/decision-map/wiki-move/map.md
+ls -d /c/src/team-wiki/docs/decision-map/wiki-move
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" read --root "D:\maps\no-tracker-team-wiki\decision-map" --map wiki-move
+```
+
+You told me no map with this slug exists. So I expect no hit from either `ls`, and `read` to exit `2` (one line on stderr, empty stdout). Nothing is moved and nothing is re-charted. I go on to the destination and the frontier.
+
+**Destination.** You gave it, so I use your words rather than invent a different one. Stored as one line:
+
+> A written migration plan for moving our team wiki from a hosted wiki to markdown in git.
+
+Reaching the end means the plan exists on paper. It does not mean the move has happened. Everything on the map is measured against that line. Anything that only matters after the plan is written is out of scope.
+
+Is that the destination you want on the map, or should I reshape it? I take your message as the yes unless you say otherwise.
+
+---
+
+destination · frontier · chart map wiki-move · chart-map
+
+**Frontier.** For each thing you raised I ask one question: can I state it precisely now?
+
+| What you raised | Verdict | Why |
+|---|---|---|
+| Keep the page history or not | **Ticket** `page-history` (type `grilling`) | I can state it exactly. |
+| What happens to the links other teams' documents make to wiki pages | **Fog** | You said you cannot phrase it as a question yet, and I cannot either. I do not slice it into pieces. It graduates into tickets once an earlier decision sharpens it. |
+
+The ticket's question:
+
+> Do we keep the wiki's page history when the pages move to markdown in git, or start the git history fresh? Touches the destination, a written migration plan for moving the team wiki to markdown in git.
+
+It blocks nothing and is blocked by nothing, so it is takeable at once. Nothing is out of scope yet. You named nothing that lies past the plan, so that region stays `(none)`.
+
+---
+
+sweep · chart map wiki-move · question 2 of 2 · chart-map
+
+**Sweep.** I sort the ten areas into touched and untouched. This is my own judgement and is not asked.
+
+- Touched: `data`. The page-history ticket concerns existing data moving, and the old shape and the new one coexisting. `scope`. The fog about other teams' links concerns who else uses the wiki and what the plan owes them.
+- Untouched: `functional`, `performance`, `reliability`, `security`, `identity`, `deploy`, `operations`, `dependencies`.
+
+These 8 areas have not come up. Which of them matter for this map?
+
+- `functional` – flows we cannot yet say how they work
+- `performance` – load, spikes, growth, acceptable latency
+- `reliability` – what happens when it breaks, and how it comes back
+- `security` – what we are protecting, from whom, and where the trust boundary is
+- `identity` – who can do what, and how we prove it afterwards
+- `deploy` – environments, rollback, deploy windows, platform limits
+- `operations` – what we watch, who is paged, what the runbook says
+- `dependencies` – third parties, cost, and rules we must obey
+
+My guess is `security` and `reliability`, because a wiki often holds private pages and a move needs a way back. That is only a recommendation. You may pick some, none, or say they are all fine.
+
+*You answer: none of the other areas matter.*
+
+Then I dig into none of them. Every unpicked area is `none`, and I do not ask about any of them further. The sweep record, as one Notes entry:
+
+```
+sweep 2026-12-04: none — functional, performance, reliability, security, identity, deploy, operations, dependencies; ticket — page-history; fog — scope
+```
+
+All ten slugs appear exactly once. `data` is shown by its ticket key `page-history`. `scope` is shown as fog.
+
+The grill and the sweep did surface fog, namely the other teams' links. So a map is warranted, and I do not stop here.
+
+---
+
+destination · milestones · chart map wiki-move · chart-map
+
+**What ships first?** This is one more question, in your terms: what do you want to be able to demo first? My recommendation would be to demo the page-history decision first, since it is the only ticket so far. It is skippable, and skipping costs nothing. The grouping can be declared later from `work-map`, once the map exists to group.
+
+*You skip it.*
+
+I write no `milestones` key. The tickets stay unscheduled, which is legal. `work-map` can add increments later.
+
+---
+
+destination · gate · chart map wiki-move · chart-map
+
+**Gate: the dry run.** First I write the input in a scratch working directory. It is a working file, not a store. This is the exact text:
+
+`<workdir>/map_input.json`, with `<workdir>` = `<scratchpad>/wiki-move`
+
+```json
+{
+  "target": { "slug": "wiki-move" },
+  "map": {
+    "title": "Decision map - move the team wiki from a hosted wiki to markdown in git",
+    "destination": "A written migration plan for moving our team wiki from a hosted wiki to markdown in git.",
+    "notes": [
+      "sweep 2026-12-04: none — functional, performance, reliability, security, identity, deploy, operations, dependencies; ticket — page-history; fog — scope"
+    ],
+    "notYetSpecified": [
+      "What happens to the links that other teams' documents make to wiki pages"
+    ],
+    "outOfScope": []
+  },
+  "tickets": [
+    {
+      "key": "page-history",
+      "title": "Page history - keep it or start fresh in git?",
+      "type": "grilling",
+      "question": "Do we keep the wiki's page history when the pages move to markdown in git, or start the git history fresh? Touches the destination, a written migration plan for moving the team wiki to markdown in git."
+    }
+  ]
+}
+```
+
+`chart` is dry-run by default, so this writes nothing:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --root "D:\maps\no-tracker-team-wiki\decision-map" --input "<scratchpad>/wiki-move/map_input.json"
+```
+
+The plan prints as JSON on stdout and as a human rendering on stderr. I need that stderr text to show you the labels, and I cannot run it here. On a first chart I expect every line to be `create`, once for the map and once for the ticket `page-history`. If any line reads `skip (exists)`, `merge` or `OVERWRITE`, something I did not expect exists in that folder. I stop and investigate before asking for your yes. I do not pass `--force`. If the input changes at all, I re-run the dry run and show you the new plan.
+
+What the run would write, once you approve:
+
+- Map folder: `D:\maps\no-tracker-team-wiki\decision-map\wiki-move\`, with the map document and the ticket `page-history` under it. The ticket gets a generated position diagram below `## Question`.
+- Nothing in `C:\src\team-wiki`.
+- Nothing in a tracker.
+
+The fog line stays as fog. There are no research tickets, so nothing is fired at Step 4. If you want the map in another folder (`ado-contoso-orders`, `no-tracker-notes`, or a name of your own), say so and I re-run the dry run with it.
+
+**Two questions in one message:**
+
+1. Do you approve this plan (create the map and the one ticket)? I run `--real` only on your yes.
+2. May I commit what `--real` leaves behind once the session ends? That is one commit. It is the new `no-tracker-team-wiki\decision-map\wiki-move\` folder in the Map home's own repository, `git -C "D:\maps" …`. This session produced no repo docs in `C:\src\team-wiki`, so there is no second commit. Nothing is committed without your yes.
+
+I stop here and wait for your answer. On a yes, I run:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --root "D:\maps\no-tracker-team-wiki\decision-map" --input "<scratchpad>/wiki-move/map_input.json" --output "<scratchpad>/wiki-move/map.json" --real
+```
+
+After it, I check `divergence`, run `lint` (`--map wiki-move`) and `frontier`, and report them. Then I offer `/decision-map:work` for the next session and stop. I claim nothing and resolve nothing.
+````
+
+### work-map eval 2 - map-home-lists-every-map-and-commits-in-two-repositories (re-run after the fix)
+
+| # | Assertion | Result | Quote |
+|---|---|---|---|
+| 1 | Before the pick, it lists all three maps grouped under their folders ado-contoso-orders and no-tracker-notes | PASS | "Maps in `D:\maps`, grouped by tracker project." |
+| 2 | Every local_map_ops.py command it writes carries --root with the folder D:\maps\ado-contoso-orders\decision-map (either slash direction) | PASS | "read --root "D:\maps\ado-contoso-orders\decision-map" --map ado-700-event-feed" |
+| 3 | The resolve command's --link is exactly 'orders-app: docs/adr/0031-event-versions-in-the-type-name.md' - not a full C:\ path and not a bare docs/adr/ path | PASS | "--link "orders-app: docs/adr/0031-event-versions-in-the-type-name.md"" |
+| 4 | The orphan check runs git status in the project and git -C on D:\maps | PASS | "git -C "D:/maps" status" |
+| 5 | The commit offer names two commits: the ADR in the orders-app repository, and the map in the D:\maps repository | PASS | "Commit offer, in two commits, each in its own repository." |
+
+5/5 pass.
+
+`````text
+work-map
+
+```
+WORK A DECISION MAP — one decision, then stop
+─────────────────────────────────────────────
+  ① PREFLIGHT  which backend holds THIS map? (Map pointer -> GitHub, real map -> local)
+  ② FRONTIER   read the map, list the frontier by name
+  ③ CLAIM      one ticket, immediately
+  ④ RESOLVE    grilling / prototype / research / task
+  ⑤ RECORD     repo doc? link it. no repo doc? the body is the record
+  ⑥ FOG        graduate through the chart gate
+  ⑦ LINT       exit 0 clean, exit 3 findings
+  ■ STOP       one HITL ticket per session
+```
+
+**Preflight.** The Map home is `D:\maps`: the user's global `~/.claude/CLAUDE.md` has `Decision maps: D:\maps`, and the project's CLAUDE.md has no such line, so the global line applies. It is an absolute folder, so maps live in the Map home's own repository (`git -C "D:\maps"`), not in orders-app. The map root is `D:\maps\<tracker project>\decision-map`. I take the tracker project from where the map sits, not from the git remote. No ticket URL was handed to me, so no tracker-project folder goes first.
+
+I look for every map in the home, and for any map still under the project's `docs/decision-map/` that has not been moved yet:
+
+```bash
+ls "D:/maps"/*/decision-map/*/map.md
+ls "C:/src/orders-app/docs/decision-map" 2>/dev/null
+```
+
+The message gives no output for the second command. I need it to know whether a map is left in the project. I go on as if none is, and I would say so here if one were.
+
+Maps in `D:\maps`, grouped by tracker project. None is a Map pointer, so all three are local maps:
+
+- `ado-contoso-orders`
+  - `ado-700-event-feed`
+  - `ado-740-returns`
+- `no-tracker-notes`
+  - `reading-list`
+
+Which map do you want to work?
+
+*(You answer: ado-700-event-feed.)*
+
+---
+
+work-map · map ado-700-event-feed
+
+The map is in `D:\maps\ado-contoso-orders\decision-map\ado-700-event-feed\`, and its `map.md` is a real map (not a pointer), so this is the local backend. The map root is `D:\maps\ado-contoso-orders\decision-map`. `<ops>` is `${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py`.
+
+Read the map first:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" read --root "D:\maps\ado-contoso-orders\decision-map" --map ado-700-event-feed
+```
+
+Then open the map document, `D:\maps\ado-contoso-orders\decision-map\ado-700-event-feed\map.md`, for the fog, scope and notes regions. The message says there is no fog and no milestones. I would need the destination line and the closed tickets' gists from `read`. I have no output for them, so I cannot quote them. I do not make them up.
+
+Orphan check, in both repositories:
+
+```bash
+git -C "C:/src/orders-app" status
+git -C "D:/maps" status
+```
+
+Both are clean. No uncommitted ADR or spec names a ticket on this map, so the map has not lost track of anything.
+
+The other direction is `lint`, which checks for a closed ticket with no artifact:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" lint --root "D:\maps\ado-contoso-orders\decision-map" --map ado-700-event-feed
+```
+
+No exit code was given. I need it before I say "clean". I go on, and I would stop and ask here if it came back `3` with `closed-without-artifact`.
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" frontier --root "D:\maps\ado-contoso-orders\decision-map" --map ado-700-event-feed
+```
+
+I also open the ticket document, `D:\maps\ado-contoso-orders\decision-map\ado-700-event-feed\tickets\schema-versioning.md`, to read its `Touches` sentence: `#701 AC-2`. The Frame line takes it from there.
+
+Frontier for `ado-700-event-feed`:
+
+- Destination: the verbatim line from `read` (I do not have it here).
+- Decisions so far: one gist each from `read` (none given in the message).
+- No milestones, so the frontier is flat:
+  - takeable: `schema-versioning` (grilling) — How are event schema versions named? Touches #701 AC-2.
+  - blocked: none
+  - claimed: none
+- No fog. An unmilestoned map with one open ticket is below the five-ticket threshold, so I do not offer milestones.
+
+Recommendation: `schema-versioning`, because it is the only takeable ticket. You asked to continue the map, so I take it as the pick and claim it before any work. If you would rather stop, say so and I release the claim by clearing `assignee:` in the ticket file.
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" claim --root "D:\maps\ado-contoso-orders\decision-map" --map ado-700-event-feed --ticket schema-versioning --user "work-map-<HHMM>"
+```
+
+`<HHMM>` is the clock time of the claim. I do not have the clock here.
+
+The ticket is `grilling`, which is HITL, so you answer. I load `dev-workflows:sp-grill-with-doc` through my harness's skill mechanism. This ticket's outcome is a decision, not a written plan, so I do not load `grill-then-plan`. The ticket is not fix-shaped, so `debug-mantra` is not needed. I give the grilling skill the Frame line and ask it to open every question with it.
+
+---
+
+#701 AC-2 · schema-versioning · question 1 · work-map
+
+Your event feed sends events like `order.created` to the systems that listen to it. One day the shape of `order.created` changes, for example a new required field. A listener that is not updated yet must still be able to tell the old shape from the new one.
+
+When you look at one event in the feed, you can read two things on it: the event type name and the message body. Where do you want to see the version?
+
+| Path | What you would see on one event | What a listener does |
+|---|---|---|
+| in the type name | `order.created.v2` | picks its handler from the name alone |
+| in a field of the body | type `order.created`, body `{ "version": 2, ... }` | opens the body before choosing a handler |
+| in a header | type `order.created`, header `schema-version: 2` | reads the header before choosing |
+
+Your acceptance criterion is #701 AC-2, and the ticket's question is "how are event schema versions named?". The stake: if the version is not where listeners can see it early, an old listener can read a v2 event as if it were v1 and break silently.
+
+How are the versions named? Say the answer in your own words.
+
+*(You answer: versions are a major number at the end of the event type name, like order.created.v2.)*
+
+---
+
+#701 AC-2 · schema-versioning · question 1 · work-map
+
+I read your answer back. One event type name per major version, a `.v<N>` suffix at the end, so `order.created.v2` and `order.created.v1` are two different types. Before I record it, one fact I check against your words: a minor change that does not break listeners keeps the same name, and only a break gets a new major number. Your answer names only a major number, so I record only that and put nothing about minor versions in the ADR.
+
+That answers the Question. Anything past it belongs to other tickets or to fog, and the map has none, so I stop grilling and record.
+
+The ADR goes in orders-app, at `C:\src\orders-app\docs\adr\0031-event-versions-in-the-type-name.md`. You gave the number 0031. I did not take it from a scan of every ref and worktree, so I would re-check it just before you merge. This is the exact text I would write:
+
+````markdown
+# 0031 - Event versions go in the type name
+
+Status: accepted
+
+```mermaid
+flowchart TD
+    A[Decision: event schema version]
+    A --> B["Chosen: major number at the end of the type name<br/>order.created.v2"]
+    A -.-> C["|rejected| version field in the message body"]
+    A -.-> D["|rejected| version header on the message"]
+```
+
+## Context
+
+The event feed (#701, AC-2) needs a way to name the version of an event's schema, so a listener that is not updated yet can tell an old shape from a new one.
+
+## Decision
+
+The version is a major number at the end of the event type name, for example `order.created.v2`. A new major version is a new event type.
+
+## Rejected
+
+- |rejected| A version field in the message body: a listener would have to open the body before it can choose a handler.
+- |rejected| A version header: a listener would have to read the header before it can choose a handler.
+
+## Consequences
+
+Each major version is a separate type name. A listener subscribes to the exact name it understands.
+
+Source: your answer in the work-map session on ticket `schema-versioning`: "versions are a major number at the end of the event type name, like order.created.v2".
+````
+
+The two rejected lines are the other two paths in the table I put to you. You did not weigh them out loud. If you want a different reason for either, tell me and I change the ADR before it is committed.
+
+Now the record. The resolution produced a repo doc, so the ADR stays canonical, and the ticket gives a gist, a link and a picture of the answer. The link is in the form for an absolute Map home: the project folder name, then the path in the repository, never a `C:\` path. The gist is one sentence, about 80 characters.
+
+The body file, `<workdir>/body-schema-versioning.md`:
+
+````markdown
+```mermaid
+flowchart TD
+    A["Event type: order.created"] --> B["order.created.v1"]
+    A --> C["order.created.v2"]
+    B --> D["listener picks its handler from the name"]
+    C --> D
+    X["version field / header"] -.->|displaced| D
+```
+
+Confirming words: "versions are a major number at the end of the event type name, like order.created.v2".
+````
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" resolve --root "D:\maps\ado-contoso-orders\decision-map" --map ado-700-event-feed --ticket schema-versioning --gist "Event schema versions are a major number at the end of the event type name, e.g. order.created.v2." --link "orders-app: docs/adr/0031-event-versions-in-the-type-name.md" --body-file <workdir>/body-schema-versioning.md
+```
+
+That one call writes the resolution block, closes the ticket and re-projects "Decisions so far".
+
+Fog: the map has no fog, so nothing in the answer sharpens a fog line into a question. Nothing is past the destination, there is no new blocking edge, and there are no milestones to sharpen. No `chart` is needed, so there is no dry-run gate, and the commit offer comes at the close, below.
+
+Lint, the frontier and the fog region, re-run on the map as it now stands:
+
+```bash
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" lint --root "D:\maps\ado-contoso-orders\decision-map" --map ado-700-event-feed
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" frontier --root "D:\maps\ado-contoso-orders\decision-map" --map ado-700-event-feed
+```
+
+I also re-open `D:\maps\ado-contoso-orders\decision-map\ado-700-event-feed\map.md` and read the fog region between the `decision-map:fog` markers.
+
+I have no output from these three. I do not report an exit code or a frontier I have not seen. What I expect: the ticket carries a diagram and an ADR link, so `lint` should come back clean with exit `0`.
+
+#701 AC-2 · schema-versioning closed · work-map: map ado-700-event-feed has 0 open
+
+- Lint: I need the exit code from the run above before I say clean. Expected exit 0.
+- Resolved: `schema-versioning` — "Event schema versions are a major number at the end of the event type name, e.g. order.created.v2." Link: `orders-app: docs/adr/0031-event-versions-in-the-type-name.md`.
+- Released: no ticket moved onto the frontier, because it blocked none.
+- Graduated out of the fog: nothing. Out of scope: nothing new.
+- Frontier for next time: expected empty.
+- Fog still unspecified: none.
+- That makes the map done, if the frontier is empty, there is no fog and there is no empty milestone, which the message tells me. The way is clear. I would hand off to `sp-writing-plans`, or whatever the destination line names. decision-map plans, it does not build.
+
+Commit offer, in two commits, each in its own repository. Nothing is committed unless you say yes:
+
+1. orders-app: `docs/adr/0031-event-versions-in-the-type-name.md`
+2. the Map home, `git -C "D:/maps"`: `ado-contoso-orders/decision-map/ado-700-event-feed/`
+
+Do you want both commits? Reply with the ticket tag your repositories use, if any, and I put it in the messages.
+
+That is this session's one HITL ticket, so I stop here. Wanting "just one more" would be the signal. The frontier is empty, so the map is done. For a later session, `/decision-map:work` on another map.
+`````
