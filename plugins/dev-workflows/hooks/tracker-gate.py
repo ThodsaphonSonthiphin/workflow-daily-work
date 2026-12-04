@@ -419,7 +419,9 @@ def install(home):
     if os.path.exists(path):
         with open(path, encoding="utf-8-sig") as fh:
             settings = json.load(fh)
-        shutil.copyfile(path, path + ".bak-tracker-gate")
+        backup = path + ".bak-tracker-gate"
+        if not os.path.exists(backup):
+            shutil.copyfile(path, backup)
     pre = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
     found = [i for i, e in enumerate(pre) if is_gate_entry(e)]
     if found:
@@ -428,9 +430,11 @@ def install(home):
             del pre[i]
     else:
         pre.append(user_entry())
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+    tmp = path + ".tmp-tracker-gate"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(settings, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
+    os.replace(tmp, path)
     print(f"tracker gate installed: {dest}; one PreToolUse entry in {path}. "
           "Restart Claude Code (or review it in /hooks) for it to take effect.")
     return 0

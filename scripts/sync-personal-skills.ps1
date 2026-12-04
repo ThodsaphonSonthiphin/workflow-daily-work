@@ -124,13 +124,6 @@ Write-Host ''
 Write-Host "${tag}skipped $($skipped.Count) personal skill(s) not in this repo (left untouched):"
 ($skipped | Sort-Object) -join ', ' | ForEach-Object { Write-Host "  $_" }
 
-# 3b. The tracker gate hook travels with the skills (ADR 0459)
-if ($DryRun) {
-  Write-Host "${tag}would install the tracker gate (scripts/install-tracker-gate.ps1)"
-} else {
-  & (Join-Path $PSScriptRoot 'install-tracker-gate.ps1')
-}
-
 # 4. Self-check: no unresolved plugin-root pointer should remain in synced skills
 $bad = $synced | ForEach-Object {
   $d = Join-Path $PersonalSkills $_.Skill
@@ -143,4 +136,19 @@ if ($bad) {
   $bad | ForEach-Object { Write-Host "  $($_.FullName)" }
 } else {
   Write-Host "self-check: no unresolved plugin-root pointer in synced skills - OK"
+}
+
+# 5. The tracker gate hook travels with the skills (ADR 0459). Last, so the report above
+#    always prints; it installs only into the real home (the default -PersonalSkills).
+$defaultPersonal = (Resolve-Path (Join-Path $env:USERPROFILE '.claude\skills')).Path
+if ($PersonalSkills -ne $defaultPersonal) {
+  Write-Host "${tag}skipped the tracker gate (custom -PersonalSkills: $PersonalSkills)"
+} elseif ($DryRun) {
+  Write-Host "${tag}would install the tracker gate (scripts/install-tracker-gate.ps1)"
+} else {
+  try {
+    & (Join-Path $PSScriptRoot 'install-tracker-gate.ps1')
+  } catch {
+    Write-Host "WARNING: the tracker gate was not installed: $($_.Exception.Message). Run scripts/install-tracker-gate.ps1." -ForegroundColor Yellow
+  }
 }

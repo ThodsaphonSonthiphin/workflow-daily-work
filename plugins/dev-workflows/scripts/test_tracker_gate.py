@@ -577,6 +577,9 @@ def test_install_copies_the_script_and_adds_one_entry(tmp_path):
     hook = tg.user_entry()["hooks"][0]
     assert tg.user_entry()["matcher"] == "Bash|PowerShell"
     assert hook["onFailure"] == "block" and hook["shell"] == "powershell"
+    assert hook["command"] == 'python -I "$env:USERPROFILE\\.claude\\hooks\\tracker-gate.py"'
+    assert hook["timeout"] == 30
+    assert hook["type"] == "command"
 
 
 def test_install_twice_keeps_one_entry_and_the_rest(tmp_path):
@@ -601,6 +604,27 @@ def test_install_replaces_an_old_gate_entry_in_place(tmp_path):
         {"hooks": {"PreToolUse": [old, last]}}), encoding="utf-8")
     s = _install(tmp_path)
     assert s["hooks"]["PreToolUse"] == [tg.user_entry(), last]
+
+
+def test_install_collapses_duplicate_gate_entries_and_keeps_the_other(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    gate_a = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python a/tracker-gate.py"}]}
+    other = {"matcher": "Edit", "hooks": [{"type": "command", "command": "echo x"}]}
+    gate_b = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python b/tracker-gate.py"}]}
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps(
+        {"hooks": {"PreToolUse": [gate_a, other, gate_b]}}), encoding="utf-8")
+    s = _install(tmp_path)
+    assert s["hooks"]["PreToolUse"] == [tg.user_entry(), other]
+
+
+def test_install_keeps_the_first_backup_across_installs(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    original = {"permissions": {"defaultMode": "auto"}}
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps(original), encoding="utf-8")
+    _install(tmp_path)
+    _install(tmp_path)
+    backup = tmp_path / ".claude" / "settings.json.bak-tracker-gate"
+    assert json.loads(backup.read_text(encoding="utf-8")) == original
 
 
 def test_plugin_hooks_json_registers_the_gate():
