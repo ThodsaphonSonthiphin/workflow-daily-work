@@ -65,7 +65,7 @@ ticket's **Task table** file in the runbook home (Stage 1, ADR 0455).
 Run this once at the start of every call:
 
 ```powershell
-python -I -c "import json,os,sys; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=json.dumps(s.get('hooks',{})); p=[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]=='dev-workflows']; sys.exit(0 if 'tracker-gate.py' in h or p else 1)"
+python -I -c "import json,os,sys; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=json.dumps(s.get('hooks',{})); p=[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]=='dev-workflows']; sys.exit(0 if ('tracker-gate.py' in h or p) and not s.get('disableAllHooks') else 1)"
 ```
 
 Exit 0: go on. Any other exit: stop and say "The tracker gate is not installed: run
@@ -305,20 +305,30 @@ ticket's text for it changed. Keep this shape exactly; the tracker gate reads it
 | L-1 | A code is inactive when either source flag says so | `t3` | |
 | Spec-3 | Optional refresh from the live API | | `12-api-refresh` |
 | Env: UAT | Do the work again in UAT | not needed | |
-| Env: Production | Do the work again in Production | `e1` | |
+| Env: Production | Do the work again in Production | `12-production` | |
 ```
 
 - **Line**: `AC-n`, `L-n`, `Spec-n` or `Env: <environment>`, with the locator of section
   "What it asks". `Spec-n` is item n of the numbered spec in the ticket's description
   (locator `#12 description item 3`). **What the ticket asks**: quoted as written, no `|` in it.
 - **Task**: one or more backticked keys - the `key` each Task gets in the create run's input
-  - or `not needed`, only on an `Env:` line (a recorded decision).
+  - or `not needed`, only on an `Env:` line (a recorded decision). An `Env:` line's key is
+  `<ticket id>-<environment>` (`12-production`), so keys stay unique when one Environment
+  Story run serves several tickets. Once the Task exists, its id follows its key in the same
+  cell - `` `t4` #480 `` - written from `backlog_result.json` right after the create run and
+  committed; the gate reads only the backticked key.
 - **Waits on**: the backticked key of the Decision ticket that must close first - at the
   briefing, the key this skill hands `chart-map` (`<child id>-<short name>`, Stage 2). Every
   group 1 and group 2 point is the Waits on of the lines it touches; an `Env:` line nobody
   can decide yet waits on a Decision ticket too.
 - A line is complete when it has a Task and waits on nothing. While any line is not complete,
   no tracker item for the ticket's work is created: the tracker gate stops the run.
+- **A ticket whose Tasks already exist** (work started before the Task table): write the
+  table from them - each line names the existing Task's key you give it and its id
+  (`` `t1` #480 ``). Create nothing again.
+- **A ticket that is itself a Task**: every line names the ticket itself - key
+  `<ticket id>` and its id (`` `480` #480 ``); nothing is created, and the do stage starts
+  from the ticket.
 
 Show a rule with logic the way the project asks for it (some projects fix a flowchart
 shape in their `CLAUDE.md` / `AGENTS.md` - follow it). Print no check table and no verdict.
@@ -434,13 +444,14 @@ Say the kind with the proposal, in the same question: "#195 is click work (a flo
 portal) - load `guide-and-verify`?" The person may correct the kind.
 
 **Start from a Task (ADR 0460).** Do and verify starts only from a Task that exists on the
-tracker and is named in the Task table. When the table is not complete, say which lines are
-not and propose the plan instead. When the Tasks are not created yet, offer
-`ado-create-work-items` (GitHub: `github-create-issues`) first: one item per Task key of the
-table, `key` as the table writes it, under the ticket (`"parent": {"id": <ticket>}`; GitHub:
-`"parent": <issue>`), and for an `Env:` line the Environment Story Task that
-`guide-and-verify` drafts. The tracker gate checks that run. Then name the Task the work
-starts from: "#195 Task #480 (`t4`) - click work, load `guide-and-verify`?"
+tracker and is named in the Task table. When the table is not complete, say which lines are not
+and propose the plan instead. When a key in the table has no id beside it (its Task is not
+created yet), offer `ado-create-work-items` (GitHub: `github-create-issues`) first: one item
+per Task key of the table, `key` as the table writes it, under the ticket
+(`"parent": {"id": <ticket>}`; GitHub: `"parent": <issue>`), and for an `Env:` line the
+Environment Story Task that `guide-and-verify` drafts. The tracker gate checks that run. After
+the run, write each new id beside its key in the table and commit it. Then name the Task the
+work starts from: "#195 Task #480 (`t4`) - click work, load `guide-and-verify`?"
 
 **Before loading, write the row list** - the rows of 4.1 (`AC-1`, `L-1` …), quoted as
 written. Then hand the loaded skill four things:
