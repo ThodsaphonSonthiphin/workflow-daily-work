@@ -1,7 +1,7 @@
 {
   "name": "ado-backlog",
   "displayName": "ADO Backlog Toolkit",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Turn findings from any input into an Azure DevOps backlog: extract -> triage -> classify (by your project's process) -> create (dry-run gated) -> write ticket links back. Composable: each step is its own skill, plus a one-shot orchestrator.",
   "author": {
     "name": "ThodsaphonSonthiphin",

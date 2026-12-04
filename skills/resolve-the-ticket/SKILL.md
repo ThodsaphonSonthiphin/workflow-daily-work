@@ -472,6 +472,13 @@ says "I don't agree"`. A part the test does not state is a part that differs. Do
 a test to fit: "close enough" is how a rule with no test gets resolved. A **told** row gets
 the same three questions - ask the user what state, what event and what result they tested.
 
+**A row that says someone has no access** ("neither X nor Y has SELECT on T", "only Z can
+read it"): its Then is "no path", not "no grant". So the test also lists who can obtain the
+login of every principal that has the access - the readers of its password, key or token (a
+vault's secret readers, an app's secrets, a CI variable). A test that reads only the grants
+inside the system proves the direct path: the row is `no test - Then differs: the credential
+path was not read` (ADR 0437).
+
 When what was built differs from the ticket under a written decision (**Differs**, below),
 compare the test with the row as the decision states it; when all three parts match and
 the test passes, the row is `pass - differs by decision <id> (<locator>)`, the locator being the
@@ -630,6 +637,15 @@ of that kind - then record the check with them (4.6), then print them all:
 > L-4 has no test - load `generating-test-cases` for its case?
 > #297 is still New - go on to #297, or say it stays open on purpose?
 > OE-0: no step says what the next environment needs - load `guide-and-verify` to classify the runbook, or say this ticket has no work in other environments?
+
+**Moving a gap's work to another ticket** (ADR 0438). Propose it only when all four hold, and
+say each one with its evidence: (1) this ticket's work did not cause it; (2) it cannot be fixed
+in the systems this ticket changes; (3) no open ticket covers it - read the board first, and
+when one does, the work becomes a line on that ticket, not a new one; (4) a named owner
+accepts it. Then one new ticket, created through the tracker skill on the person's yes, and the
+row reads `pass - differs by decision <id>` only after the owner accepts; until then it keeps
+its result. Any of the four fails: the work stays here, or the person records the risk as
+accepted, by name, in a decision.
 
 Then ask about them one at a time, in the order of the table. On a yes: load the named
 skill through your harness's mechanism and hand it the row and what you read; for a stale

@@ -75,6 +75,7 @@ persisting anything.
 $env:AZDO_ORG     = "Cartagena365"   # or rely on the JSON / already-set env
 $env:AZDO_PROJECT = "GlassHull"
 $env:AZDO_DRY_RUN = "true"
+$env:UseAppHost   = "false"   # no apphost .exe: on Windows a fresh one can be refused ("Access is denied") (ADR 0439)
 dotnet run "${CLAUDE_PLUGIN_ROOT}/scripts/create-backlog.cs" -- "<path>/backlog_input.json"
 ```
 
@@ -95,6 +96,7 @@ then flip the gate to `false`:
 
 ```powershell
 $env:AZDO_DRY_RUN  = "false"
+$env:UseAppHost   = "false"
 $env:BACKLOG_RESULT = "<your-working-dir>/backlog_result.json"
 dotnet run "${CLAUDE_PLUGIN_ROOT}/scripts/create-backlog.cs" -- "<path>/backlog_input.json"
 ```
@@ -134,3 +136,6 @@ skips this step.
   and the JSON path in double quotes.
 - Console is cp1252; the .cs program emits ASCII status lines, so output is safe.
   (The bundled Python scripts force UTF-8 for source dumps / writeback.)
+- `dotnet run` builds an apphost `.exe` under `%TEMP%\dotnet\runfile\` unless `UseAppHost`
+  is `false`; a managed PC can refuse to start that `.exe` ("Access is denied") and nothing
+  reaches Azure DevOps. Both runs above set `$env:UseAppHost = "false"`, as the test does (ADR 0439).
