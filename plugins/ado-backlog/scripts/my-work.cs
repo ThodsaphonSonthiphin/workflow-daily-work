@@ -149,7 +149,7 @@ foreach (string project in tickets.Select(t => t.Project).Distinct())
                 hasAttr ? Util.Str(a, "timeFrame") : ""));
         }
     }
-    catch (HttpRequestException) { /* a project with no team iterations: no sprint column, no sprint line */ }
+    catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { /* a project with no team iterations: no sprint column, no sprint line */ }
     sprints[project] = list;
 }
 Sprint? CurrentSprint(string project) => sprints[project].FirstOrDefault(s => s.TimeFrame == "current");
@@ -177,6 +177,7 @@ if (jsonOut)
             next = NextSprint(p)?.Name,
             nextStarts = NextSprint(p)?.Start?.ToString("yyyy-MM-dd"),
         } : null),
+        requests = src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
     };
     Console.WriteLine(JsonSerializer.Serialize(json, Util.JsonOptions));
     return;
@@ -191,6 +192,7 @@ interface ISource
     Task<string> AdoPostAsync(string key, string pathAndQuery, object body);
     Task<string> AdoGetAsync(string key, string pathAndQuery);
     Task<string> GhAsync(string key, params string[] ghArgs);   // throws GhUnavailableException
+    IReadOnlyList<(string Key, string Path, string Body)> Requests { get; }
 }
 
 sealed class LiveSource : ISource
@@ -198,6 +200,9 @@ sealed class LiveSource : ISource
     readonly HttpClient http;
     readonly string baseUrl;
     LiveSource(HttpClient http, string baseUrl) { this.http = http; this.baseUrl = baseUrl; }
+
+    static readonly (string Key, string Path, string Body)[] NoRequests = [];
+    public IReadOnlyList<(string Key, string Path, string Body)> Requests => NoRequests;   // records nothing
 
     public static async Task<LiveSource> CreateAsync(string baseUrl, string? pat)
     {
@@ -251,18 +256,32 @@ sealed class FixtureSource : ISource
 {
     readonly string dir;
     public FixtureSource(string dir) { this.dir = dir; }
+    static readonly JsonSerializerOptions Recorded = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };   // readable bodies, no >
+    public List<(string Key, string Path, string Body)> Requests { get; } = new();
+    IReadOnlyList<(string Key, string Path, string Body)> ISource.Requests => Requests;
 
     string Read(string key)
     {
         string path = Path.Combine(dir, key + ".json");
-        if (!File.Exists(path)) throw new HttpRequestException($"fixture file missing: {path}");
+        if (!File.Exists(path)) throw new HttpRequestException($"fixture file missing: {path}", null, System.Net.HttpStatusCode.NotFound);
         return File.ReadAllText(path, Encoding.UTF8);
     }
 
-    public Task<string> AdoPostAsync(string key, string pathAndQuery, object body) => Task.FromResult(Read(key));
-    public Task<string> AdoGetAsync(string key, string pathAndQuery) => Task.FromResult(Read(key));
+    public Task<string> AdoPostAsync(string key, string pathAndQuery, object body)
+    {
+        Requests.Add((key, pathAndQuery, body is null ? "" : JsonSerializer.Serialize(body, Recorded)));
+        return Task.FromResult(Read(key));
+    }
+
+    public Task<string> AdoGetAsync(string key, string pathAndQuery)
+    {
+        Requests.Add((key, pathAndQuery, ""));
+        return Task.FromResult(Read(key));
+    }
+
     public Task<string> GhAsync(string key, params string[] ghArgs)
     {
+        Requests.Add((key, "gh " + string.Join(" ", ghArgs), ""));
         string down = Path.Combine(dir, "gh-unavailable.txt");
         if (File.Exists(down)) throw new GhUnavailableException(File.ReadAllText(down, Encoding.UTF8).Trim());
         return Task.FromResult(Read(key));
@@ -434,6 +453,6 @@ static class Util
     public static async Task EnsureOk(HttpResponseMessage resp, string what)
     {
         if (resp.IsSuccessStatusCode) return;
-        throw new HttpRequestException($"{what} failed ({(int)resp.StatusCode} {resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}");
+        throw new HttpRequestException($"{what} failed ({(int)resp.StatusCode} {resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}", null, resp.StatusCode);
     }
 }

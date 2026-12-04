@@ -52,3 +52,16 @@ def test_reads_tickets_links_blockers_and_sprints(board):
     assert board["predecessors"]["394"] == [395]
     assert board["blockers"]["460"] == {"id": 460, "title": "Release develop to Staging", "state": "Active", "owner": "Lead One"}
     assert board["sprints"]["Acme"] == {"current": "Sprint 3", "endsIn": 0, "next": "Sprint 4", "nextStarts": "2026-12-07"}
+
+
+def test_fixture_run_records_the_requests_it_makes(board):
+    by_key = {r["key"]: r for r in board["requests"]}
+    wiql = by_key["wiql-mine"]
+    assert wiql["path"] == "/_apis/wit/wiql?api-version=7.1"
+    assert "[System.AssignedTo] = @Me" in wiql["body"]
+    assert "[Microsoft.VSTS.Common.ClosedDate] >= @Today - 30" in wiql["body"]
+    links = by_key["links"]["body"]
+    assert "System.LinkTypes.Hierarchy-Forward" in links and "System.LinkTypes.Dependency-Reverse" in links
+    assert "MODE (MustContain)" in links
+    assert by_key["batch-mine"]["path"] == "/_apis/wit/workitemsbatch?api-version=7.1"
+    assert by_key["iterations-acme"]["path"] == "/Acme/_apis/work/teamsettings/iterations?api-version=7.1"
