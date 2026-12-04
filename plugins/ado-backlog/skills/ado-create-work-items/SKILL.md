@@ -83,10 +83,16 @@ The gate is a PreToolUse hook that checks the real run (Step 2) before it starts
 0454-0458). It stops the run, with the reason, when the ticket's Task table
 (`<runbook home>/<tracker project>/task-tables/ado-<id>.md`) has a line with no Task, when a
 Decision ticket for the ticket is still open, or when an item's `key` is not named in the
-table. So every item's `key` is the key its Task table names, the input names its ticket
-(`"parent": {"id": <ticket>}`, or `source` on an Environment Story item), and a run that
-names no ticket is stopped. A deny names what the plan still lacks: go back to the plan, do
-not work around it - a direct REST, `az boards` or `gh issue create` call is stopped too.
+table. So every item's `key` is the key its Task table names, and every item names its ticket: under
+`"parent": {"id": <ticket>}` (a parent created in this same run does not count), or with
+`source` on an Environment Story item. One item that names no ticket stops the whole run.
+A direct REST, `az boards` or `gh issue create` call is stopped too.
+
+A deny says which kind it is. Reasons that start with `#<n>:` are the plan's - no Task table,
+a line with no Task or waiting on a Decision ticket, `not needed` outside an `Env:` line, an
+open Decision ticket, a key the table does not name: go back to the plan stage of ticket
+`#<n>`, never work around it. Any other reason is the run's - no ticket named, no input file,
+no tracker project, no `Runbooks:` line, no items: fix the input or the command and run again.
 
 ## Step 1 — DRY RUN (default; creates nothing)
 
@@ -137,7 +143,8 @@ The script prints
 (`key` → `id` / `url` / `type` / `title`). Failures are recorded per-item with an
 `error` field instead of an `id`, so a partial run is visible rather than silent.
 The tracker gate checks this run before it starts (Step 0). A deny creates nothing: relay its
-reason, and the next step is the plan stage of the ticket it names.
+reason; a `#<n>:` reason sends you to the plan stage of ticket `#<n>`, any other reason to the
+input or the command (Step 0 says which is which).
 
 ## After creating — verify
 

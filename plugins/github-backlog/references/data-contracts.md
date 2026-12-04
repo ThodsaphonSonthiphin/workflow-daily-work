@@ -71,7 +71,7 @@ through all three files so issue links can be written back to the right row.
 |---|---|---|
 | `owner` / `repo` | yes* | *Overridden by `GH_OWNER` / `GH_REPO` env vars if set. |
 | `milestone` | yes | Name of the batch milestone. Created if it doesn't exist. |
-| `parent` | yes** | **For the tracker gate (dev-workflows, ADR 0457): the issue number of the ticket whose Tasks these are. The script ignores it; the gate stops a run with no `parent` and no item `source`. |
+| `parent` | yes** | **For the tracker gate (dev-workflows, ADR 0457): the issue number of the ticket whose Tasks these are. The script ignores it; an item with no `source` needs it, and one item that names no ticket stops the whole run. github-create-issues asks for it when the input lacks it. |
 | `items[].source` | no | The issue number of the ticket an Environment item carries (guide-and-verify). The gate checks the item's `key` on an `Env:` line of that ticket's Task table. |
 | `items[].key` | yes | Threads back to `findings.json` and into the result. |
 | `items[].title` | yes | Issue title. Self-contained — readable without opening. |

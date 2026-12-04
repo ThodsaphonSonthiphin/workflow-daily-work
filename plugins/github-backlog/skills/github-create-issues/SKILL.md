@@ -50,9 +50,17 @@ then restart Claude Code."
 The gate checks the real run (Step 2): the input names its ticket with a top-level
 `"parent": <issue number>` (or `source` on an Environment item), the ticket's Task table
 (`<runbook home>/gh-<owner>-<repo>/task-tables/gh-<n>.md`) has a Task on every line, no
-Decision ticket for it is open, and every item's `key` is named in the table. Otherwise the
-run is stopped with the reason, and so is a direct `gh issue create`. A deny creates
-nothing: go back to the plan stage of the ticket it names.
+Decision ticket for it is open, and every item's `key` is named in the table. A direct
+`gh issue create` is stopped too.
+
+**Write `parent` before the real run.** When `github_backlog_input.json` has no top-level
+`parent`, ask which issue these issues are the Tasks of, and add `"parent": <issue number>`
+to the input (the script ignores it; the gate reads it). An item that names no ticket stops
+the whole run.
+
+A deny creates nothing. Reasons that start with `#<n>:` are the plan's: go back to the plan
+stage of issue `#<n>`. Any other reason is the run's - no ticket named, no input file, no
+tracker project, no `Runbooks:` line, no items: fix the input or the command and run again.
 
 ## Step 1 — VISUAL DRY-RUN (creates nothing)
 

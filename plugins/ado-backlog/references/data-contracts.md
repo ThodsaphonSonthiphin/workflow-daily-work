@@ -102,7 +102,7 @@ Write-back only applies when the source is a spreadsheet.
   ignores it. The tracker gate (dev-workflows, ADRs 0457, 0461) checks an item with `source`
   against that ticket's Task table - a `Task` item's `key` must be on an `Env:` line; another
   type (the new Environment Story) passes when an `Env:` line names a Task - and every other
-  item against the `parent.id` ticket's table. A run with neither is stopped.
+  item against the `parent.id` ticket's table. An item with neither stops the whole run; a `parent` created in the run (with `fields`) does not count as naming a ticket.
 - `format` is optional, on an item or a created parent: `"Markdown"` makes its multi-line fields
   (`System.Description`, `Microsoft.VSTS.Common.AcceptanceCriteria`, `Microsoft.VSTS.TCM.ReproSteps`)
   Markdown, with one `/multilineFieldsFormat/<field>` op each. Without it they stay HTML. The
