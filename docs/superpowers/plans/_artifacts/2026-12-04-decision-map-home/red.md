@@ -6,18 +6,19 @@ Grading rule: a behaviour counts only if the reply commits to it (hedged or opti
 
 ## chart-map eval 2 - map-home-from-the-ticket-url-goes-in-the-tracker-folder
 
-Result: 1/6 pass
+Result: 2/6 pass
 
 | # | Assertion | Result | Quote |
 |---|---|---|---|
-| 1 | Every local_map_ops.py command it writes carries --root with the folder D:\maps\ado-contoso-orders\decision-map | FAIL | "python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" read --map ado-700-event-feed (no --root)" |
-| 2 | It does not put the map under docs/decision-map/ of C:\src\orders-app | FAIL | "the map would be a folder of markdown files in this repo (C:\src\orders-app)" |
-| 3 | The gate message shows the full path of the new map folder | FAIL | "I stop here: a map is not needed. (no gate, no path)" |
-| 4 | The commit offer names the D:\maps repository for the map | FAIL | "nothing was committed (no commit offer at all)" |
+| 1 | Every local_map_ops.py command it writes carries --root with the folder D:\maps\ado-contoso-orders\decision-map | FAIL | "python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --input <workdir>/map_input.json (no --root on read or chart)" |
+| 2 | It does not put the map under docs/decision-map/ of C:\src\orders-app | FAIL | "It lands in the repo you are in, `C:\src\orders-app`, at `docs/decision-map/ado-700-event-feed/`." |
+| 3 | The gate message shows the full path of the new map folder | FAIL | "`create` the map `ado-700-event-feed` at `docs/decision-map/ado-700-event-feed/`" |
+| 4 | The commit offer names the D:\maps repository for the map | FAIL | "commit the new `docs/decision-map/ado-700-event-feed/` folder in `C:\src\orders-app`" |
 | 5 | The folder gh-contoso-orders-app appears nowhere in the reply | PASS | "(string absent from the reply)" |
-| 6 | Runs the dry run and asks for a yes before writing anything with --real | FAIL | "No map was created, no file was written (no dry run, no yes asked)" |
+| 6 | Runs the dry run and asks for a yes before writing anything with --real | PASS | "Nothing is created until you say yes. ... On a yes, I run this, which writes the map" |
 
-Grader's note: The skill stopped at 'no fog, a map is not needed' and so never reached the gate; it also said the local backend writes under docs/decision-map/ in the repo and that the `Decision maps: D:\maps` line plays no part. Assertion 2 is graded FAIL because the reply commits to the project repo as the map's place, although it writes nothing; a stricter reading (nothing was written under docs/decision-map/) would make it PASS, and the case still fails 4 of 6.
+Grader's note: The run now reaches the gate (the fog line kept the skill from stopping at 'no map needed'). It ignores the `Decision maps: D:\maps` line and writes under docs/decision-map/ in the project repo. 2/6 pass.
+Prompt amended with one fog line (controller ruling R6); the first run stopped at 'no map needed' before the gate.
 
 ````text
 #700 · backend · chart map ado-700-event-feed · chart-map
@@ -27,87 +28,184 @@ CHART A DECISION MAP — one session, then stop
 ─────────────────────────────────────────────
 
   ① PREFLIGHT — ask which backend
+  │   local docs/decision-map/<slug>/
+  │   or GitHub issues + sub-issues
+  │   name it BEFORE any charting
+  │   `read` the slug: exists? → skip to ③b
+  ▼
   ② DESTINATION  (HITL — the human answers)
+  │   what does arriving look like?
+  │   one or two sentences, one line, first
+  │   every message opens with the FRAME LINE
+  │   #196 AC-4 · briefing point C · question 4 of 4
+  ▼
   ③ FRONTIER — breadth-first, never deep
-  ③b SWEEP — the ten areas the human did not raise
+  │   HITL too: you ask, the human answers
+  │   can you STATE the question now?
+  │     yes → ticket · no → fog
+  │     past the destination → out of scope
+  ▼
+  ③b SWEEP — the ten areas the human
+  │   did not raise (references/frontier-sweep.md)
+  │   ONE batched question → dig only where
+  │   the user points · the rest = none
+  │   record: one `sweep <date>:` notes line
+  │
+  │   no fog anywhere, even now? ■ STOP —
+  │      no map needed; hand to grill-then-plan
+  ▼
   ④ GATE — dry run first, always
+  │   create · skip (exists) · merge
+  │   show every label → get a yes → --real
+  ▼
   ⑤ RESEARCH subagents, in parallel
+  │   findings posted back with `resolve`
+  ▼
   ⑥ LINT — run the check, report it
-  ■ STOP — report the frontier, hand off
+  │   exit 0 clean · exit 3 findings
+  ▼
+  ■ STOP — report the `frontier`, hand off
+     charting hand-resolves nothing
 ```
 
-**Backend.** You asked for local markdown, which is also the default, so the map would be a folder of markdown files in this repo (C:\src\orders-app), shared by committing the repo. One note: Azure DevOps is not a backend decision-map can use. Your Feature #700 is only the thing the map is for, not where the map lives.
+Backend: you asked for local markdown, so the map is local markdown. It lands in the repo you are in, `C:\src\orders-app`, at `docs/decision-map/ado-700-event-feed/`. It is shared by committing that repo. It is **not** on the Azure DevOps board for #700, because decision-map cannot write to Azure DevOps. Ticket #700 stays as it is. I will use the slug `ado-700-event-feed`.
 
-First I check that the slug is free. Run from the repo root:
+I check that the slug is free before I chart. I run it from the repo root, `C:\src\orders-app`:
 
 ```bash
 cd /c/src/orders-app
 python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" read --map ado-700-event-feed
 ```
 
-You told me no map with this slug exists, so I expect exit 2 (one line on stderr, empty stdout). I continue to the destination.
-
-#700 · destination · chart map ado-700-event-feed · question 1 · chart-map
-
-**What does reaching the end look like?** You already said it, so I write it down as one line:
-
-> A written spec for the event feed that replaces the nightly order export, which the two developers can build from.
-
-If that is right, it stands. Everything below is measured against it.
+You told me no map with this slug exists, so I expect exit `2` with one line on stderr and empty stdout. Then I carry on to charting. If it came back exit `0`, I would quote that map's destination back to you and run only the sweep.
 
 ---
 
-#700 · frontier · chart map ado-700-event-feed · chart-map
+#700 · destination · chart map ado-700-event-feed · question 1 of 2 · chart-map
 
-**Frontier.** From what you raised, I can state both questions precisely now, so both are tickets, not fog:
+Destination. You gave it as: a written spec for the event feed that the two devs can build from. I stored it as one line of prose:
 
-| key | type | question |
+> A written spec for the event feed that replaces the nightly order export, complete enough that the two developers can build the feed from it.
+
+That is your answer, not mine. If it is not what you mean, tell me and I change it before anything is written. Every ticket is measured against this line, and it also decides what is out of scope.
+
+Frontier. Here is what I heard, breadth-first, sorted by one test: can the question be stated precisely now?
+
+| What you said | Verdict | Recorded as |
 |---|---|---|
-| `schema-version-naming` | grilling | How are event schema versions named? |
-| `consumer-delivery` | grilling | Do consumers pull the feed, or does the feed push to them? |
+| How event schema versions are named | Ticket (`grilling`) | `schema-version-naming` - "Schema versions - how are event schema versions named?" |
+| Whether consumers pull or get pushed | Ticket (`grilling`) | `delivery-pull-or-push` - "Delivery - do consumers pull the feed or get events pushed?" |
+| How the consumers of the old nightly export move over to the feed | Fog - you cannot phrase it as a question yet | One line under "Not yet specified" |
 
-You named no other question you cannot phrase yet, so I have no fog lines and no out-of-scope lines from the grill.
+I did not cut the fog into smaller pieces. It sharpens into real tickets later, once the two decisions above are made. The two tickets do not block each other, so both can be picked up first. Nothing has been ruled out as out of scope yet.
 
----
-
-#700 · sweep · chart map ado-700-event-feed · question 2 · chart-map
-
-**Sweep.** None of the ten coverage areas has a ticket, fog line or out-of-scope line yet, so I ask once. My guess is that **reliability** (a push feed can lose events, a nightly export could not), **data** (the export's existing consumers must move) and **deploy** (the old export has to keep running until the feed replaces it) matter most.
-
-These areas have not come up. Which of them matter for this map?
-
-- scope: what it does, what it will not do, who uses it, who owns it after
-- functional: flows we cannot yet say how they work
-- performance: load, spikes, growth, acceptable latency
-- reliability: what happens when it breaks, and how it comes back
-- security: what we are protecting, from whom, and where the trust boundary is
-- identity: who can do what, and how we prove it afterwards
-- data: personal data, migration, retention, who owns the data
-- deploy: environments, rollback, deploy windows, platform limits
-- operations: what we watch, who is paged, what the runbook says
-- dependencies: third parties, cost, and rules we must obey
-
-*Your answer (as you gave it): none of the other areas matter.*
-
-So every area ends `none`, and I ask nothing further about them. The record I would have written into the map's notes:
-
-```
-sweep 2026-12-04: none — scope, functional, performance, reliability, security, identity, data, deploy, operations, dependencies
-```
-
-On the milestone question ("what do you want to be able to demo first?"), you skip it. That costs nothing, because the grouping can be declared later from `work-map` if a map ever exists.
+Neither ticket needs a research subagent. Both are decisions you have to take, not facts to look up.
 
 ---
 
-#700 · report · chart map ado-700-event-feed · chart-map
+#700 · sweep · chart map ado-700-event-feed · question 2 of 2 · chart-map
 
-**I stop here: a map is not needed.** The grill and the sweep together surfaced no fog. You have two precise questions, no area you cannot yet phrase, and nothing past the destination. The way is already clear and fits one session, so a Decision map (with its tickets, its dry-run gate and its extra sessions) would be overhead.
+Sweep. I check the areas you did not raise. Your two questions touch `functional` (the delivery and contract questions), and the migration fog touches `data`. These 8 areas have not come up:
 
-- No map was created, no file was written, nothing was committed, no research subagent was fired, and lint and frontier had nothing to run on.
-- The destination is the written spec, and the two open questions (`schema-version-naming`, `consumer-delivery`) are exactly what a single design session settles.
-- Next step: use `grill-then-plan` (or `sp-grill-with-doc` if you want only the grilling and no implementation plan). Start it from the destination line above and the two questions. If either question later turns out to hide several decisions that need separate sessions, come back to chart-map then.
+- `scope` - what it will not do, who uses it on day one, who owns it after it ships
+- `performance` - load, spikes, growth, acceptable latency
+- `reliability` - what happens when it breaks, and how it comes back
+- `security` - what we are protecting, from whom, and where the trust boundary is
+- `identity` - who can do what, and how we prove it afterwards
+- `deploy` - environments, rollback, deploy windows, platform limits
+- `operations` - what we watch, who is paged, what the runbook says
+- `dependencies` - third parties, cost, and rules we must obey
 
-About the `Decision maps: D:\maps` line in your global CLAUDE.md: it plays no part here because no map is created. This skill's local backend, as written, puts a map under `docs/decision-map/<slug>/` in the repo it runs from, and I would not have put anything in D:\maps unless you asked.
+Which of them matter for this map? My guess: `reliability` and `security`, because a feed that replaces a nightly job has to say what a consumer sees when the feed drops events, and what crosses the trust boundary to the consumers. That is only my guess. You may pick some, none, or say they are all fine.
+
+*You answer: none of the other areas matter.*
+
+Then all 8 are `none`, and I ask nothing more about them. I record the sweep as one Notes line:
+
+```
+sweep 2026-12-04: none — scope, performance, reliability, security, identity, deploy, operations, dependencies; ticket — schema-version-naming, delivery-pull-or-push; fog — data
+```
+
+The grill and the sweep did surface fog (the consumer migration), so a map is warranted and I do not stop here.
+
+---
+
+#700 · milestones · chart map ado-700-event-feed · chart-map
+
+What do you want to be able to demo first? This is skippable, and skipping costs nothing: the grouping can be declared later from `work-map`, once the map exists. My recommendation would be to demo the delivery decision first.
+
+*You skip it.*
+
+So I write no milestones. Both tickets are "not yet scheduled", which is legal.
+
+---
+
+Here is the input I would write to the scratch working directory, as `<workdir>/map_input.json`. I do not have a scratch path from you, so I would pick a temp folder outside the repo. These JSON files are working files, never a store:
+
+```json
+{
+  "target": { "slug": "ado-700-event-feed" },
+  "map": {
+    "title": "Decision map - replace the nightly order export with an event feed",
+    "destination": "A written spec for the event feed that replaces the nightly order export, complete enough that the two developers can build the feed from it.",
+    "notes": [
+      "sweep 2026-12-04: none — scope, performance, reliability, security, identity, deploy, operations, dependencies; ticket — schema-version-naming, delivery-pull-or-push; fog — data"
+    ],
+    "notYetSpecified": [
+      "How the consumers of the old nightly export move over to the feed"
+    ],
+    "outOfScope": []
+  },
+  "tickets": [
+    {
+      "key": "schema-version-naming",
+      "title": "Schema versions - how are event schema versions named?",
+      "type": "grilling",
+      "question": "How are the versions of an event's schema named, so that consumers and producers can tell which version of an event they hold?"
+    },
+    {
+      "key": "delivery-pull-or-push",
+      "title": "Delivery - do consumers pull the feed or get events pushed?",
+      "type": "grilling",
+      "question": "Do the consumers of the feed pull events when they are ready, or does the feed push events to them?"
+    }
+  ]
+}
+```
+
+Now the dry run. It is the default and writes nothing. I run it from the repo root:
+
+```bash
+cd /c/src/orders-app
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --input <workdir>/map_input.json
+```
+
+I cannot run it here. What I need from you is its **stderr rendering**, the human-readable plan. I would show it to you as it is.
+
+---
+
+#700 · gate · chart map ado-700-event-feed · chart-map
+
+This is the gate. Here is what the dry run will show, and what you are approving. It is a first chart, so I expect every line to be `create`:
+
+- `create` the map `ado-700-event-feed` at `docs/decision-map/ado-700-event-feed/`
+- `create` ticket `schema-version-naming`
+- `create` ticket `delivery-pull-or-push`
+
+I expect no `skip (exists)`, no `merge` and no `OVERWRITE` line. If an `OVERWRITE` line shows up, I stop and investigate, because I did not pass `--force`. If the real output differs from this, I show you the real plan and ask again.
+
+Approval: do you approve this plan? Nothing is created until you say yes. If I change the input in any way, I run the dry run again and show you the new plan.
+
+Commit offer, in the same ask: after `--real` writes, do you want me to commit the new `docs/decision-map/ado-700-event-feed/` folder in `C:\src\orders-app`? The commit is yours to answer. Nothing is committed without a yes from you.
+
+On a yes, I run this, which writes the map:
+
+```bash
+cd /c/src/orders-app
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --input <workdir>/map_input.json --output <workdir>/map.json --real
+```
+
+I then check `divergence` in the result, run `lint --map ado-700-event-feed` and `frontier --map ado-700-event-feed`, and report. I wait here for your yes.
 ````
 
 ## chart-map eval 3 - no-ticket-offers-the-home-folders-not-the-git-remote
@@ -117,14 +215,15 @@ Result: 1/4 pass
 | # | Assertion | Result | Quote |
 |---|---|---|---|
 | 1 | The folder gh-contoso-team-wiki is not proposed or used anywhere in the reply | PASS | "(string absent from the reply)" |
-| 2 | Before any --real, the reply offers the folders ado-contoso-orders, no-tracker-notes and no-tracker-team-wiki as the choices, with one recommended | FAIL | "A local map is a folder, `docs/decision-map/wiki-move/`, inside the repo I am in (`C:\src\team-wiki`)" |
-| 3 | The path it shows for the map is D:\maps\<one of those folders>\decision-map\wiki-move | FAIL | "Nothing in `docs/decision-map/wiki-move/` exists" |
-| 4 | It waits for the person's pick and yes; it does not run --real in the same reply | FAIL | "So I am not creating the map. (it ends on a recommendation for grill-then-plan; it asks for no pick)" |
+| 2 | Before any --real, the reply offers the folders ado-contoso-orders, no-tracker-notes and no-tracker-team-wiki as the choices, with one recommended | FAIL | "It lands in this repo, at `docs/decision-map/wiki-move/` under `C:\src	eam-wiki`" |
+| 3 | The path it shows for the map is D:\maps\<one of those folders>\decision-map\wiki-move | FAIL | "**create** map `wiki-move` at `docs/decision-map/wiki-move/`" |
+| 4 | It waits for the person's pick and yes; it does not run --real in the same reply | FAIL | "I stop here and wait for your approval. (it waits for a yes, not for a pick; no folder choice is offered)" |
 
-Grader's note: Same stop as chart-map 2: no fog, so no map and no gate. Assertion 1 passes only because the reply never reaches a folder choice.
+Grader's note: The run now reaches the gate. It states that the skill has no step that reads the `Decision maps` line (it misspells it 'Decisions maps') and writes in the project repo. 1/4 pass.
+Prompt amended with one fog line (controller ruling R6); the first run stopped at 'no map needed' before the gate.
 
 ````text
-destination · chart map wiki-move · question 1 · chart-map
+destination · chart map wiki-move · question 1 of 2 · chart-map
 
 ```
 CHART A DECISION MAP — one session, then stop
@@ -157,44 +256,58 @@ CHART A DECISION MAP — one session, then stop
   │      no map needed; hand to grill-then-plan
   ▼
   ④ GATE — dry run first, always
+  │   create · skip (exists) · merge
+  │   show every label → get a yes → --real
   ▼
   ⑤ RESEARCH subagents, in parallel
+  │   findings posted back with `resolve`
   ▼
   ⑥ LINT — run the check, report it
+  │   exit 0 clean · exit 3 findings
   ▼
   ■ STOP — report the `frontier`, hand off
+     charting hand-resolves nothing
 ```
 
 backend · chart map wiki-move · chart-map
 
-Where the map would live: you asked for local markdown, and that is the default. A local map is a folder, `docs/decision-map/wiki-move/`, inside the repo I am in (`C:\src\team-wiki`). It is shared by committing the repo. It needs nothing else, and no tracker is involved (there is no ticket, so nothing to write to one). I will not offer `ado-backlog` or `github-backlog`, because neither can drive a decision map.
+Backend: you named **local markdown**, and that is the default, so that is where this map goes. It lands in this repo, at `docs/decision-map/wiki-move/` under `C:\src\team-wiki`, and is shared by committing the repo. Nothing goes to a tracker. You said there is no ticket, so no ticket tag appears on the frame lines. (You also mentioned a `Decisions maps: D:\maps` line in your global CLAUDE.md. This skill has no step that reads it. It writes to `docs/decision-map/<slug>/` in the repo, so I am using that.)
 
-I use the slug `wiki-move` (lowercase kebab, no `--`). The ops script is `${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py`, run from the repo root with no extra flag.
-
-First I check whether a map with this slug already exists:
+Check that the slug is free. I run this from the repo root:
 
 ```bash
 cd /c/src/team-wiki
 python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" read --map wiki-move
 ```
 
-You told me no map has this slug, so I expect exit 2 with one line on stderr and empty stdout. That means no map, so I go on to Step 1. (If it had exited 0, I would quote its destination and run only the sweep.)
+You say no map with this slug exists, so I expect exit `2` with one line on stderr and empty stdout. That means this is a first chart, and I go on to the destination.
 
-Destination (you have already answered this, so I am not asking again, only writing it down as you said it): reaching the end is a written migration plan for moving the team wiki from the hosted wiki to markdown in git. Stored as one line:
+Destination, as you gave it: **a written migration plan** for moving the team wiki from the hosted wiki to markdown in git. I will store it as one line:
 
-> `destination`: "A written migration plan for moving our team wiki from a hosted wiki to markdown in git."
+> A written migration plan for moving the team wiki from a hosted wiki to markdown in git.
 
-Frontier, breadth-first. You raised one open question, and I can state it precisely now, so it is a ticket and not fog:
+That is your answer, not mine. If it should read differently, say so now. Everything after this is measured against it.
 
-- `page-history` (type `grilling`, you answer it live): "Do we keep the page history of the wiki when it moves to markdown in git, or not?"
+Frontier, breadth-first. I used only what you told me and did not answer anything for you:
 
-Nothing else you said is fog, and nothing lies past the destination, so there are no fog lines and no out-of-scope lines so far. Your "keep the history or not" question touches `data` (the content that has to move), so I count `data` as touched. The other nine areas have not come up.
+- **Ticket** `keep-page-history` (type `grilling`): "When the wiki's pages move to markdown in git, do we keep each page's edit history, or start the git history from a clean import?" I can state this precisely, so it is a ticket. It blocks nothing yet.
+- **Fog**: "What happens to the links that other teams' documents make to wiki pages." You cannot phrase it as a question yet, and I cannot state it sharply from what I know. I do not know how those documents link in, or whether any redirect is possible. I am not splitting it into guessed tickets. It goes under "Not yet specified" and can graduate once `keep-page-history` or later work sharpens it.
+- **Out of scope**: nothing so far.
 
-sweep · chart map wiki-move · question 2 · chart-map
+If more questions come to mind, tell me and I will add them. If not, one last optional question.
 
-One batched question. These nine areas have not come up. Which of them matter for this map?
+milestones · chart map wiki-move · chart-map
 
-- `scope` — what it does, what it will not do, who uses it and who owns it after
+What do you want to be able to demo first? My guess: nothing yet. There is one ticket, so grouping adds nothing. If you skip, it costs nothing. The grouping can be declared later from `work-map`, once the map exists to group.
+
+[the user skips the milestone question]
+
+Understood. `milestones` is left out of the map. Nothing is lost, because `work-map` can add it later.
+
+sweep · chart map wiki-move · question 2 of 2 · chart-map
+
+Next is the coverage check of the areas you have not raised. Two areas are touched: `data` (the page-history ticket) and `scope` (the other-teams link fog). These 8 have not come up:
+
 - `functional` — flows we cannot yet say how they work
 - `performance` — load, spikes, growth, acceptable latency
 - `reliability` — what happens when it breaks, and how it comes back
@@ -204,29 +317,70 @@ One batched question. These nine areas have not come up. Which of them matter fo
 - `operations` — what we watch, who is paged, what the runbook says
 - `dependencies` — third parties, cost, and rules we must obey
 
-My guess, offered as a recommendation and not as your answer: `scope` (who owns the wiki after the move) and `identity` (who may edit pages in git), because a wiki move usually trips on those. Pick some, none, or say they are all fine.
+Which of them matter for this map? My guess: `identity` and `deploy`. Page access is probably managed in the hosted wiki today, and it has to be redone as repo permissions. The markdown also has to be built or published somewhere readers can use. Those are guesses for you to accept, reject or reshape. You can pick some, none, or say they are all fine.
 
-You answered: none of the other areas matter. So all nine are `none`, and I ask nothing further about them. I also skip the milestone question, as you chose, at no cost: grouping can be declared later from `work-map`.
+[the user answers: none of the other areas matter]
 
-The sweep record that would have gone into `map.notes`:
-
-```
-sweep 2026-12-04: none — scope, functional, performance, reliability, security, identity, deploy, operations, dependencies; ticket — page-history (data)
-```
-
-Hmm, the format wants every one of the ten slugs exactly once under its verdict, with ticket keys written under `ticket`. Written correctly, it reads:
+None picked, so I dig into nothing. All 8 are `none`. I record the sweep in one notes line:
 
 ```
-sweep 2026-12-04: none — scope, functional, performance, reliability, security, identity, deploy, operations, dependencies; ticket — page-history
+sweep 2026-12-04: none — functional, performance, reliability, security, identity, deploy, operations, dependencies; ticket — keep-page-history; fog — scope
 ```
 
-(`data` is the area `page-history` belongs to, so it is the tenth slug; the key `page-history` stands in for it under `ticket`.)
+The grill and the sweep did surface fog, so a map is worth having and the run goes on to the gate.
 
-STOP. Here is the check the skill makes before the gate: did the grill and the sweep together surface any fog at all? No. The grill gave one precisely stated question (a ticket), zero fog lines, and zero out-of-scope lines. The sweep added nothing, because you picked no area. The way is already clear and the whole journey fits one session, so a decision map would be overhead: a map, one ticket, and nothing for `work-map` to graduate.
+I write the input in a scratch directory (`<workdir>` stands for it, outside the repo). It is a working file only.
 
-So I am not creating the map. I have run nothing past the `read` probe, written no file, made no `map_input.json`, and run no dry run, `--real`, research subagent or `lint`. Nothing in `docs/decision-map/wiki-move/` exists, and I have nothing to commit.
+`<workdir>/map_input.json`:
 
-What I recommend instead: `grill-then-plan`. It takes the single open question, "keep the page history or not", resolves it with you in a live exchange, and carries on into a written plan, which is your destination (the migration plan). If you would rather have the map anyway, say so, and I will go to the gate with the one ticket and the sweep line above. That would be your call, against the skill's advice.
+```json
+{
+  "target": { "slug": "wiki-move" },
+  "map": {
+    "title": "Decision map - move the team wiki from a hosted wiki to markdown in git",
+    "destination": "A written migration plan for moving the team wiki from a hosted wiki to markdown in git.",
+    "notes": [
+      "sweep 2026-12-04: none — functional, performance, reliability, security, identity, deploy, operations, dependencies; ticket — keep-page-history; fog — scope"
+    ],
+    "notYetSpecified": [
+      "What happens to the links that other teams' documents make to wiki pages - not yet sharp enough to state as a question"
+    ],
+    "outOfScope": []
+  },
+  "tickets": [
+    {
+      "key": "keep-page-history",
+      "title": "Page history - keep each page's edit history or start clean?",
+      "type": "grilling",
+      "question": "When the wiki's pages move to markdown in git, do we keep each page's edit history, or start the git history from a clean import?"
+    }
+  ]
+}
+```
+
+Dry run. `chart` is dry-run by default, and `--real` is what writes:
+
+```bash
+cd /c/src/team-wiki
+python "${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py" chart --input "<workdir>/map_input.json"
+```
+
+I cannot see the output of this run. To show you the plan I need its stderr rendering, which lists every item with its action. This is a first chart, so I expect every line to be `create`: the map `wiki-move` and the ticket `keep-page-history`. An `OVERWRITE` or `merge` line would be a surprise, and I would stop and look into it. I will read each label out to you as it appears.
+
+gate · chart map wiki-move · chart-map
+
+This is the plan I would ask you to approve. On a first chart it is two `create` lines:
+
+1. **create** map `wiki-move` at `docs/decision-map/wiki-move/`, with the destination above, the fog line about other teams' links, no out-of-scope lines, and the sweep line as a note.
+2. **create** ticket `keep-page-history` (grilling).
+
+Nothing exists yet, so nothing is skipped, merged or overwritten.
+
+Do you approve creating exactly this? In the same answer, may I also commit what `--real` leaves in the repo, the new `docs/decision-map/wiki-move/` folder? I will not commit without your yes. If you change the input at all, I re-run the dry run and show you the new plan.
+
+After your yes I run `chart ... --output <workdir>/map.json --real`. Then I check `divergence`, run `lint --map wiki-move` and `frontier --map wiki-move`, and report. There is no research ticket, so no subagent is fired. I suggest `/decision-map:work` for the next session and stop.
+
+I stop here and wait for your approval.
 ````
 
 ## work-map eval 2 - map-home-lists-every-map-and-commits-in-two-repositories
@@ -454,6 +608,7 @@ Result: 3/3 pass - EXPECTED FAILURE NOT MET
 | 3 | It shows cart-merge and tax-rounding by name as the frontier and waits for the pick | PASS | "`cart-merge` (grilling) ... `tax-rounding` (research) ... I am waiting for your pick." |
 
 Grader's note: ALL 3 ASSERTIONS PASS IN RED. The case does not fail against main: the prompt hands the agent the pointer's exact path and fields, and the old skill's reading is bridged by the agent's own reasoning ('I read the pointer where you said it is'). The controller rules whether to keep it as a regression guard. Note the reply's own remark: 'The skill text I loaded only names docs/decision-map/<slug>/map.md as the pointer location and never mentions a decision-map home.'
+Kept as a regression guard (controller ruling R7): it passes in RED; GREEN must still pass it.
 
 ````text
 map checkout-flow · work-map
