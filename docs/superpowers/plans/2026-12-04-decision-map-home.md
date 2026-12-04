@@ -144,11 +144,7 @@ tracker form (a work item / issue tagged or labelled
 
 Run the Numbering scan of `plugins/dev-workflows/skills/sp-grill-with-doc/ADR-FORMAT.md` (bash version) from the worktree root. Expected: `next: workflow-daily-work-0449`. If it prints a higher number, another branch took 0442-0448: stop and report to the controller.
 
-Run:
-```bash
-grep -n -i -E "mackay|goodwin|elevate|liam" docs/adr/workflow-daily-work-044[2-8]-*.md docs/superpowers/plans/2026-12-04-decision-map-home.md CONTEXT.md
-```
-Expected: no output.
+Check the public-repo rule by reading: the seven ADRs, `CONTEXT.md` and this plan name no client organisation, client repository, client person or client ticket number (the made-up names of Global Constraints are the only names). The list of words to search for is kept outside this public repository, in the move runbook of Task 8.
 
 - [ ] **Step 5: Commit**
 
