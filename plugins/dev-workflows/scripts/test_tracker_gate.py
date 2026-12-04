@@ -241,3 +241,85 @@ def test_ticket_files_default_is_the_project_docs(tmp_path):
     d.mkdir(parents=True)
     f = _ticket(d / "12-a.md", "open", "Touches #12.")
     assert tg.ticket_files(None, None, str(tmp_path), "ado-contoso-orders") == [f]
+
+
+# ---- Task 2 fix round 1 -------------------------------------------------------
+
+def _raw(path, text):
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def test_touches_paragraph_finds_number_after_wrapped_text(tmp_path):
+    f = _ticket(tmp_path / "a.md", "open", "Touches Spec-3 and the\nlive refresh of #12.")
+    assert tg.open_decisions([f], 12) == ["a"]
+
+
+def test_touches_paragraph_finds_number_after_parenthesis(tmp_path):
+    f = _ticket(tmp_path / "a.md", "open", "Touches AC-1 (e.g. the codes) and #12.")
+    assert tg.open_decisions([f], 12) == ["a"]
+
+
+def test_number_before_touches_does_not_count(tmp_path):
+    f = _ticket(tmp_path / "a.md", "open", "See #12 for background. Touches #11.")
+    assert tg.open_decisions([f], 12) == []
+
+
+def test_next_paragraph_after_touches_does_not_count(tmp_path):
+    f = _ticket(tmp_path / "a.md", "open", "Touches #11.\n\nLater paragraph about #12.")
+    assert tg.open_decisions([f], 12) == []
+
+
+def test_quoted_open_status_counts_as_open(tmp_path):
+    f = _ticket(tmp_path / "a.md", '"open"', "Touches #12.")
+    assert tg.open_decisions([f], 12) == ["a"]
+
+
+def test_missing_status_counts_as_open(tmp_path):
+    f = _raw(tmp_path / "a.md", "---\ntitle: x\n---\n\n## Question\n\nTouches #12.\n")
+    assert tg.open_decisions([f], 12) == ["a"]
+
+
+def test_unreadable_ticket_raises_instead_of_being_skipped(tmp_path):
+    d = tmp_path / "x.md"
+    d.mkdir()
+    with pytest.raises(OSError):
+        tg.open_decisions([str(d)], 12)
+
+
+def test_three_cell_row_is_reported_as_malformed():
+    t = TABLE + "| Spec-3 | Optional refresh | `12-api-refresh` |\n"
+    problems = tg.table_problems(tg.parse_task_table(t))
+    assert any(p.startswith("Spec-3") for p in problems)
+    assert any("malformed row" in p for p in problems)
+
+
+def test_row_with_empty_line_cell_is_reported_as_malformed():
+    t = TABLE + "|  | x | `t1` | |\n"
+    problems = tg.table_problems(tg.parse_task_table(t))
+    assert any(p.startswith("?") for p in problems)
+
+
+def test_bare_name_line_does_not_take_the_next_line(tmp_path):
+    (tmp_path / "CLAUDE.md").write_text("Runbooks:\n\nThe next paragraph.\n", encoding="utf-8")
+    assert tg.config_line("Runbooks", str(tmp_path), str(tmp_path / "nohome")) == (None, None)
+
+
+def test_backticked_not_needed_is_not_a_key():
+    t = TABLE + "| AC-3 | z | `not needed` | |\n"
+    rows = tg.parse_task_table(t)
+    assert tg.table_problems(rows) == ["AC-3: 'not needed' is allowed only on an Env: line"]
+    assert "not needed" not in tg.table_keys(rows)[0]
+
+
+def test_tracker_folder_rejects_an_unknown_kind():
+    with pytest.raises(ValueError):
+        tg.tracker_folder("jira", "Contoso", "Orders")
+
+
+def test_ticket_files_escapes_brackets_in_the_project_folder(tmp_path):
+    proj = tmp_path / "proj [old]"
+    d = proj / "docs" / "decision-map" / "m" / "tickets"
+    d.mkdir(parents=True)
+    f = _ticket(d / "12-a.md", "open", "Touches #12.")
+    assert tg.ticket_files(None, None, str(proj), "ado-contoso-orders") == [f]

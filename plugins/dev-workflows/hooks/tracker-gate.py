@@ -108,9 +108,10 @@ def classify(command):
 
 
 KEY = re.compile(r"`([^`]+)`")
-TOUCHES = re.compile(r"\bTouches\b(.*?)(?:\.(?:\s|$)|$)", re.M)
+TOUCHES = re.compile(r"\bTouches\b(.*?)(?=\n[ \t]*\n|\Z)", re.S)
 TICKET_NUM = re.compile(r"#(\d+)(?!\d)")
-STATUS = re.compile(r"^status:\s*(\w+)", re.M)
+STATUS = re.compile(r"^status:[ \t]*[\"']?(\w+)", re.M)
+MALFORMED = "malformed row:"
 
 
 def read_text(path):
@@ -122,17 +123,32 @@ def read_text(path):
         return None
 
 
+def _read_required(path):
+    """The file's text (UTF-8, CRLF made LF); an unreadable file raises OSError."""
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:
+        return fh.read().replace("\r\n", "\n")
+
+
+def _is_separator(cells):
+    return bool(cells[0]) and "-" in cells[0] and all(set(c) <= set("-: ") for c in cells)
+
+
 def parse_task_table(text):
-    """Rows of the Task table: (line, task cell, waits-on cell). Spec section 2."""
+    """Rows of the Task table: (line, task cell, waits-on cell). Spec section 2.
+
+    A data row with fewer than 4 cells, or an empty Line cell, is kept as a malformed
+    row so table_problems reports it instead of dropping it.
+    """
     rows = []
     for raw in text.replace("\r\n", "\n").split("\n"):
         s = raw.strip()
         if not s.startswith("|"):
             continue
         cells = [c.strip() for c in s.strip("|").split("|")]
-        if len(cells) < 4:
+        if cells[0].lower() == "line" or _is_separator(cells):
             continue
-        if cells[0].lower() == "line" or set(cells[0]) <= set("-: "):
+        if len(cells) < 4 or not cells[0]:
+            rows.append((cells[0] or "?", "", MALFORMED + " " + s))
             continue
         rows.append((cells[0], cells[2], cells[3]))
     return rows
@@ -142,6 +158,15 @@ def _is_env(line):
     return line.lower().startswith("env:")
 
 
+def _is_not_needed(task):
+    return task.strip().strip("`").strip().lower() == "not needed"
+
+
+def _task_keys(task):
+    """Backticked keys of a Task cell; a `not needed` marker is not a key."""
+    return [k for k in KEY.findall(task) if k.strip().lower() != "not needed"]
+
+
 def table_problems(rows):
     """Why the table is not complete; [] when every line names a Task and waits on nothing."""
     if not rows:
@@ -149,10 +174,14 @@ def table_problems(rows):
     out = []
     for line, task, waits in rows:
         if waits.strip():
-            out.append(f"{line} waits on {', '.join(KEY.findall(waits) or [waits.strip()])}")
-        if KEY.findall(task):
+            if waits.startswith(MALFORMED):
+                named = waits.strip()
+            else:
+                named = ", ".join(KEY.findall(waits) or [waits.strip()])
+            out.append(f"{line} waits on {named}")
+        if _task_keys(task):
             continue
-        if task.strip().lower() == "not needed":
+        if _is_not_needed(task):
             if not _is_env(line):
                 out.append(f"{line}: 'not needed' is allowed only on an Env: line")
         else:
@@ -164,7 +193,7 @@ def table_keys(rows):
     """(keys named on any line, keys named on Env: lines)."""
     all_keys, env_keys = set(), set()
     for line, task, _ in rows:
-        keys = set(KEY.findall(task))
+        keys = set(_task_keys(task))
         all_keys |= keys
         if _is_env(line):
             env_keys |= keys
@@ -172,14 +201,16 @@ def table_keys(rows):
 
 
 def open_decisions(ticket_files, n):
-    """Keys of open or claimed Decision tickets whose Touches sentence names #n."""
+    """Keys of Decision tickets not closed whose Touches paragraph names #n.
+
+    An unreadable ticket file raises OSError (fail closed); a missing status, or any
+    status other than "closed", counts as open.
+    """
     out = []
     for path in sorted(ticket_files):
-        text = read_text(path)
-        if text is None:
-            continue
+        text = _read_required(path)
         m = STATUS.search(text)
-        if not m or m.group(1).lower() not in ("open", "claimed"):
+        if m and m.group(1).lower() == "closed":
             continue
         for t in TOUCHES.finditer(text):
             if str(n) in TICKET_NUM.findall(t.group(1)):
@@ -194,7 +225,7 @@ def config_line(name, cwd, home):
     The project's CLAUDE.md / AGENTS.md (cwd and its parents) first, else the
     user's ~/.claude/CLAUDE.md (folder None). The project's line wins.
     """
-    rx = re.compile(r"^\s*" + re.escape(name) + r":\s*(\S.*?)\s*$", re.M)
+    rx = re.compile(r"^[ \t]*" + re.escape(name) + r":[ \t]*(\S[^\n]*?)[ \t]*$", re.M)
     d = os.path.abspath(cwd)
     while True:
         for fn in ("CLAUDE.md", "AGENTS.md"):
@@ -213,17 +244,23 @@ def config_line(name, cwd, home):
 
 def ticket_files(maps_value, maps_base, cwd, folder):
     """Every Decision ticket file of the tracker project's maps (work-map's Map home rule)."""
+    # glob.escape keeps the literal parts (a folder such as "proj [old]") from being
+    # read as wildcards; only the "*" parts below stay wildcards.
     if maps_value and os.path.isabs(maps_value):
-        pattern = os.path.join(maps_value, folder, "decision-map", "*", "tickets", "*.md")
+        pattern = os.path.join(glob.escape(maps_value), glob.escape(folder),
+                               "decision-map", "*", "tickets", "*.md")
     else:
         base = maps_base or cwd
         rel = maps_value or os.path.join("docs", "decision-map")
-        pattern = os.path.join(base, rel, "*", "tickets", "*.md")
+        pattern = os.path.join(glob.escape(base), glob.escape(rel), "*", "tickets", "*.md")
     return sorted(glob.glob(pattern))
 
 
 def tracker_folder(kind, owner, name):
     """ado-<org>-<project> / gh-<owner>-<repo>, lowercase, spaces made '-'."""
+    if kind not in ("ado", "gh"):
+        raise ValueError(f"unknown tracker kind: {kind!r}")
+
     def slug(s):
         return re.sub(r"\s+", "-", str(s).strip()).lower()
-    return f"{'ado' if kind == 'ado' else 'gh'}-{slug(owner)}-{slug(name)}"
+    return f"{kind}-{slug(owner)}-{slug(name)}"
