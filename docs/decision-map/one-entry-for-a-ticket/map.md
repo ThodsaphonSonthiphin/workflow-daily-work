@@ -50,6 +50,10 @@ Calling resolve-the-ticket with a ticket URL carries the ticket through its whol
 - [decision-map not installed - what does the planning stage do?](tickets/plugin-missing.md) — The plan stage says the map skills are not installed, prints the install line for each channel and ends the run; no fallback without a map and no silent skip.
 - [Data - what may be written into repo files, and do old files need moving?](tickets/repo-data-rules.md) — The skill carries no data rule of its own - the project's CLAUDE.md decides what may be written - and no old runbook or map is converted.
 - [Which map - the project's map, or one per ticket?](tickets/which-map.md) — One map per Feature, shared by all its children; a ticket with no Feature above it gets its own map; folder and ticket keys carry the tracker numbers.
+
+#### (unassigned)
+
+- [Stage gate - how does the skill stop a stage from starting early, and tracker items before the plan is done?](tickets/stage-gate.md) — Tracker items only after the Task table has a Task on every line; a PreToolUse hook denies other creates; do stage starts from a Task (ADRs 0454-0461)
 <!-- decision-map:decisions:end -->
 
 ## Not yet specified

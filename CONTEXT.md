@@ -841,6 +841,12 @@ its linked tickets, the runbook and the files to open, and the open points in fo
 Read-only (ADRs 0316, 0336).
 _Avoid_: summary, kickoff.
 
+**Task table**:
+The table the briefing shows and the plan completes: one line per AC line, logic rule and spec
+item of the ticket, each with the Task that does it, or the open Decision ticket it waits on.
+Tracker items for the ticket's work are created only when every line has a Task (ADR 0454).
+_Avoid_: task list, coverage matrix, row list (that is the check's input).
+
 **Resolve check**:
 The last stage, before a person sets the ticket to its done State: one row per AC line,
 logic rule and child, each with its test, its result and its **Proof mark**, then a
