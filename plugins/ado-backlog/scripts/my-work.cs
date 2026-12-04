@@ -1,176 +1,514 @@
 #!/usr/bin/env dotnet
 // my-work.cs
-// .NET 10 file-based program — list the Azure DevOps work items assigned to you as a
-// table, grouped by project, OPEN work first, sorted by state then priority. The ticket
-// number is a clickable terminal hyperlink (opens the work item in the browser).
-// Built-in libraries only (HttpClient + System.Text.Json) — no SDK, no NuGet packages.
+// .NET 10 file-based program — the morning board: the Azure DevOps tickets assigned to you,
+// pick-up work first, with the GitHub pull request of each ticket (ADRs 0452, 0453).
+// Built-in libraries only (HttpClient + System.Text.Json). gh (GitHub CLI) is optional:
+// without it the board prints "GitHub: unavailable" and the Azure DevOps part still prints.
 //
-// Run (PowerShell) — the path depends on how you installed the my-work skill:
-//   az login
-//   $env:AZDO_ORG = "Cartagena365"
-//   dotnet run "${CLAUDE_PLUGIN_ROOT}/scripts/my-work.cs"   # plugin install
-//   dotnet run "${CLAUDE_SKILL_DIR}/scripts/my-work.cs"     # npx skills install
+// Run (PowerShell):
+//   az login                                   # or $env:AZDO_PAT
+//   dotnet run "${CLAUDE_PLUGIN_ROOT}/scripts/my-work.cs"
+// AZDO_ORG comes from the environment: set it once in ~/.claude/settings.json under "env".
 //
-// Options:
-//   $env:AZDO_PAT            = "..."     # use a PAT (Work Items = Read) instead of the az token
-//   $env:AZDO_INCLUDE_CLOSED = "true"    # also include Closed/Removed
-//   $env:AZDO_SHOW_DONE      = "true"    # add a table of completed items (default: just a count)
-//   $env:NO_COLOR            = "1"        # disable colors + clickable links
+// Options (environment):
+//   AZDO_PAT            = "..."   # a PAT (Work Items = Read) instead of the az token
+//   AZDO_INCLUDE_CLOSED = "true"  # every Closed/Removed ticket, not only the last 30 days
+//   AZDO_SHOW_DONE      = "true"  # print the Resolved and Closed tables, not only the two lines
+//   NO_COLOR            = "1"     # no colors, no clickable links
+// Options (arguments, used by the tests):
+//   --fixture <dir>       read every az / Azure DevOps / gh answer from <dir>/<key>.json
+//   --json                print the classified board as JSON instead of the table
+//   --today yyyy-MM-dd    the date the board is for (default: now)
 //
 // Colors and clickable links are emitted only when output is a real terminal (auto-off when piped).
 
 #:property JsonSerializerIsReflectionEnabledByDefault=true
+// Build warnings (IL2026/IL3050 from PublishAot) would land on stdout in front of the --json output.
+#:property PublishAot=false
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
-// ── 1) config ────────────────────────────────────────────────────────────────
+// ── 1) arguments and config ───────────────────────────────────────────────────
+string? fixtureDir = null;
+bool jsonOut = false;
+DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+for (int i = 0; i < args.Length; i++)
+{
+    switch (args[i])
+    {
+        case "--fixture": fixtureDir = args[++i]; break;
+        case "--json": jsonOut = true; break;
+        case "--today": today = DateOnly.ParseExact(args[++i], "yyyy-MM-dd", CultureInfo.InvariantCulture); break;
+        default: throw new ArgumentException($"unknown argument '{args[i]}' (known: --fixture <dir>, --json, --today yyyy-MM-dd)");
+    }
+}
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;   // dates print as yyyy-MM-dd on every machine (th-TH would give a Buddhist-era year)
+string[] finishedStates = ["Closed", "Removed", "Done", "Completed", "Inactive"];   // the end states of the Agile, Scrum and Basic processes
 string org = Environment.GetEnvironmentVariable("AZDO_ORG")
-    ?? throw new InvalidOperationException("AZDO_ORG is not set (the organization name)");
+    ?? (fixtureDir is not null ? "fixture-org"
+        : throw new InvalidOperationException(
+            "AZDO_ORG is not set. Set it once in ~/.claude/settings.json: {\"env\": {\"AZDO_ORG\": \"<organization>\"}} "
+            + "- the bare name after dev.azure.com/, not a URL and not the Azure tenant."));
 string? pat = Environment.GetEnvironmentVariable("AZDO_PAT");
-bool includeClosed = Eq(Environment.GetEnvironmentVariable("AZDO_INCLUDE_CLOSED"), "true");
-bool showDone = Eq(Environment.GetEnvironmentVariable("AZDO_SHOW_DONE"), "true");
-bool rich = !Console.IsOutputRedirected
+bool includeClosed = Util.Eq(Environment.GetEnvironmentVariable("AZDO_INCLUDE_CLOSED"), "true");
+bool showDone = Util.Eq(Environment.GetEnvironmentVariable("AZDO_SHOW_DONE"), "true");
+bool rich = !jsonOut && !Console.IsOutputRedirected
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
 try { Console.OutputEncoding = Encoding.UTF8; } catch { /* ignore */ }
 
-const string ApiVersion = "7.1";
+const string Api = "7.1";
 string baseUrl = $"https://dev.azure.com/{org}";
+ISource src = fixtureDir is null ? await LiveSource.CreateAsync(baseUrl, pat) : new FixtureSource(fixtureDir);
+DateOnly staleBefore = today.AddDays(-30);
 
-var doneStates = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    { "Done", "Closed", "Resolved", "Removed", "Completed", "Inactive" };
+// ── 2) Azure DevOps: tickets, links, blockers, sprints ────────────────────────
+string closedWindow = includeClosed ? ""
+    : " AND ([System.State] NOT IN (" + string.Join(",", finishedStates.Select(s => $"'{s}'")) + ") OR [Microsoft.VSTS.Common.ClosedDate] >= @Today - 30)";
+string wiql = "SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @Me" + closedWindow
+            + " ORDER BY [System.ChangedDate] DESC";
+int[] ids = Util.WiqlIds(await src.AdoPostAsync("wiql-mine", $"/_apis/wit/wiql?api-version={Api}", new { query = wiql }));
+if (ids.Length == 0 && !jsonOut) { Console.WriteLine("No work items are assigned to you. 🎉"); return; }
 
-// ── 2) http + auth ────────────────────────────────────────────────────────────
-using var http = new HttpClient();
-if (!string.IsNullOrEmpty(pat))
-    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-        "Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes($":{pat}")));
-else
-    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-        "Bearer", await GetEntraTokenAsync());
-
-// ── 3) WIQL: ids assigned to me ───────────────────────────────────────────────
-string stateFilter = includeClosed ? "" : " AND [System.State] <> 'Closed' AND [System.State] <> 'Removed'";
-string wiql = "SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @Me" + stateFilter +
-              " ORDER BY [System.ChangedDate] DESC";
-var wiqlResp = await http.PostAsync($"{baseUrl}/_apis/wit/wiql?api-version={ApiVersion}",
-    new StringContent(JsonSerializer.Serialize(new { query = wiql }), Encoding.UTF8, "application/json"));
-await EnsureOk(wiqlResp, "WIQL query");
-
-using var wiqlDoc = JsonDocument.Parse(await wiqlResp.Content.ReadAsStringAsync());
-int[] ids = wiqlDoc.RootElement.GetProperty("workItems").EnumerateArray()
-    .Select(w => w.GetProperty("id").GetInt32()).ToArray();
-
-if (ids.Length == 0) { Console.WriteLine("No work items are assigned to you. 🎉"); return; }
-
-// ── 4) fetch fields in batches (max 200/req) ──────────────────────────────────
 string[] fields =
 [
-    "System.Id", "System.WorkItemType", "System.Title", "System.State",
-    "System.TeamProject", "Microsoft.VSTS.Common.Priority"
+    "System.Id", "System.WorkItemType", "System.Title", "System.State", "System.TeamProject",
+    "Microsoft.VSTS.Common.Priority", "System.Parent", "System.IterationPath", "System.Tags",
+    "Microsoft.VSTS.Common.ClosedDate", "Microsoft.VSTS.Common.ResolvedDate",
 ];
-var rows = new List<Item>();
+var tickets = new List<Ticket>();
+int chunkNo = 0;
 foreach (int[] chunk in ids.Chunk(200))
 {
-    var resp = await http.PostAsync($"{baseUrl}/_apis/wit/workitemsbatch?api-version={ApiVersion}",
-        new StringContent(JsonSerializer.Serialize(new { ids = chunk, fields, errorPolicy = "Omit" }),
-                          Encoding.UTF8, "application/json"));
-    await EnsureOk(resp, "workitemsbatch");
-    using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+    string key = chunkNo == 0 ? "batch-mine" : $"batch-mine-{chunkNo}";
+    chunkNo++;
+    using var doc = JsonDocument.Parse(await src.AdoPostAsync(key, $"/_apis/wit/workitemsbatch?api-version={Api}",
+        new { ids = chunk, fields, errorPolicy = "Omit" }));
     foreach (var wi in doc.RootElement.GetProperty("value").EnumerateArray())
     {
+        if (wi.ValueKind != JsonValueKind.Object) continue;
         var f = wi.GetProperty("fields");
-        rows.Add(new Item(
+        tickets.Add(new Ticket(
             wi.GetProperty("id").GetInt32(),
-            GetStr(f, "System.WorkItemType"),
-            GetStr(f, "System.Title"),
-            GetStr(f, "System.State"),
-            GetStr(f, "System.TeamProject"),
-            GetInt(f, "Microsoft.VSTS.Common.Priority")));
+            Util.Str(f, "System.WorkItemType"), Util.Str(f, "System.Title"), Util.Str(f, "System.State"),
+            Util.Str(f, "System.TeamProject"), Util.Int(f, "Microsoft.VSTS.Common.Priority"),
+            Util.Int(f, "System.Parent"), Util.Str(f, "System.IterationPath"), Util.Str(f, "System.Tags"),
+            Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ClosedDate"), Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ResolvedDate")));
     }
 }
 
-// ── 5) render ─────────────────────────────────────────────────────────────────
-var open = rows.Where(r => !doneStates.Contains(r.State)).ToList();
-var done = rows.Where(r => doneStates.Contains(r.State)).ToList();
+var children = new Dictionary<int, List<int>>();
+var predecessors = new Dictionary<int, List<int>>();
+if (ids.Length > 0)
+{
+    string linkWiql = "SELECT [System.Id] FROM WorkItemLinks WHERE ([Source].[System.Id] IN (" + string.Join(",", ids) + "))"
+        + " AND ([System.Links.LinkType] IN ('System.LinkTypes.Hierarchy-Forward','System.LinkTypes.Dependency-Reverse'))"
+        + " MODE (MustContain)";
+    using var doc = JsonDocument.Parse(await src.AdoPostAsync("links", $"/_apis/wit/wiql?api-version={Api}", new { query = linkWiql }));
+    foreach (var r in doc.RootElement.GetProperty("workItemRelations").EnumerateArray())
+    {
+        if (!r.TryGetProperty("source", out var s) || s.ValueKind != JsonValueKind.Object) continue;
+        int from = s.GetProperty("id").GetInt32();
+        int to = r.GetProperty("target").GetProperty("id").GetInt32();
+        var map = Util.Str(r, "rel") == "System.LinkTypes.Hierarchy-Forward" ? children : predecessors;
+        if (!map.TryGetValue(from, out var list)) map[from] = list = new List<int>();
+        list.Add(to);
+    }
+}
 
+var blockers = new Dictionary<int, Blocker>();
+int[] blockerIds = predecessors.Values.SelectMany(v => v).Distinct().ToArray();
+if (blockerIds.Length > 0)
+{
+    using var doc = JsonDocument.Parse(await src.AdoPostAsync("batch-blockers", $"/_apis/wit/workitemsbatch?api-version={Api}",
+        new { ids = blockerIds, fields = new[] { "System.Id", "System.Title", "System.State", "System.AssignedTo" }, errorPolicy = "Omit" }));
+    foreach (var wi in doc.RootElement.GetProperty("value").EnumerateArray())
+    {
+        if (wi.ValueKind != JsonValueKind.Object) continue;
+        var f = wi.GetProperty("fields");
+        int id =wi.GetProperty("id").GetInt32();
+        blockers[id] = new Blocker(id, Util.Str(f, "System.Title"), Util.Str(f, "System.State"), Util.Str(f, "System.AssignedTo"));
+    }
+}
+
+var sprints = new Dictionary<string, List<Sprint>>();   // project -> its iterations
+foreach (string project in tickets.Select(t => t.Project).Distinct())
+{
+    var list = new List<Sprint>();
+    try
+    {
+        using var doc = JsonDocument.Parse(await src.AdoGetAsync("iterations-" + Util.Slug(project),
+            $"/{Uri.EscapeDataString(project)}/_apis/work/teamsettings/iterations?api-version={Api}"));
+        foreach (var it in doc.RootElement.GetProperty("value").EnumerateArray())
+        {
+            bool hasAttr = it.TryGetProperty("attributes", out var a) && a.ValueKind == JsonValueKind.Object;
+            list.Add(new Sprint(Util.Str(it, "name"), Util.Str(it, "path"),
+                hasAttr ? Util.DateOnlyOf(a, "startDate") : null,
+                hasAttr ? Util.DateOnlyOf(a, "finishDate") : null,
+                hasAttr ? Util.Str(a, "timeFrame") : ""));
+        }
+    }
+    catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { /* a project with no team iterations: no sprint column, no sprint line */ }
+    sprints[project] = list;
+}
+Sprint? CurrentSprint(string project) => sprints[project].FirstOrDefault(s => s.TimeFrame == "current");
+Sprint? NextSprint(string project) => sprints[project].Where(s => s.TimeFrame == "future").OrderBy(s => s.Start).FirstOrDefault();
+
+// ── 3) GitHub: the pull requests that involve me (D-001, D-002) ───────────────
+string me = "";
+var prs = new List<Pr>();
+string? ghProblem = null;   // null = GitHub was read; else the first line of the failure
+try
+{
+    using (var u = JsonDocument.Parse(await src.GhAsync("gh-user", "api", "user")))
+        me = Util.Str(u.RootElement, "login");
+    const string searchFields = "repository,number,url,author,title,isDraft,state,createdAt,updatedAt,closedAt";
+    var searches = new (string Key, string[] Extra)[]
+    {
+        ("gh-search-open", new string[] { "--involves=@me", "--state=open" }),
+        ("gh-search-review-requested", new string[] { "--review-requested=@me", "--state=open" }),
+        ("gh-search-merged", new string[] { "--author=@me", "--merged", $"--merged-at=>={staleBefore:yyyy-MM-dd}" }),
+    };
+    foreach (var (key, extra) in searches)
+    {
+        var ghArgs = new List<string> { "search", "prs", "--limit", "100", "--json", searchFields };
+        ghArgs.AddRange(extra);
+        using var doc = JsonDocument.Parse(await src.GhAsync(key, ghArgs.ToArray()));
+        foreach (var p in doc.RootElement.EnumerateArray())
+        {
+            string url = Util.Str(p, "url");
+            if (prs.Any(x => x.Url == url)) continue;
+            prs.Add(new Pr(
+                Util.Str(p.GetProperty("repository"), "nameWithOwner"), p.GetProperty("number").GetInt32(), url,
+                Util.Str(p.GetProperty("author"), "login"), Util.Str(p, "title"),
+                p.TryGetProperty("isDraft", out var d) && d.ValueKind == JsonValueKind.True,
+                Util.Str(p, "state"), Util.DateOnlyOf(p, "createdAt") ?? today, Util.DateOnlyOf(p, "updatedAt") ?? today,
+                Util.DateOnlyOf(p, "closedAt"), Merged: key == "gh-search-merged"));
+        }
+    }
+    for (int i = 0; i < prs.Count; i++)
+    {
+        var pr = prs[i];
+        if (!pr.Merged && pr.UpdatedAt < staleBefore) { prs[i] = pr with { Stale = true }; continue; }
+        using var doc = JsonDocument.Parse(await src.GhAsync($"gh-pr-{Util.Slug(pr.Repo)}-{pr.Number}", "pr", "view", pr.Url,
+            "--json", "headRefName,body,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state"));
+        var r = doc.RootElement;
+        var reviews = r.TryGetProperty("latestReviews", out var lr) && lr.ValueKind == JsonValueKind.Array
+            ? lr.EnumerateArray().Select(x => new Review(Util.Str(x.GetProperty("author"), "login"), Util.Str(x, "state"), Util.DateTimeOf(x, "submittedAt"))).ToArray()
+            : [];
+        string[] requested = r.TryGetProperty("reviewRequests", out var rr) && rr.ValueKind == JsonValueKind.Array
+            ? rr.EnumerateArray().Select(x => Util.Str(x, "login") is { Length: > 0 } l ? l : Util.Str(x, "name")).Where(x => x.Length > 0).ToArray()
+            : [];
+        DateTime? lastCommit = r.TryGetProperty("commits", out var cs) && cs.ValueKind == JsonValueKind.Array && cs.GetArrayLength() > 0
+            ? cs.EnumerateArray().Select(c => Util.DateTimeOf(c, "committedDate")).Max()
+            : null;
+        bool checksBad = r.TryGetProperty("statusCheckRollup", out var sc) && sc.ValueKind == JsonValueKind.Array
+            && sc.EnumerateArray().Any(Util.CheckBad);
+        prs[i] = pr with
+        {
+            Branch = Util.Str(r, "headRefName"), Body = Util.Str(r, "body"),
+            Draft = r.TryGetProperty("isDraft", out var dd) && dd.ValueKind == JsonValueKind.True,
+            ReviewDecision = Util.Str(r, "reviewDecision"), Requested = requested, Reviews = reviews,
+            LastCommit = lastCommit, ChecksBad = checksBad, MergedAt = Util.DateOnlyOf(r, "mergedAt"), Detailed = true,
+        };
+    }
+}
+catch (GhUnavailableException e) { ghProblem = e.Message; prs.Clear(); }
+
+// ── 4) ticket ↔ pull request (D-004) ──────────────────────────────────────────
+var matches = new Dictionary<int, Pr>();
+foreach (var t in tickets)
+{
+    var mine = prs.Where(p => p.Author == me && Util.Mentions(p, t.Id))
+                  .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Number).FirstOrDefault();
+    if (mine is not null) matches[t.Id] = mine;
+}
+
+// ── 5) the blocks (ADR 0452 + amendment 1) ────────────────────────────────────
+var doneStates = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    { "Done", "Closed", "Resolved", "Removed", "Completed", "Inactive" };
+bool InCurrent(Ticket t) => CurrentSprint(t.Project) is { } c && t.Iteration.Equals(c.Path, StringComparison.OrdinalIgnoreCase);
+
+var board = new List<ProjectBoard>();
+foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
+{
+    string project = grp.Key;
+    var current = CurrentSprint(project);
+    bool noSprints = sprints[project].Count == 0;
+    var pickUp = new List<Row>(); var waiting = new List<Row>(); var blocked = new List<Row>();
+    var later = new List<Ticket>(); var containers = new List<Ticket>();
+    var resolved = new List<Ticket>(); var closed = new List<Ticket>();
+    foreach (var t in grp)
+    {
+        matches.TryGetValue(t.Id, out var pr);
+        if (finishedStates.Any(s => Util.Eq(t.State, s))) { closed.Add(t); continue; }
+        if (children.ContainsKey(t.Id)) { containers.Add(t); continue; }
+        if (Util.Eq(t.State, "Resolved")) { resolved.Add(t); continue; }
+        var blockedBy = (predecessors.GetValueOrDefault(t.Id) ?? [])
+            .Select(id => blockers.GetValueOrDefault(id))
+            .Where(b => b is not null && !doneStates.Contains(b.State)).Select(b => b!).ToList();
+        bool tagBlocked = t.Tags.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Any(x => Util.Eq(x, "Blocked"));
+        if (tagBlocked || blockedBy.Count > 0) { blocked.Add(new Row(t, pr, "blocked", blockedBy)); continue; }
+        bool prWaits = pr is { Detailed: true, Draft: false, Merged: false, MergedAt: null }
+                       && pr.ReviewDecision is "REVIEW_REQUIRED" or "APPROVED" or "";
+        if (prWaits) { waiting.Add(new Row(t, pr, "waiting-for-review", [])); continue; }
+        bool active = Util.StateRank(t.State) == 0;
+        bool noIteration = t.Iteration.IndexOf('\\') < 0;
+        if (active || InCurrent(t) || (noSprints && noIteration)) pickUp.Add(new Row(t, pr, "pick-up", []));
+        else later.Add(t);
+    }
+    pickUp = pickUp.OrderBy(r => InCurrent(r.T) ? 0 : 1).ThenBy(r => Util.StateRank(r.T.State))
+                   .ThenBy(r => r.T.Priority ?? 99).ThenBy(r => r.T.Id).ToList();
+    waiting = waiting.OrderBy(r => r.T.Id).ToList();
+    blocked = blocked.OrderBy(r => r.T.Id).ToList();
+    later = later.OrderBy(t => t.Iteration, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Id).ToList();
+    containers = containers.OrderBy(t => t.Type switch { "Epic" => 0, "Feature" => 1, _ => 2 }).ThenBy(t => t.Id).ToList();
+    DateOnly closedFrom = current?.Start ?? today.AddDays(-14);
+    var closedThisSprint = closed.Where(t => t.ClosedDate is DateOnly d && d >= closedFrom)
+                                 .OrderByDescending(t => t.ClosedDate).ThenByDescending(t => t.Id).ToList();
+    board.Add(new ProjectBoard(project, current, NextSprint(project), pickUp, waiting, blocked, later, containers,
+                               resolved.OrderBy(t => t.ResolvedDate ?? DateOnly.MaxValue).ThenBy(t => t.Id).ToList(),
+                               closed.OrderByDescending(t => t.ClosedDate).ToList(), closedThisSprint));
+}
+
+// ── 6) the GitHub block (D-001, D-002, D-008) ─────────────────────────────────
+var ghRepos = new List<RepoBlock>();
+var stale = new List<Pr>();
+foreach (var g in prs.Where(p => !p.Merged && p.MergedAt is null).GroupBy(p => p.Repo).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
+{
+    var rb = new RepoBlock(g.Key, [], [], [], []);
+    foreach (var p in g.OrderByDescending(p => p.Number))
+    {
+        if (p.Stale) { stale.Add(p); continue; }
+        var myReview = p.Reviews.Where(r => r.Login == me).OrderByDescending(r => r.At).FirstOrDefault();
+        bool pushedAfterMyReview = myReview?.At is DateTime at && p.LastCommit is DateTime lc && lc > at;
+        if (p.Author == me) rb.Mine.Add(p);
+        else if (p.Requested.Contains(me) || (myReview is not null && pushedAfterMyReview)) rb.WaitingOnMe.Add(p);
+        else if (myReview is { State: "CHANGES_REQUESTED" or "COMMENTED" }) rb.WaitingOnThem.Add(p);
+        else rb.Also.Add(p);
+    }
+    if (rb.Mine.Count + rb.WaitingOnMe.Count + rb.WaitingOnThem.Count + rb.Also.Count > 0) ghRepos.Add(rb);
+}
+
+// ── 7) JSON output ────────────────────────────────────────────────────────────
+object RowJson(Row r) => new
+{
+    id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
+    title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
+};
+
+if (jsonOut)
+{
+    var json = new
+    {
+        org,
+        date = today.ToString("yyyy-MM-dd"),
+        tickets = tickets.Select(t => new
+        {
+            t.Id, t.Type, t.Title, t.State, t.Project, t.Priority, t.Parent, iteration = t.Iteration, t.Tags,
+            closedDate = t.ClosedDate?.ToString("yyyy-MM-dd"), resolvedDate = t.ResolvedDate?.ToString("yyyy-MM-dd"),
+        }),
+        children = children.ToDictionary(k => k.Key.ToString(), v => v.Value),
+        predecessors = predecessors.ToDictionary(k => k.Key.ToString(), v => v.Value),
+        blockers = blockers.ToDictionary(k => k.Key.ToString(), v => new { v.Value.Id, v.Value.Title, v.Value.State, v.Value.Owner }),
+        sprints = sprints.Keys.ToDictionary(p => p, p => CurrentSprint(p) is { } c ? new
+        {
+            current = c.Name,
+            endsIn = c.End is DateOnly e ? e.DayNumber - today.DayNumber : (int?)null,
+            next = NextSprint(p)?.Name,
+            nextStarts = NextSprint(p)?.Start?.ToString("yyyy-MM-dd"),
+        } : null),
+        prs = prs.Select(p => new
+        {
+            p.Repo, p.Number, p.Url, p.Author, p.Title, p.Draft, p.State, p.Merged, p.Stale, p.Detailed, p.Branch,
+            p.ReviewDecision, p.Requested, p.ChecksBad,
+            createdAt = p.CreatedAt.ToString("yyyy-MM-dd"), updatedAt = p.UpdatedAt.ToString("yyyy-MM-dd"),
+            mergedAt = (p.MergedAt ?? p.ClosedAt)?.ToString("yyyy-MM-dd"),
+            lastCommit = p.LastCommit?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            reviews = p.Reviews.Select(r => new { r.Login, r.State, at = r.At?.ToString("yyyy-MM-ddTHH:mm:ssZ") }),
+        }),
+        matches = matches.ToDictionary(k => k.Key.ToString(), v => v.Value.Number),
+        github = new
+        {
+            available = ghProblem is null, reason = ghProblem, me,
+            repos = ghRepos.Select(r => new
+            {
+                name = r.Repo,
+                mine = r.Mine.Select(p => p.Number), waitingOnMe = r.WaitingOnMe.Select(p => p.Number),
+                waitingOnThem = r.WaitingOnThem.Select(p => p.Number), also = r.Also.Select(p => p.Number),
+            }),
+            stale = stale.GroupBy(p => p.Repo).Select(g => new { repo = g.Key, numbers = g.Select(p => p.Number) }),
+        },
+        projects = board.Select(b => new
+        {
+            name = b.Name,
+            sprint = b.Current is null ? null : new
+            {
+                current = b.Current.Name,
+                endsIn = b.Current.End is DateOnly e ? e.DayNumber - today.DayNumber : (int?)null,
+                next = b.Next?.Name,
+                nextStarts = b.Next?.Start?.ToString("yyyy-MM-dd"),
+            },
+            pickUp = b.PickUp.Select(r => RowJson(r)),
+            waitingForReview = b.Waiting.Select(r => new
+            {
+                id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
+                title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
+                pr = r.Pr!.Number, waiting = r.Pr.Requested, since = r.Pr.CreatedAt.ToString("yyyy-MM-dd"),
+            }),
+            blocked = b.Blocked.Select(r => new
+            {
+                id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
+                title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
+                tag = r.T.Tags, blockers = r.BlockedBy.Select(x => new { x.Id, x.Title, x.State, x.Owner }),
+            }),
+            later = b.Later.Select(t => t.Id),
+            containers = b.Containers.Select(t => t.Id),
+            resolvedWaiting = new
+            {
+                count = b.Resolved.Count,
+                oldestId = b.Resolved.FirstOrDefault()?.Id,
+                oldestDate = b.Resolved.FirstOrDefault()?.ResolvedDate?.ToString("yyyy-MM-dd"),
+            },
+            closedThisSprint = b.ClosedThisSprint.Select(t => t.Id),
+        }),
+        requests =src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
+    };
+    Console.WriteLine(JsonSerializer.Serialize(json, Util.JsonOptions));
+    return;
+}
+
+// ── 8) terminal rendering ─────────────────────────────────────────────────────
 string ttl = $" My Work — {org} ";
-string dt = $" {DateTime.Now:yyyy-MM-dd} ";
+string dt = $" {today:yyyy-MM-dd} ";
 int hw = Math.Max(ttl.Length + dt.Length, 58);
 Console.WriteLine();
 Console.WriteLine(Paint("1;36", "┌" + new string('─', hw) + "┐"));
 Console.WriteLine(Paint("1;36", "│") + Bold(ttl) + new string(' ', hw - ttl.Length - dt.Length) + Dim(dt) + Paint("1;36", "│"));
 Console.WriteLine(Paint("1;36", "└" + new string('─', hw) + "┘"));
-Console.WriteLine($"  {Bold(rows.Count.ToString())} assigned   •   {Paint("33", open.Count + " open")}   •   {Dim(done.Count + " done")}");
+if (ghProblem is not null) Console.WriteLine(Paint("33", $"  GitHub: unavailable ({ghProblem})"));
 
-if (open.Count == 0)
-    Console.WriteLine("\n" + Paint("32", "  All clear — nothing open. 🎉"));
-
-foreach (var grp in open.GroupBy(r => r.Project).OrderByDescending(g => g.Count()))
+foreach (var b in board)
 {
-    int doneHere = done.Count(d => d.Project == grp.Key);
+    int open = b.PickUp.Count + b.Waiting.Count + b.Blocked.Count + b.Later.Count + b.Containers.Count;
     Console.WriteLine();
-    Console.WriteLine(Paint("1;37", $"▌ {grp.Key}") + "  "
-        + Dim($"{grp.Count()} open" + (doneHere > 0 ? $" · {doneHere} done" : "")));
-    var items = grp.OrderBy(r => StateRank(r.State)).ThenBy(r => r.Priority ?? 99).ThenBy(r => r.Id).ToList();
-    PrintTable(items, baseUrl);
-}
-
-if (showDone && done.Count > 0)
-{
-    foreach (var grp in done.GroupBy(r => r.Project).OrderByDescending(g => g.Count()))
+    Console.WriteLine(Paint("1;37", $"▌ {b.Name}") + "  " + Dim($"{open} open: {b.PickUp.Count} pick up · {b.Waiting.Count} waiting for review · "
+        + $"{b.Blocked.Count} blocked · {b.Later.Count} later · {b.Containers.Count} containers"));
+    if (b.Current is not null) Console.WriteLine("  " + Dim(SprintLine(b)));
+    Console.WriteLine(Bold("  pick up next"));
+    if (b.PickUp.Count == 0) Console.WriteLine(Paint("32", "  nothing to pick up")); else PrintRows(b.PickUp);
+    if (b.Waiting.Count > 0) { Console.WriteLine(Bold("  waiting for review")); PrintRows(b.Waiting); }
+    if (b.Blocked.Count > 0) { Console.WriteLine(Bold("  blocked")); PrintRows(b.Blocked); }
+    if (b.Later.Count > 0)
+        Console.WriteLine("  " + Dim("later sprints: " + string.Join(" · ", b.Later.GroupBy(t => Util.SprintLabel(t.Iteration))
+            .Select(g => (g.Key.Length > 0 ? g.Key + ": " : "") + string.Join(" ", g.Select(t => t.Id))))));
+    if (b.Containers.Count > 0)
+        Console.WriteLine("  " + Dim("containers you own: " + string.Join(" · ", b.Containers.GroupBy(t => t.Type)
+            .Select(g => g.Key + " " + string.Join(" ", g.Select(t => t.Id))))));
+    var oldest = b.Resolved.FirstOrDefault();
+    string oldestText = oldest is null ? "" : $" (oldest #{oldest.Id}, {(oldest.ResolvedDate is DateOnly rd ? Util.Day(rd) : "no date")})";
+    string closedText = b.ClosedThisSprint.Count == 0 ? "none" : string.Join(" ", b.ClosedThisSprint.Select(t => t.Id));
+    Console.WriteLine("  " + Dim($"resolved, waiting for close: {b.Resolved.Count}{oldestText} · closed this sprint: {closedText}"));
+    if (showDone)
     {
-        Console.WriteLine();
-        Console.WriteLine(Dim($"▌ {grp.Key} — completed ({grp.Count()})"));
-        PrintTable(grp.OrderBy(r => r.Id).ToList(), baseUrl);
+        if (b.Resolved.Count > 0) { Console.WriteLine(Dim($"  resolved ({b.Resolved.Count})")); PrintRows(b.Resolved.Select(t => new Row(t, matches.GetValueOrDefault(t.Id), "done", [])).ToList()); }
+        if (b.Closed.Count > 0) { Console.WriteLine(Dim($"  closed ({b.Closed.Count})")); PrintRows(b.Closed.Select(t => new Row(t, matches.GetValueOrDefault(t.Id), "done", [])).ToList()); }
     }
 }
-else if (done.Count > 0)
+
+if (ghProblem is null)
 {
     Console.WriteLine();
-    var byProj = done.GroupBy(d => d.Project).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}");
-    Console.WriteLine(Dim($"  ✓ {done.Count} completed:  " + string.Join("  ·  ", byProj) + "   (AZDO_SHOW_DONE=true to list)"));
+    Console.WriteLine(Paint("1;37", "▌ GitHub"));
+    // One pull request per line: the first on the label line, the others under it (4 + 20 = 24 columns in).
+    string Lines(IEnumerable<string> items) => string.Join("\n" + new string(' ', 24), items);
+    foreach (var r in ghRepos)
+    {
+        Console.WriteLine($"  {r.Repo}");
+        Console.WriteLine("    " + Dim("mine, open ........ ") + (r.Mine.Count == 0 ? Dim("none") : Lines(r.Mine.Select(PrLine))));
+        Console.WriteLine("    " + Dim("waiting on me ..... ") + (r.WaitingOnMe.Count == 0 ? Dim("none")
+            : Lines(r.WaitingOnMe.Select(p => $"#{p.Number} {p.Branch} ({p.Author}) · "
+                + (p.Requested.Contains(me) ? "review requested" : "pushed after your review") + (p.ChecksBad ? " · ✗ checks" : "")))));
+        Console.WriteLine("    " + Dim("waiting on them ... ") + (r.WaitingOnThem.Count == 0 ? Dim("none")
+            : Lines(r.WaitingOnThem.Select(p => $"#{p.Number} {p.Branch} ({p.Author}) · {MyReviewWord(p)}, nothing pushed since"))));
+        if (r.Also.Count > 0) Console.WriteLine("    " + Dim("also commented on / mentioned in: " + string.Join(" ", r.Also.Select(p => "#" + p.Number))));
+    }
+    if (stale.Count > 0)
+        Console.WriteLine("  " + Dim("stale (>30 days) ... " + string.Join(" · ", stale.GroupBy(p => p.Repo)
+            .Select(g => g.Key + " " + string.Join(" ", g.Select(p => "#" + p.Number))))));
 }
 
 // ── render helpers ──────────────────────────────────────────────────────────────
-void PrintTable(List<Item> items, string baseUrl)
+string SprintLine(ProjectBoard b)
 {
-    const int titleCap = 58;
-    string state(Item i) => $"{StateIcon(i.State)} {i.State}";
-    string pri(Item i) => i.Priority is int p ? $"P{p}" : "";
+    var c = b.Current!;
+    string ends = c.End is DateOnly e
+        ? (e.DayNumber - today.DayNumber) switch { < 0 => "ended", 0 => "ends today", 1 => "ends tomorrow", var d => $"ends in {d} days" }
+        : "";
+    string next = b.Next is { Start: DateOnly s } n ? $"{n.Name} starts {s.ToString("ddd d MMM", CultureInfo.InvariantCulture)}" : "";
+    return string.Join(" · ", new[] { c.Name, ends, next }.Where(x => x.Length > 0));
+}
 
-    int wId    = ColW("#",     items.Select(i => i.Id.ToString()));
-    int wState = ColW("State", items.Select(state));
-    int wPri   = ColW("P",     items.Select(pri));
-    int wType  = ColW("Type",  items.Select(i => i.Type));
-    int wTitle = Math.Min(titleCap, ColW("Title", items.Select(i => i.Title)));
-    int[] ws = { wId, wState, wPri, wType, wTitle };
+string PrLine(Pr p) => Util.Cell(p, true).Replace($"PR #{p.Number} · ", $"#{p.Number} {p.Branch} · ");
+
+string MyReviewWord(Pr p)
+    => p.Reviews.Where(r => r.Login == me).OrderByDescending(r => r.At).FirstOrDefault()?.State == "CHANGES_REQUESTED"
+       ? "changes requested" : "commented";
+
+void PrintRows(List<Row> rows)
+{
+    const int titleCap = 40;
+    string st(Row r) => $"{Util.StateIcon(r.T.State)} {r.T.State}";
+    string sp(Row r) => Util.SprintLabel(r.T.Iteration);
+    string ty(Row r) => r.T.Type == "User Story" ? "US" : r.T.Type;
+    string ti(Row r) => Util.CleanTitle(r.T.Title);
+    string gh(Row r) => Util.Trunc(Util.Cell(r.Pr, ghProblem is null), 48);
+
+    int wId = Util.ColW("#", rows.Select(r => r.T.Id.ToString()));
+    int wSt = Util.ColW("State", rows.Select(st));
+    int wSp = Util.ColW("Sp", rows.Select(sp));
+    int wTy = Util.ColW("Type", rows.Select(ty));
+    int wTi = Math.Min(titleCap, Util.ColW("Title", rows.Select(ti)));
+    int wGh = Util.ColW("GitHub", rows.Select(gh));
+    // Spec §8, under 110 columns: the GitHub cell gets what the other columns leave of 109
+    // (a waiting row's second line still names every reviewer in full).
+    int ghRoom = 109 - (1 + new[] { wId, wSt, wSp, wTy, wTi }.Sum(w => w + 3) + 3);
+    wGh = Math.Max("GitHub".Length, Math.Min(wGh, ghRoom));
+    int[] ws = [wId, wSt, wSp, wTy, wTi, wGh];
 
     Console.WriteLine(Dim(Border("┌", "┬", "┐", ws)));
-    Console.WriteLine(RowLine(new[]
-    {
-        new Cell("#", Bold("#")), new Cell("State", Bold("State")), new Cell("P", Bold("P")),
-        new Cell("Type", Bold("Type")), new Cell("Title", Bold("Title")),
-    }, ws));
+    Console.WriteLine(RowLine([
+        new Cell("#", Bold("#")), new Cell("State", Bold("State")), new Cell("Sp", Bold("Sp")),
+        new Cell("Type", Bold("Type")), new Cell("Title", Bold("Title")), new Cell("GitHub", Bold("GitHub"))], ws));
     Console.WriteLine(Dim(Border("├", "┼", "┤", ws)));
-
-    foreach (var it in items)
+    foreach (var r in rows)
     {
-        string idS = it.Id.ToString();
-        string url = $"{baseUrl}/{Uri.EscapeDataString(it.Project)}/_workitems/edit/{it.Id}";
-        string st = state(it);
-        string title = Trunc(it.Title, wTitle);
-        var cells = new[]
-        {
+        string idS = r.T.Id.ToString();
+        string url = $"{baseUrl}/{Uri.EscapeDataString(r.T.Project)}/_workitems/edit/{r.T.Id}";
+        string title = Util.Trunc(ti(r), wTi);
+        string ghText = Util.Trunc(gh(r), wGh);
+        string ghRender = r.Pr is not null && rich ? Link(r.Pr.Url, ghText) : ghText;
+        Console.WriteLine(RowLine([
             new Cell(idS, rich ? Link(url, Paint("96", idS)) : idS),
-            new Cell(st, Paint(StateColor(it.State), st)),
-            new Cell(pri(it), Dim(pri(it))),
-            new Cell(it.Type, Paint(TypeColor(it.Type), it.Type)),
+            new Cell(st(r), Paint(Util.StateColor(r.T.State), st(r))),
+            new Cell(sp(r), Dim(sp(r))),
+            new Cell(ty(r), Paint(Util.TypeColor(r.T.Type), ty(r))),
             new Cell(title, title),
+            new Cell(ghText, ghRender)], ws));
+        string? second = r.Kind switch
+        {
+            "waiting-for-review" => $"waiting: {Util.Waiting(r.Pr!)} · since {Util.Day(r.Pr!.CreatedAt)}",
+            "blocked" => string.Join(" · ", new[] { r.T.Tags.Length > 0 ? $"tag \"{r.T.Tags}\"" : "" }
+                .Concat(r.BlockedBy.Select(x => $"after #{x.Id} {x.Title} ({x.Owner}, {x.State})")).Where(s => s.Length > 0)),
+            _ => null,
         };
-        Console.WriteLine(RowLine(cells, ws));
+        if (second is not null) Console.WriteLine(Dim($"│ {new string(' ', wId)} │ {second}"));
     }
     Console.WriteLine(Dim(Border("└", "┴", "┘", ws)));
 }
@@ -192,77 +530,273 @@ static string RowLine(Cell[] cells, int[] ws)
 static string Border(string l, string m, string r, int[] ws)
     => l + string.Join(m, ws.Select(w => new string('─', w + 2))) + r;
 
-static int ColW(string header, IEnumerable<string> vals)
-    => Math.Max(header.Length, vals.DefaultIfEmpty("").Max(s => s.Length));
-
-static int StateRank(string st) => st.ToLowerInvariant() switch
+// ── types ─────────────────────────────────────────────────────────────────────
+interface ISource
 {
-    "active" or "doing" or "in progress" or "committed" => 0,
-    "new" or "to do" or "approved" or "open" or "proposed" => 1,
-    "design" or "ready" => 2,
-    _ => 3,
-};
-static string StateIcon(string st) => st.ToLowerInvariant() switch
-{
-    "active" or "doing" or "in progress" or "committed" => "▶",
-    "new" or "to do" or "approved" or "open" or "proposed" => "○",
-    "design" or "ready" => "◇",
-    _ => "•",
-};
-static string StateColor(string st) => st.ToLowerInvariant() switch
-{
-    "active" or "doing" or "in progress" or "committed" => "32",
-    "new" or "to do" or "approved" or "open" or "proposed" => "33",
-    "design" or "ready" => "36",
-    _ => "37",
-};
-static string TypeColor(string t) => t switch
-{
-    "Bug" => "31", "User Story" => "32", "Epic" or "Feature" => "35",
-    "Task" => "34", "Issue" => "33", "Test Case" => "36", _ => "37",
-};
-
-static bool Eq(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-
-static string GetStr(JsonElement fields, string name)
-{
-    if (!fields.TryGetProperty(name, out var el)) return "";
-    if (el.ValueKind == JsonValueKind.Object)
-        return el.TryGetProperty("displayName", out var dn) ? dn.GetString() ?? "" : "";
-    return el.ValueKind == JsonValueKind.String ? el.GetString() ?? "" : el.ToString();
+    Task<string> AdoPostAsync(string key, string pathAndQuery, object body);
+    Task<string> AdoGetAsync(string key, string pathAndQuery);
+    Task<string> GhAsync(string key, params string[] ghArgs);   // throws GhUnavailableException
+    IReadOnlyList<(string Key, string Path, string Body)> Requests { get; }
 }
-static int? GetInt(JsonElement fields, string name)
-    => fields.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.Number ? el.GetInt32() : (int?)null;
 
-static string Trunc(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
-
-static async Task<string> GetEntraTokenAsync()
+sealed class LiveSource : ISource
 {
-    const string adoResourceId = "499b84ac-1321-427f-aa17-267ca6975798"; // Azure DevOps (global constant)
-    var psi = new ProcessStartInfo
+    readonly HttpClient http;
+    readonly string baseUrl;
+    LiveSource(HttpClient http, string baseUrl) { this.http = http; this.baseUrl = baseUrl; }
+
+    static readonly (string Key, string Path, string Body)[] NoRequests = [];
+    public IReadOnlyList<(string Key, string Path, string Body)> Requests => NoRequests;   // records nothing
+
+    public static async Task<LiveSource> CreateAsync(string baseUrl, string? pat)
     {
-        FileName = OperatingSystem.IsWindows() ? "cmd.exe" : "az",
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        UseShellExecute = false,
-    };
-    string azArgs = $"account get-access-token --resource {adoResourceId} --query accessToken -o tsv";
-    psi.Arguments = OperatingSystem.IsWindows() ? $"/c az {azArgs}" : azArgs;
-    using var proc = Process.Start(psi)
-        ?? throw new InvalidOperationException("could not start az — is Azure CLI installed and 'az login' done?");
-    string token = (await proc.StandardOutput.ReadToEndAsync()).Trim();
-    string err = await proc.StandardError.ReadToEndAsync();
-    await proc.WaitForExitAsync();
-    if (proc.ExitCode != 0 || string.IsNullOrEmpty(token))
-        throw new InvalidOperationException($"failed to get Entra token (az exit {proc.ExitCode}). Try 'az login'. {err.Trim()}");
-    return token;
+        var http = new HttpClient();
+        http.DefaultRequestHeaders.Authorization = !string.IsNullOrEmpty(pat)
+            ? new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes($":{pat}")))
+            : new AuthenticationHeaderValue("Bearer", await Util.GetEntraTokenAsync());
+        return new LiveSource(http, baseUrl);
+    }
+
+    public async Task<string> AdoPostAsync(string key, string pathAndQuery, object body)
+    {
+        var resp = await http.PostAsync(baseUrl + pathAndQuery,
+            new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"));
+        await Util.EnsureOk(resp, key);
+        return await resp.Content.ReadAsStringAsync();
+    }
+
+    public async Task<string> AdoGetAsync(string key, string pathAndQuery)
+    {
+        var resp = await http.GetAsync(baseUrl + pathAndQuery);
+        await Util.EnsureOk(resp, key);
+        return await resp.Content.ReadAsStringAsync();
+    }
+
+    public async Task<string> GhAsync(string key, params string[] ghArgs)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "gh", RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (string a in ghArgs) psi.ArgumentList.Add(a);
+        Process proc;
+        try { proc = Process.Start(psi) ?? throw new GhUnavailableException("could not start gh"); }
+        catch (System.ComponentModel.Win32Exception) { throw new GhUnavailableException("gh is not installed or not on PATH"); }
+        using (proc)
+        {
+            var outTask = proc.StandardOutput.ReadToEndAsync();
+            var errTask = proc.StandardError.ReadToEndAsync();
+            await Task.WhenAll(outTask, errTask);
+            await proc.WaitForExitAsync();
+            if (proc.ExitCode != 0)
+                throw new GhUnavailableException(Util.FirstLine(errTask.Result.Length > 0 ? errTask.Result : outTask.Result));
+            return outTask.Result;
+        }
+    }
 }
 
-static async Task EnsureOk(HttpResponseMessage resp, string what)
+sealed class FixtureSource : ISource
 {
-    if (resp.IsSuccessStatusCode) return;
-    throw new HttpRequestException($"{what} failed ({(int)resp.StatusCode} {resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}");
+    readonly string dir;
+    public FixtureSource(string dir) { this.dir = dir; }
+    static readonly JsonSerializerOptions Recorded = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };   // readable bodies, no >
+    public List<(string Key, string Path, string Body)> Requests { get; } = new();
+    IReadOnlyList<(string Key, string Path, string Body)> ISource.Requests => Requests;
+
+    string Read(string key)
+    {
+        string path = Path.Combine(dir, key + ".json");
+        if (!File.Exists(path)) throw new HttpRequestException($"fixture file missing: {path}", null, System.Net.HttpStatusCode.NotFound);
+        return File.ReadAllText(path, Encoding.UTF8);
+    }
+
+    public Task<string> AdoPostAsync(string key, string pathAndQuery, object body)
+    {
+        Requests.Add((key, pathAndQuery, body is null ? "" : JsonSerializer.Serialize(body, Recorded)));
+        return Task.FromResult(Read(key));
+    }
+
+    public Task<string> AdoGetAsync(string key, string pathAndQuery)
+    {
+        Requests.Add((key, pathAndQuery, ""));
+        return Task.FromResult(Read(key));
+    }
+
+    public Task<string> GhAsync(string key, params string[] ghArgs)
+    {
+        Requests.Add((key, "gh " + string.Join(" ", ghArgs), ""));
+        string down = Path.Combine(dir, "gh-unavailable.txt");
+        if (File.Exists(down)) throw new GhUnavailableException(File.ReadAllText(down, Encoding.UTF8).Trim());
+        return Task.FromResult(Read(key));
+    }
 }
 
+sealed class GhUnavailableException(string message) : Exception(message);
+
+record Ticket(int Id, string Type, string Title, string State, string Project, int? Priority,
+              int? Parent, string Iteration, string Tags, DateOnly? ClosedDate, DateOnly? ResolvedDate);
+record Blocker(int Id, string Title, string State, string Owner);
+record Sprint(string Name, string Path, DateOnly? Start, DateOnly? End, string TimeFrame);
+record Review(string Login, string State, DateTime? At);
+record Pr(string Repo, int Number, string Url, string Author, string Title, bool Draft, string State,
+          DateOnly CreatedAt, DateOnly UpdatedAt, DateOnly? ClosedAt, bool Merged)
+{
+    public bool Stale { get; init; }
+    public bool Detailed { get; init; }
+    public string Branch { get; init; } = "";
+    public string Body { get; init; } = "";
+    public string ReviewDecision { get; init; } = "";
+    public string[] Requested { get; init; } = [];
+    public Review[] Reviews { get; init; } = [];
+    public DateTime? LastCommit { get; init; }
+    public bool ChecksBad { get; init; }
+    public DateOnly? MergedAt { get; init; }
+}
+record Row(Ticket T, Pr? Pr, string Kind, List<Blocker> BlockedBy);
+record ProjectBoard(string Name, Sprint? Current, Sprint? Next, List<Row> PickUp, List<Row> Waiting, List<Row> Blocked,
+                    List<Ticket> Later, List<Ticket> Containers, List<Ticket> Resolved, List<Ticket> Closed, List<Ticket> ClosedThisSprint);
+record RepoBlock(string Repo, List<Pr> Mine, List<Pr> WaitingOnMe, List<Pr> WaitingOnThem, List<Pr> Also);
 record Cell(string Plain, string Render);
-record Item(int Id, string Type, string Title, string State, string Project, int? Priority);
+
+static class Util
+{
+    static readonly Regex AbRef = new(@"AB#(\d+)", RegexOptions.Compiled);
+    static readonly Regex TitlePrefix = new(@"^\[Sprint [\d.]+\]\s*(?:[A-Za-z][A-Za-z ]*?\s*\(AB#\d+\):\s*)?", RegexOptions.Compiled);
+    static readonly Regex SprintName = new(@"^Sprint (\d+)$", RegexOptions.Compiled);
+    public static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    public static bool Eq(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    public static string Str(JsonElement e, string name)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out var el)) return "";
+        return el.ValueKind switch
+        {
+            JsonValueKind.Object => el.TryGetProperty("displayName", out var dn) ? dn.GetString() ?? "" : "",
+            JsonValueKind.String => el.GetString() ?? "",
+            JsonValueKind.Null or JsonValueKind.Undefined => "",
+            _ => el.ToString(),
+        };
+    }
+
+    public static int? Int(JsonElement e, string name)
+        => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.Number
+           ? el.GetInt32() : null;
+
+    public static DateTime? DateTimeOf(JsonElement e, string name)
+    {
+        string s = Str(e, name);
+        // gh prints 0001-01-01T00:00:00Z for a date that does not apply (closedAt of an open PR).
+        return s.Length > 0 && !s.StartsWith("0001-", StringComparison.Ordinal)
+               && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)
+            ? d : null;
+    }
+
+    public static DateOnly? DateOnlyOf(JsonElement e, string name)
+        => DateTimeOf(e, name) is DateTime d ? DateOnly.FromDateTime(d) : null;
+
+    public static int[] WiqlIds(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.GetProperty("workItems").EnumerateArray().Select(w => w.GetProperty("id").GetInt32()).ToArray();
+    }
+
+    public static string Slug(string s) => Regex.Replace(s.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+    public static string FirstLine(string s) => (s.Split('\n').FirstOrDefault(l => l.Trim().Length > 0) ?? s).Trim();
+    public static string CleanTitle(string title) => TitlePrefix.Replace(title, "");
+    public static string Day(DateOnly d) => d.ToString("d MMM", CultureInfo.InvariantCulture);
+    public static string Trunc(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+    public static int ColW(string header, IEnumerable<string> vals) => Math.Max(header.Length, vals.DefaultIfEmpty("").Max(s => s.Length));
+
+    public static string SprintLabel(string iterationPath)
+    {
+        int i = iterationPath.LastIndexOf('\\');
+        if (i < 0) return "";
+        string last = iterationPath[(i + 1)..];
+        var m = SprintName.Match(last);
+        return m.Success ? "S" + m.Groups[1].Value : (last.Length <= 6 ? last : last[..6]);
+    }
+
+    public static bool Mentions(Pr p, int id)
+    {
+        if (p.Branch.StartsWith(id + "-", StringComparison.Ordinal)) return true;
+        foreach (Match m in AbRef.Matches(p.Title + "\n" + p.Body))
+            if (int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n == id) return true;
+        return false;
+    }
+
+    public static bool CheckBad(JsonElement c)
+    {
+        string conclusion = Str(c, "conclusion"), status = Str(c, "status"), state = Str(c, "state");
+        if (conclusion.Length > 0) return conclusion is not ("SUCCESS" or "NEUTRAL" or "SKIPPED");
+        if (state.Length > 0) return state is not "SUCCESS";
+        return status is "IN_PROGRESS" or "QUEUED" or "PENDING" or "WAITING" or "REQUESTED";
+    }
+
+    public static string Waiting(Pr p)
+        => p.ReviewDecision == "APPROVED" ? "merge" : p.Requested.Length > 0 ? string.Join(", ", p.Requested) : "a reviewer";
+
+    // The GitHub cell of a ticket row (D-004).
+    public static string Cell(Pr? p, bool ghAvailable)
+    {
+        if (!ghAvailable) return "?";
+        if (p is null) return "–";
+        if (p.Merged || p.MergedAt is not null)
+            return $"PR #{p.Number} merged" + ((p.MergedAt ?? p.ClosedAt) is DateOnly d ? " " + Day(d) : "");
+        if (p.Stale) return $"PR #{p.Number} · stale";
+        string s = p.Draft ? "draft"
+            : p.ReviewDecision switch
+            {
+                "CHANGES_REQUESTED" => "changes requested · by " + string.Join(", ", p.Reviews.Where(r => r.State == "CHANGES_REQUESTED").Select(r => r.Login).DefaultIfEmpty("a reviewer")),
+                "APPROVED" => "approved · waiting: merge",
+                _ => "review required · waiting: " + Waiting(p),
+            };
+        return $"PR #{p.Number} · {s}" + (p.ChecksBad ? " · ✗ checks" : "");
+    }
+
+    public static int StateRank(string st) => st.ToLowerInvariant() switch
+    {
+        "active" or "doing" or "in progress" or "committed" => 0,
+        "new" or "to do" or "approved" or "open" or "proposed" => 1,
+        "design" or "ready" => 2,
+        _ => 3,
+    };
+    public static string StateIcon(string st) => StateRank(st) switch { 0 => "▶", 1 => "○", 2 => "◇", _ => "•" };
+    public static string StateColor(string st) => StateRank(st) switch { 0 => "32", 1 => "33", 2 => "36", _ => "37" };
+    public static string TypeColor(string t) => t switch
+    {
+        "Bug" => "31", "User Story" => "32", "Epic" or "Feature" => "35",
+        "Task" => "34", "Issue" => "33", "Test Case" => "36", _ => "37",
+    };
+
+    public static async Task<string> GetEntraTokenAsync()
+    {
+        const string adoResourceId = "499b84ac-1321-427f-aa17-267ca6975798"; // Azure DevOps (global constant)
+        var psi = new ProcessStartInfo
+        {
+            FileName = OperatingSystem.IsWindows() ? "cmd.exe" : "az",
+            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+        };
+        string azArgs = $"account get-access-token --resource {adoResourceId} --query accessToken -o tsv";
+        psi.Arguments = OperatingSystem.IsWindows() ? $"/c az {azArgs}" : azArgs;
+        using var proc = Process.Start(psi)
+            ?? throw new InvalidOperationException("could not start az — is Azure CLI installed and 'az login' done?");
+        string token = (await proc.StandardOutput.ReadToEndAsync()).Trim();
+        string err = await proc.StandardError.ReadToEndAsync();
+        await proc.WaitForExitAsync();
+        if (proc.ExitCode != 0 || string.IsNullOrEmpty(token))
+            throw new InvalidOperationException($"failed to get Entra token (az exit {proc.ExitCode}). Try 'az login'. {err.Trim()}");
+        return token;
+    }
+
+    public static async Task EnsureOk(HttpResponseMessage resp, string what)
+    {
+        if (resp.IsSuccessStatusCode) return;
+        throw new HttpRequestException($"{what} failed ({(int)resp.StatusCode} {resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}", null, resp.StatusCode);
+    }
+}

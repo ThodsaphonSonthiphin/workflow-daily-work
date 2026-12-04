@@ -1,0 +1,5 @@
+{"count":3,"value":[
+{"id":"a1","name":"Sprint 2","path":"Acme\\Sprint 2","attributes":{"startDate":"2026-11-09T00:00:00Z","finishDate":"2026-11-20T00:00:00Z","timeFrame":"past"}},
+{"id":"a2","name":"Sprint 3","path":"Acme\\Sprint 3","attributes":{"startDate":"2026-11-23T00:00:00Z","finishDate":"2026-12-04T00:00:00Z","timeFrame":"current"}},
+{"id":"a3","name":"Sprint 4","path":"Acme\\Sprint 4","attributes":{"startDate":"2026-12-07T00:00:00Z","finishDate":"2026-12-18T00:00:00Z","timeFrame":"future"}}
+]}

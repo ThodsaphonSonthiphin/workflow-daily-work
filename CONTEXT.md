@@ -246,6 +246,33 @@ the combination scarce) — rarity is an add-on to employability, never a replac
 _Avoid_: strength, unique selling point (marketing term), specialty (implies depth
 only — a moat is a combination).
 
+## my-work terms (ado-backlog plugin)
+
+**Pick-up work**:
+A ticket assigned to the person that has no child ticket, is not Blocked, and sits in the
+current sprint or is already Active. The first block of the my-work board (ADR 0452).
+_Avoid_: open work, my tasks (a container the person owns is open too, and is not pick-up).
+
+**Container**:
+A ticket assigned to the person that has at least one child ticket (an Epic, a Feature, a
+Story with Tasks). Owned, not worked: my-work lists it by id in its own block.
+_Avoid_: parent (that is the link, not the ticket's role on the board), epic (one type only).
+
+**Blocked ticket**:
+A leaf ticket whose tags contain `Blocked`, or that has a Predecessor link to a ticket not yet
+in a Completed state. my-work shows it apart, with the tag text and the blocker.
+_Avoid_: waiting (the tag's free text, "Waiting on Lead", is shown, not used as the rule).
+
+**Waiting for review**:
+A leaf ticket whose matched pull request is open, not a draft, and either awaits a review or is
+approved and not yet merged. Its own block of the my-work board, with whom it waits on (ADR 0452,
+amendment 1). Changes requested or merged sends the ticket back to Pick-up work.
+_Avoid_: in review (says nothing about who must act), blocked (that block is a tag or a predecessor).
+
+**Later sprint**:
+A leaf ticket in a future iteration that is not yet Active. Listed by id only.
+_Avoid_: backlog (a ticket with no iteration is the backlog; it is pick-up when Active).
+
 ## GitHub terms (github-backlog plugin)
 
 **GitHub Owner**:
