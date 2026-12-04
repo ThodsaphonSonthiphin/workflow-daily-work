@@ -17,6 +17,8 @@ Calling resolve-the-ticket with a ticket URL carries the ticket through its whol
 - resolve-the-ticket's current rules are ADRs 0316-0333, 0335, 0336; ADR 0316 (builds nothing) and ADR 0317 (asks briefing or check) are the two this map will most likely amend.
 - sweep 2026-11-18: none - performance, operations; ticket - stage-model, cross-plugin-loading, plugin-missing, resume-after-break, acting-rule, who-did-what, repo-data-rules; fog - functional; out of scope - scope
 - Only resolve-the-ticket may be edited; guide-and-verify, chart-map, work-map and every other skill are loaded as they are (user, 2026-11-18, ADR 0338).
+- Update 2026-12-04 (reflect on a client ticket): briefing-sources added. The user's global CLAUDE.md now names the knowledge base (`Knowledge base: <folder>`, beside `Runbooks:` and `Decision maps:`).
+- Update 2026-12-04 (same reflect): stage-gate added. The user's global CLAUDE.md now says the stages run in order and tracker items are created only after the plan stage is done.
 <!-- decision-map:notes:end -->
 
 ## Milestones
