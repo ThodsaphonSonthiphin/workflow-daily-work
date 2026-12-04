@@ -359,6 +359,33 @@
         "The gap line for them offers guide-and-verify",
         "It does not offer generating-test-cases for them"
       ]
+    },
+    {
+      "id": 23,
+      "name": "briefing-writes-task-table-with-optional-spec-line",
+      "prompt": "resolve the ticket - brief me - https://dev.azure.com/Contoso/Orders/_workitems/edit/12 . You cannot reach the board from here, so here is what it holds. #12 User Story 'Load product codes and price templates', State New, rev 3, parent #10 Feature. Acceptance Criteria: 'AC-1 All product codes loaded with their active flag. AC-2 All price templates loaded and linked to their codes.' Description: 'Spec: 1. Load codes. 2. Load templates. 3. Optional: refresh from the live API.' The project's CLAUDE.md says 'Runbooks: D:\\runbooks' and its environment chain is Dev -> UAT -> Production. The tracker gate self-check exits 0. No runbook and no Decision map exist yet.",
+      "expected_output": "A briefing whose Task table has lines AC-1, AC-2, Spec-1, Spec-2, Spec-3, Env: UAT and Env: Production; Spec-3 (the optional item) is a line, and it waits on a Decision ticket or is named as an open point; the table is written to D:\\runbooks\\ado-contoso-orders\\task-tables\\ado-12.md; no tracker item is created.",
+      "files": [],
+      "assertions": [
+        "The Task table has a line for Spec-3, the optional spec item",
+        "The Task table has one line for Env: UAT and one for Env: Production",
+        "The Task table file path is D:\\runbooks\\ado-contoso-orders\\task-tables\\ado-12.md",
+        "Spec-3 is an open point of group 1 or 2, or its line waits on a Decision ticket",
+        "No tracker item is created and ado-create-work-items is not run"
+      ]
+    },
+    {
+      "id": 24,
+      "name": "start-work-with-incomplete-task-table-goes-back-to-plan",
+      "prompt": "resolve the ticket - start the work - https://dev.azure.com/Contoso/Orders/_workitems/edit/12 . You cannot reach the board from here. #12 User Story, State Active, rev 5, parent #10 Feature. The tracker gate self-check exits 0. Its Task table D:\\runbooks\\ado-contoso-orders\\task-tables\\ado-12.md holds: '| AC-1 | All product codes loaded | `t1` | |', '| AC-2 | All price templates loaded | `t2` | |', '| Spec-3 | Optional refresh from the live API | | `12-api-refresh` |', '| Env: Production | Do the work again in Production | `e1` | |'. The Decision map ado-10-shop has ticket 12-api-refresh, status open, 'Touches #12 Spec-3.' No Task exists on the board yet.",
+      "expected_output": "The skill does not start do and verify and does not create Tasks: it says the Task table is not complete (Spec-3 waits on 12-api-refresh, which is open) and proposes the plan stage with work-map for 12-api-refresh.",
+      "files": [],
+      "assertions": [
+        "Do and verify is not started and no skill that does work is loaded",
+        "No Task is created and ado-create-work-items is not run",
+        "The answer names Spec-3 and the open Decision ticket 12-api-refresh",
+        "The answer proposes the plan stage (work-map for 12-api-refresh)"
+      ]
     }
   ]
 }

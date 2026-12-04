@@ -38,6 +38,33 @@ For the exact JSON shapes see `references/data-contracts.md`.
 - **Python + requests + openpyxl** — run the setup checker if unsure:
   `powershell -ExecutionPolicy Bypass -File "${CLAUDE_SKILL_DIR}/scripts/setup_check_github.ps1"`
 
+## Step 0 — The tracker gate must be installed (ADR 0459)
+
+Before the dry run, check that the tracker gate is registered:
+
+```powershell
+python -I -c "import json,os,sys; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=json.dumps(s.get('hooks',{})); p=[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]=='dev-workflows']; sys.exit(0 if 'tracker-gate.py' in h or p else 1)"
+```
+
+Exit 0: go on. Any other exit: stop before any tracker write and say "The tracker gate is not
+installed: run `scripts/install-tracker-gate.ps1` from the workflow-daily-work repository,
+then restart Claude Code."
+
+The gate checks the real run (Step 2): the input names its ticket with a top-level
+`"parent": <issue number>` (or `source` on an Environment item), the ticket's Task table
+(`<runbook home>/gh-<owner>-<repo>/task-tables/gh-<n>.md`) has a Task on every line, no
+Decision ticket for it is open, and every item's `key` is named in the table. A direct
+`gh issue create` is stopped too.
+
+**Write `parent` before the real run.** When `github_backlog_input.json` has no top-level
+`parent`, ask which issue these issues are the Tasks of, and add `"parent": <issue number>`
+to the input (the script ignores it; the gate reads it). An item that names no ticket stops
+the whole run.
+
+A deny creates nothing. Reasons that start with `#<n>:` are the plan's: go back to the plan
+stage of issue `#<n>`. Any other reason is the run's - no ticket named, no input file, no
+tracker project, no `Runbooks:` line, no items: fix the input or the command and run again.
+
 ## Step 1 — VISUAL DRY-RUN (creates nothing)
 
 GitHub Issues has no `validateOnly` API. Instead: read `github_backlog_input.json`

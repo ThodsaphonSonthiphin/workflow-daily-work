@@ -97,6 +97,12 @@ Write-back only applies when the source is a spreadsheet.
   If present as `{"id": 1207}` only (no `fields`), it is an **existing** work item: the dry run
   reads it (`PASS parent #1207 … (existing, link only)`), the real run links every item to it
   and creates no parent. Use this to add Tasks under a Story that is already open.
+- `source` is optional, on an item: the id of the ticket whose work the item carries to
+  another environment (an Environment Story item, guide-and-verify). `create-backlog.cs`
+  ignores it. The tracker gate (dev-workflows, ADRs 0457, 0461) checks an item with `source`
+  against that ticket's Task table - a `Task` item's `key` must be on an `Env:` line; another
+  type (the new Environment Story) passes when an `Env:` line names a Task - and every other
+  item against the `parent.id` ticket's table. An item with neither stops the whole run; a `parent` created in the run (with `fields`) does not count as naming a ticket.
 - `format` is optional, on an item or a created parent: `"Markdown"` makes its multi-line fields
   (`System.Description`, `Microsoft.VSTS.Common.AcceptanceCriteria`, `Microsoft.VSTS.TCM.ReproSteps`)
   Markdown, with one `/multilineFieldsFormat/<field>` op each. Without it they stay HTML. The
