@@ -13,6 +13,7 @@ flowchart TD
     and the ticket's link to the row crosses them"]
     Q -->|rejected| S["a folder name with a space (C:\decision map): Windows
     PowerShell 5.1 drops quotes in native-command arguments"]
+    Q -->|rejected| R["nest a relative home too: moves this repo's maps and breaks the ADRs that cite their paths"]
 ```
 
 - **Status:** Accepted
@@ -23,6 +24,6 @@ Decided 2026-12-04 by Pon: "เอา B".
 
 Found before the decision: a client project's decision log is already in the runbook home (its CLAUDE.md places its decision-log rows in a runbook under `C:\runbook\ado-<org>-<project>\`), and since ADR 0440 a closed Decision ticket names an ADR or a decision-log row.
 
-The layout is the same in every map home, whatever folder it is: `<home>/<tracker project>/decision-map/<slug>/`, the tracker-project folder named as for runbooks (`ado-<org>-<project>`, `gh-<owner>-<repo>`, `no-tracker-<project folder>`, lowercase). So a home that is also the runbook home puts a project's maps beside its runbooks, and a home of its own has the same shape. Slugs only need to be unique inside one tracker project.
+In an absolute map home the layout is `<home>/<tracker project>/decision-map/<slug>/`, the tracker-project folder named as for runbooks (`ado-<org>-<project>`, `gh-<owner>-<repo>`, `no-tracker-<project folder>`, lowercase). A relative home (a folder of the project, such as `docs/decision-map`) is itself the map root: `<folder>/<slug>/`, so a repository that keeps its maps in the repo keeps today's paths. So a home that is also the runbook home puts a project's maps beside its runbooks, and a home of its own has the same shape. Slugs only need to be unique inside one tracker project.
 
 Cost accepted: the folder is called "runbook" and holds maps too; a project with no runbook still gets `C:\runbook\no-tracker-<project folder>\decision-map\`. The value is only the setting line, so it can change later without a change to the skills.

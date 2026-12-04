@@ -1,6 +1,6 @@
 # A GitHub map leaves a pointer file in the repo
 
-> **Amended by ADR 0445 (2026-12-04).** This ADR writes the pointer to `docs/decision-map/<slug>/map.md` in the repo. Now it goes in the map home, `<home>/gh-<owner>-<repo>/decision-map/<slug>/map.md` (ADRs 0442-0444); with no map home named it is still `docs/decision-map/<slug>/map.md`. The reason for the pointer is unchanged.
+> **Amended by ADR 0445 (2026-12-04).** This ADR writes the pointer to `docs/decision-map/<slug>/map.md` in the repo. Now it goes in the map home, `<home>/gh-<owner>-<repo>/decision-map/<slug>/map.md` (ADRs 0442-0444); with no map home named it is still `docs/decision-map/<slug>/map.md`; with a relative line, `<folder>/<slug>/map.md`. The reason for the pointer is unchanged.
 
 ```mermaid
 flowchart TD

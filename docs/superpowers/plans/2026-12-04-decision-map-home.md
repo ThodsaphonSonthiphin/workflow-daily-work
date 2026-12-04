@@ -574,7 +574,7 @@ git commit -m "feat(chart-map): charts into the Map home a 'Decision maps:' line
 
 ### Task 4: work-map - the Map home, the list, the Detail shape
 
-> **Amended in execution (controller rulings R9, R11):** the Map home section is copied word for word from chart-map's SKILL.md as amended in Task 3, not from the text below; every work-map ops snippet carries `--root "<map root>"`.
+> **Amended in execution (controller rulings R9, R11-R14):** the Map home section is copied word for word from chart-map's SKILL.md as amended in Task 3, not from the text below; every work-map ops snippet carries `--root "<map root>"` (R9); a named map on an absolute home is looked for in the ticket's tracker folder first, else by glob, and the person picks when several folders hold the slug (R12); a doc is committed in the repository that holds it - a project document in the project's, a document in the Map home with the map (R13); the `<project folder>: <path>` shape is for a local map in an absolute home, a GitHub map keeps a repo-relative path or URL, and `<project folder>` is the main checkout's folder name, not a worktree's (R14).
 
 **Files:**
 - Modify: `plugins/decision-map/skills/work-map/SKILL.md`
@@ -918,7 +918,7 @@ Tell the user, in one message:
    git fetch origin
    git rebase main
    ```
-   Nothing to reword: no commit carries an attribution line.
+   In the same rebase, run `git rebase -i main` and change `pick 543d84d` (it comes right after `pick 30a7519`) to `fixup 543d84d`. 30a7519 adds a plan line that 543d84d removes, and that line must not reach the public history. Afterwards, check `git log -p main..HEAD` against the word list in the private move runbook. No commit carries an attribution line.
 2. **The order on the machine, after merge** (do not do any of these from this plan):
    1. Move the six existing maps with the runbook `C:\runbook\gh-thodsaphonsonthiphin-workflow-daily-work\runbook-decision-map-home-move.md` (machine paths stay out of this public repository).
    2. Only after the move, add the line `Decision maps: C:\runbook` to `~/.claude/CLAUDE.md`, next to `Runbooks: C:\runbook`. Before the move, a session would look for maps that are still in the projects.
