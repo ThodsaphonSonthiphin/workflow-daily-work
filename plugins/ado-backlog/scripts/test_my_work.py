@@ -188,6 +188,7 @@ def test_table_names_every_block_and_the_pull_request(board):
     assert "Sprint 3 · ends today · Sprint 4 starts Mon 7 Dec" in out
     assert "7 open: 2 pick up · 1 waiting for review · 1 blocked · 1 later · 2 containers" in out
     assert "PR #72 · review required · waiting: dev-two, lead-one" in out
+    assert "waiting: dev-two, lead-one · since 4 Dec" in out
     assert 'tag "Blocked; Waiting on Lead" · after #460 Release develop to Staging (Lead One, Active)' in out
     assert "later sprints: S4: 466" in out
     assert "containers you own: Epic 141 · User Story 196" in out
@@ -197,4 +198,35 @@ def test_table_names_every_block_and_the_pull_request(board):
     assert "waiting on them ... #69 289-switch (dev-two) · changes requested, nothing pushed since; #63 168-collapsible-menu (dev-two) · commented, nothing pushed since" in out
     assert "also commented on / mentioned in: #62" in out
     assert "stale (>30 days) ... me-dev/tools #13" in out
-    assert "\x1b[" not in out   # NO_COLOR=1: no escape codes
+    assert "\x1b[" not in out   # stdout is redirected, so colors and links are off whatever NO_COLOR says
+
+
+def test_show_done_prints_the_resolved_and_closed_tables():
+    out = run(as_json=False, env_extra={"AZDO_SHOW_DONE": "true"})
+    assert "resolved (2)" in out
+    assert "closed (5)" in out
+    assert "Provision the solution" in out          # #143, a resolved row
+    assert "Create the schema" in out               # #395, closed before the sprint, still in the closed table
+
+
+def test_gh_unavailable_prints_one_line_and_no_github_block(tmp_path):
+    fixture = tmp_path / "fixture"
+    shutil.copytree(FIXTURE, fixture)
+    (fixture / "gh-unavailable.txt").write_text("gh: command not found\n", encoding="utf-8")
+    out = run(fixture, as_json=False)
+    assert "GitHub: unavailable (gh: command not found)" in out
+    assert "▌ GitHub" not in out
+    assert "│ ?      │" in out                      # every GitHub cell is ?
+    assert "\n  waiting for review" not in out     # 394 fell to pick up: no such block (the counts line still says 0)
+
+
+def test_a_long_title_is_capped_at_40_characters(tmp_path):
+    long_title = "[Sprint 2.7] Task (AB#196): " + "Find the API endpoint of the appointment service and document it"
+    def rename_400(batch):
+        for wi in batch["value"]:
+            if wi["id"] == 400:
+                wi["fields"]["System.Title"] = long_title
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", rename_400)
+    out = run(fixture, as_json=False)
+    assert "Find the API endpoint of the appointmen… │" in out   # 39 characters and the ellipsis = 40
+    assert "Find the API endpoint of the appointment service" not in out
