@@ -89,3 +89,29 @@ def test_reads_pull_requests_and_matches_them_to_tickets(board):
     assert prs[71]["checksBad"] is True and prs[72]["checksBad"] is False
     assert prs[68]["merged"] is True and prs[68]["mergedAt"] == "2026-12-03"
     assert board["matches"] == {"394": 72, "406": 68, "405": 64, "408": 48}
+
+
+def test_every_ticket_lands_in_one_block(board):
+    acme = board["projects"][0]
+    assert acme["name"] == "Acme"
+    assert acme["sprint"] == {"current": "Sprint 3", "endsIn": 0, "next": "Sprint 4", "nextStarts": "2026-12-07"}
+    assert [r["id"] for r in acme["pickUp"]] == [400, 399]
+    assert [r["id"] for r in acme["waitingForReview"]] == [394]
+    assert [r["id"] for r in acme["blocked"]] == [406]
+    assert acme["later"] == [466]
+    assert acme["containers"] == [141, 196]
+    assert acme["resolvedWaiting"] == {"count": 2, "oldestId": 143, "oldestDate": "2026-10-29"}
+    assert acme["closedThisSprint"] == [405, 408, 404, 402]
+
+
+def test_rows_carry_the_github_cell_and_the_reason(board):
+    acme = board["projects"][0]
+    pick = {r["id"]: r for r in acme["pickUp"]}
+    assert pick[400] == {"id": 400, "state": "New", "sprint": "S3", "type": "Task", "title": "Find the API endpoint", "github": "–"}
+    wait = acme["waitingForReview"][0]
+    assert wait["github"] == "PR #72 · review required · waiting: dev-two, lead-one"
+    assert wait["pr"] == 72 and wait["waiting"] == ["dev-two", "lead-one"] and wait["since"] == "2026-12-04"
+    blocked = acme["blocked"][0]
+    assert blocked["github"] == "PR #68 merged 3 Dec"
+    assert blocked["tag"] == "Blocked; Waiting on Lead"
+    assert blocked["blockers"] == [{"id": 460, "title": "Release develop to Staging", "state": "Active", "owner": "Lead One"}]

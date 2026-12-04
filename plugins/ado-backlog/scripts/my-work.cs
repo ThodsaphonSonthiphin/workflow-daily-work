@@ -225,7 +225,61 @@ foreach (var t in tickets)
     if (mine is not null) matches[t.Id] = mine;
 }
 
+// ── 5) the blocks (ADR 0452 + amendment 1) ────────────────────────────────────
+var doneStates = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    { "Done", "Closed", "Resolved", "Removed", "Completed", "Inactive" };
+bool InCurrent(Ticket t) => CurrentSprint(t.Project) is { } c && t.Iteration.Equals(c.Path, StringComparison.OrdinalIgnoreCase);
+
+var board = new List<ProjectBoard>();
+foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
+{
+    string project = grp.Key;
+    var current = CurrentSprint(project);
+    bool noSprints = sprints[project].Count == 0;
+    var pickUp = new List<Row>(); var waiting = new List<Row>(); var blocked = new List<Row>();
+    var later = new List<Ticket>(); var containers = new List<Ticket>();
+    var resolved = new List<Ticket>(); var closed = new List<Ticket>();
+    foreach (var t in grp)
+    {
+        matches.TryGetValue(t.Id, out var pr);
+        if (Util.Eq(t.State, "Closed") || Util.Eq(t.State, "Removed")) { closed.Add(t); continue; }
+        if (children.ContainsKey(t.Id)) { containers.Add(t); continue; }
+        if (Util.Eq(t.State, "Resolved")) { resolved.Add(t); continue; }
+        var blockedBy = (predecessors.GetValueOrDefault(t.Id) ?? [])
+            .Select(id => blockers.GetValueOrDefault(id))
+            .Where(b => b is not null && !doneStates.Contains(b.State)).Select(b => b!).ToList();
+        bool tagBlocked = t.Tags.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Any(x => Util.Eq(x, "Blocked"));
+        if (tagBlocked || blockedBy.Count > 0) { blocked.Add(new Row(t, pr, "blocked", blockedBy)); continue; }
+        bool prWaits = pr is { Detailed: true, Draft: false, Merged: false, MergedAt: null }
+                       && pr.ReviewDecision is "REVIEW_REQUIRED" or "APPROVED" or "";
+        if (prWaits) { waiting.Add(new Row(t, pr, "waiting-for-review", [])); continue; }
+        bool active = Util.StateRank(t.State) == 0;
+        bool noIteration = t.Iteration.IndexOf('\\') < 0;
+        if (active || InCurrent(t) || (noSprints && noIteration)) pickUp.Add(new Row(t, pr, "pick-up", []));
+        else later.Add(t);
+    }
+    pickUp = pickUp.OrderBy(r => InCurrent(r.T) ? 0 : 1).ThenBy(r => Util.StateRank(r.T.State))
+                   .ThenBy(r => r.T.Priority ?? 99).ThenBy(r => r.T.Id).ToList();
+    waiting = waiting.OrderBy(r => r.T.Id).ToList();
+    blocked = blocked.OrderBy(r => r.T.Id).ToList();
+    later = later.OrderBy(t => t.Iteration, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Id).ToList();
+    containers = containers.OrderBy(t => t.Type switch { "Epic" => 0, "Feature" => 1, _ => 2 }).ThenBy(t => t.Id).ToList();
+    DateOnly closedFrom = current?.Start ?? today.AddDays(-14);
+    var closedThisSprint = closed.Where(t => t.ClosedDate is DateOnly d && d >= closedFrom)
+                                 .OrderByDescending(t => t.ClosedDate).ThenByDescending(t => t.Id).ToList();
+    board.Add(new ProjectBoard(project, current, NextSprint(project), pickUp, waiting, blocked, later, containers,
+                               resolved.OrderBy(t => t.ResolvedDate ?? DateOnly.MaxValue).ThenBy(t => t.Id).ToList(),
+                               closed.OrderByDescending(t => t.ClosedDate).ToList(), closedThisSprint));
+}
+
 // ── 7) JSON output ────────────────────────────────────────────────────────────
+object RowJson(Row r) => new
+{
+    id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
+    title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
+};
+
 if (jsonOut)
 {
     var json = new
@@ -258,6 +312,39 @@ if (jsonOut)
         }),
         matches = matches.ToDictionary(k => k.Key.ToString(), v => v.Value.Number),
         github = new { available = ghProblem is null, reason = ghProblem, me },
+        projects = board.Select(b => new
+        {
+            name = b.Name,
+            sprint = b.Current is null ? null : new
+            {
+                current = b.Current.Name,
+                endsIn = b.Current.End is DateOnly e ? e.DayNumber - today.DayNumber : (int?)null,
+                next = b.Next?.Name,
+                nextStarts = b.Next?.Start?.ToString("yyyy-MM-dd"),
+            },
+            pickUp = b.PickUp.Select(r => RowJson(r)),
+            waitingForReview = b.Waiting.Select(r => new
+            {
+                id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
+                title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
+                pr = r.Pr!.Number, waiting = r.Pr.Requested, since = r.Pr.CreatedAt.ToString("yyyy-MM-dd"),
+            }),
+            blocked = b.Blocked.Select(r => new
+            {
+                id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
+                title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
+                tag = r.T.Tags, blockers = r.BlockedBy.Select(x => new { x.Id, x.Title, x.State, x.Owner }),
+            }),
+            later = b.Later.Select(t => t.Id),
+            containers = b.Containers.Select(t => t.Id),
+            resolvedWaiting = new
+            {
+                count = b.Resolved.Count,
+                oldestId = b.Resolved.FirstOrDefault()?.Id,
+                oldestDate = b.Resolved.FirstOrDefault()?.ResolvedDate?.ToString("yyyy-MM-dd"),
+            },
+            closedThisSprint = b.ClosedThisSprint.Select(t => t.Id),
+        }),
         requests =src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
     };
     Console.WriteLine(JsonSerializer.Serialize(json, Util.JsonOptions));
