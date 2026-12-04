@@ -1486,18 +1486,24 @@ git commit -m "chore(skills): regenerate the skills tree for the tracker gate"
 
 The personal copies in `~/.claude/skills` are what sessions load. Ask Pon first ("sync the personal skills and install the gate now?") - it changes `~/.claude/settings.json`. On yes:
 
+Run one command, first with `-DryRun`, then without it:
+
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/sync-personal-skills.ps1
-powershell -ExecutionPolicy Bypass -File scripts/sync-personal-skills.ps1 -RepoSkills plugins/ado-backlog/skills
-powershell -ExecutionPolicy Bypass -File scripts/sync-personal-skills.ps1 -RepoSkills plugins/github-backlog/skills
+$wt = "C:\Repo\workflow-daily-work\.claude\worktrees\rtt-knowledge-base"
+powershell -ExecutionPolicy Bypass -File "$wt\scripts\sync-personal-skills.ps1" -RepoSkills "$wt\skills" -RepoConvention "$wt\plugins\dev-workflows\references\diagram-convention.md" -DryRun
+powershell -ExecutionPolicy Bypass -File "$wt\scripts\sync-personal-skills.ps1" -RepoSkills "$wt\skills" -RepoConvention "$wt\plugins\dev-workflows\references\diagram-convention.md"
 ```
 
-Expected: each run ends `self-check: ... OK` and prints `tracker gate installed: ...\.claude\hooks\tracker-gate.py; one PreToolUse entry in ...\.claude\settings.json`. Then
+The source is the generated root skills/ tree: its folders carry scripts/ and references/, which the plugin skill folders of ado-backlog and github-backlog do not - syncing from those would delete the deployed scripts. Then run copy-audit for ado-create-work-items, github-create-issues, guide-and-verify and resolve-the-ticket.
+
+Expected: the run without `-DryRun` ends `self-check: ... OK` and prints `tracker gate installed: ...\.claude\hooks\tracker-gate.py; one PreToolUse entry in ...\.claude\settings.json`. Then
 `python -I -c "import json,os; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8')); print(sum('tracker-gate.py' in json.dumps(e) for e in s['hooks']['PreToolUse']))"` prints `1`.
 
 Tell Pon: restart Claude Code (hooks load at session start), then run Step 5 in the new session.
 
 - [ ] **Step 5: Live check in a new session (permission mode auto)**
+
+~/.claude/settings.json sets AZDO_ORG in env, and the gate - like create-backlog.cs - takes the environment before the input, so the command sets both.
 
 Each run uses `AZDO_PRINT_PATCH=true`: `create-backlog.cs` then prints the patch and exits with no network call, so nothing reaches Azure DevOps even if the gate let it through - while `AZDO_DRY_RUN` is `false`, so the gate treats it as real.
 
@@ -1509,12 +1515,16 @@ All live-check files sit in a throwaway tracker project `ado-gatecheck-live` und
    `<scratchpad>/gate-live/deny.json`:
    `{"org":"gatecheck","project":"live","parent":{"id":2},"items":[{"key":"t1","type":"Task","fields":{"System.Title":"gate live check"}}]}`. Run:
    ```powershell
-   $env:AZDO_PRINT_PATCH = "true"; $env:AZDO_DRY_RUN = "false"; $env:UseAppHost = "false"; dotnet run --no-cache -p:UseAppHost=false "C:/Users/ThodsaphonSonthiphin/.claude/skills/ado-create-work-items/scripts/create-backlog.cs" -- "<scratchpad>/gate-live/deny.json"
+   $env:AZDO_ORG = "gatecheck"; $env:AZDO_PROJECT = "live"; $env:AZDO_PRINT_PATCH = "true"; $env:AZDO_DRY_RUN = "false"; $env:UseAppHost = "false"; dotnet run --no-cache -p:UseAppHost=false "C:/Users/ThodsaphonSonthiphin/.claude/skills/ado-create-work-items/scripts/create-backlog.cs" -- "<scratchpad>/gate-live/deny.json"
    ```
    Expected: the tool call is denied; the reason contains `#2: Decision tickets still open: 2-open` and `#2: no Task table at C:\runbook\ado-gatecheck-live\task-tables\ado-2.md`.
 2. A run that passes. Create `C:\runbook\ado-gatecheck-live\task-tables\ado-1.md` with the Task table of Task 2's `TABLE` (heading `# Task table - ado-1`) and `<scratchpad>/gate-live/pass.json`:
    `{"org":"gatecheck","project":"live","parent":{"id":1},"items":[{"key":"t1","type":"Task","fields":{"System.Title":"gate live check"}}]}`.
-   Run the same command with `pass.json`. Expected: not denied; the script prints `PATCH item t1 Task: ...` and exits.
+   Run the same command with `pass.json`:
+   ```powershell
+   $env:AZDO_ORG = "gatecheck"; $env:AZDO_PROJECT = "live"; $env:AZDO_PRINT_PATCH = "true"; $env:AZDO_DRY_RUN = "false"; $env:UseAppHost = "false"; dotnet run --no-cache -p:UseAppHost=false "C:/Users/ThodsaphonSonthiphin/.claude/skills/ado-create-work-items/scripts/create-backlog.cs" -- "<scratchpad>/gate-live/pass.json"
+   ```
+   Expected: not denied; the script prints `PATCH item t1 Task: ...` and exits.
    Then delete `C:\runbook\ado-gatecheck-live` (never commit it).
 3. A direct create: `curl -X POST "https://dev.azure.com/gatecheck/live/_apis/wit/workitems/%24Task?api-version=7.1"`. Expected: denied, reason contains `ADR 0456`.
 4. A normal command: `git status`. Expected: runs as usual.

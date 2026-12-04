@@ -57,7 +57,7 @@ stateDiagram-v2
 
 Rules the hook reads:
 - **Line**: `AC-n`, `L-n`, `Spec-n`, or `Env: <environment>` (ADR 0461; environments from the project's chain, ADR 0429, after the first).
-- **Task**: one or more backticked keys - the `key` of an item in a create run's input file - or the words `not needed` (allowed only on an `Env:` line; it is a recorded decision).
+- **Task**: one or more backticked keys - the `key` of an item in a create run's input file - or the words `not needed` (allowed only on an `Env:` line; it is a recorded decision). Text outside the backticks (the created Task's id, `` `t4` #480 ``) is ignored.
 - **Waits on**: backticked Decision ticket keys; empty when the line is decided.
 - A line is complete when Task is not empty and Waits on is empty.
 
