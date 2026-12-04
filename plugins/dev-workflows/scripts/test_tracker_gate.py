@@ -363,10 +363,16 @@ def _item(key, typ="Task", source=None):
     return it
 
 
-def run_hook(world, command, tool="PowerShell", raw=None):
+TRACKER_ENV = ("AZDO_ORG", "AZDO_PROJECT", "GH_OWNER", "GH_REPO")
+
+
+def run_hook(world, command, tool="PowerShell", raw=None, extra_env=None):
     payload = raw if raw is not None else json.dumps(
         {"tool_name": tool, "tool_input": {"command": command}, "cwd": str(world["work"])})
-    env = dict(os.environ, USERPROFILE=str(world["home"]), HOME=str(world["home"]))
+    # the developer's own tracker variables never change a result
+    env = {k: v for k, v in os.environ.items() if k not in TRACKER_ENV}
+    env.update(USERPROFILE=str(world["home"]), HOME=str(world["home"]))
+    env.update(extra_env or {})
     p = subprocess.run([sys.executable, "-I", HOOK], input=payload.encode("utf-8"),
                        capture_output=True, env=env)
     assert p.returncode == 0, p.stderr
@@ -479,3 +485,72 @@ def test_bad_payload_fails_closed(world):
     out = run_hook(world, "", raw="{not json")
     assert out["permissionDecision"] == "deny"
     assert "fail closed" in out["permissionDecisionReason"]
+
+
+def test_command_tracker_project_beats_input(world):
+    path = _input(world, [_item("t1")])
+    out = run_hook(world, '$env:AZDO_ORG = "Other"; ' + _real(path))
+    assert "ado-other-orders" in out["permissionDecisionReason"]
+
+
+def test_environment_tracker_project_beats_input(world):
+    path = _input(world, [_item("t1")])
+    out = run_hook(world, _real(path), extra_env={"AZDO_ORG": "Other"})
+    assert "ado-other-orders" in out["permissionDecisionReason"]
+
+
+def test_input_tracker_project_used_when_environment_absent(world):
+    path = _input(world, [_item("t1")])
+    assert run_hook(world, _real(path), extra_env={}) is None
+
+
+def test_no_tracker_project_denies(world):
+    path = world["work"] / "noorg.json"
+    path.write_text(json.dumps({"items": [_item("t1")], "parent": {"id": 12}}),
+                    encoding="utf-8")
+    out = run_hook(world, _real(str(path)))
+    assert "cannot tell the tracker project" in out["permissionDecisionReason"]
+
+
+def test_no_runbooks_line_denies(world):
+    (world["home"] / ".claude" / "CLAUDE.md").write_text(
+        f"Decision maps: {world['rb']}\n", encoding="utf-8")
+    out = run_hook(world, _real(_input(world, [_item("t1")])))
+    assert "no 'Runbooks:' line" in out["permissionDecisionReason"]
+
+
+def test_no_items_denies(world):
+    out = run_hook(world, _real(_input(world, [])))
+    assert "the run has no items" in out["permissionDecisionReason"]
+
+
+def test_relative_input_path_is_read_from_the_work_folder(world):
+    _input(world, [_item("t1"), _item("t2")], name="in.json")
+    assert run_hook(world, _real("in.json")) is None
+
+
+def test_two_tickets_in_one_run_are_each_checked(world):
+    path = _input(world, [_item("t1"), _item("e1", source=12), _item("x1", source=13)])
+    reason = run_hook(world, _real(path))["permissionDecisionReason"]
+    assert "#13: no Task table" in reason
+    assert "#12:" not in reason
+
+
+def test_unreadable_decision_ticket_fails_closed(world):
+    (world["tickets"] / "12-broken.md").mkdir()
+    out = run_hook(world, _real(_input(world, [_item("t1")])))
+    assert out["permissionDecision"] == "deny"
+    assert "fail closed" in out["permissionDecisionReason"]
+
+
+def test_run_level_deny_names_the_input_remedy(world):
+    out = run_hook(world, _real(_input(world, [_item("t1")], parent=None)))
+    reason = out["permissionDecisionReason"]
+    assert "Task table line" not in reason
+    assert "Fix the create run's input or command, then run again." in reason
+
+
+def test_plan_deny_names_the_plan_remedy(world):
+    _ticket(world["tickets"] / "12-api-refresh.md", "open", "Touches #12 Spec-3.")
+    out = run_hook(world, _real(_input(world, [_item("t1")])))
+    assert "Task table line" in out["permissionDecisionReason"]

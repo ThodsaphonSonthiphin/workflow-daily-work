@@ -103,7 +103,7 @@ The tickets checked are each item's `source`, plus `parent.id` (GitHub: `parent`
 
 **Verdict** (ADR 0458): all pass - exit 0 with no output, so the normal permission flow runs (the hook never answers `allow`). Any check fails - JSON `hookSpecificOutput.permissionDecision: "deny"` with a reason naming the check and the lines, Decision tickets or keys; this holds in every permission mode. Script error or timeout - deny (`onFailure: "block"`, and the script's own top-level `try` denies).
 
-**Tracker project folder:** `ado-<org>-<project>` lowercase, from the input's `org` / `project`, else `AZDO_ORG` / `AZDO_PROJECT` set in the command; `gh-<owner>-<repo>` for GitHub. Not resolvable - deny with the reason.
+**Tracker project folder:** `ado-<org>-<project>` lowercase, from `AZDO_ORG` / `AZDO_PROJECT` set in the command, else in the environment, else the input's `org` / `project` - the order the create script uses; `gh-<owner>-<repo>` for GitHub, from `GH_OWNER` / `GH_REPO` set in the command, else in the environment, else the input's `owner` / `repo`. Not resolvable - deny with the reason.
 
 ## 4. Installation and self-check (ADR 0459)
 

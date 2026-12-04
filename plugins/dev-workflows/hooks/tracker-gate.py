@@ -273,7 +273,13 @@ NO_TICKET = ("the run names no ticket: give parent.id (GitHub: parent) or a sour
 def _load_plan(input_path, cwd):
     path = input_path if os.path.isabs(input_path) else os.path.join(cwd, input_path)
     with open(path, encoding="utf-8-sig") as fh:
-        return path, json.load(fh)
+        return json.load(fh)
+
+
+PLAN_REASON = re.compile(r"#\d+: ")
+PLAN_TAIL = (". Go back to the plan stage: give every Task table line a Task and close its "
+             "Decision tickets, then run again.")
+RUN_TAIL = ". Fix the create run's input or command, then run again."
 
 
 def check_run(kind, input_path, command, cwd, home):
@@ -281,25 +287,29 @@ def check_run(kind, input_path, command, cwd, home):
     if not input_path:
         return ["cannot find the run's input file in the command"]
     try:
-        _, plan = _load_plan(input_path, cwd)
+        plan = _load_plan(input_path, cwd)
     except (OSError, ValueError) as e:
         return [f"cannot read the input file {input_path}: {e}"]
 
+    # the same order the create script uses: command, then environment, then input
     if kind == "ado":
-        owner = assigned(command, "AZDO_ORG") or plan.get("org")
-        name = assigned(command, "AZDO_PROJECT") or plan.get("project")
+        owner = (assigned(command, "AZDO_ORG") or os.environ.get("AZDO_ORG")
+                 or plan.get("org"))
+        name = (assigned(command, "AZDO_PROJECT") or os.environ.get("AZDO_PROJECT")
+                or plan.get("project"))
         p = plan.get("parent")
         parent_id = p.get("id") if isinstance(p, dict) and "fields" not in p else None
     else:
-        owner = assigned(command, "GH_OWNER") or plan.get("owner")
-        name = assigned(command, "GH_REPO") or plan.get("repo")
+        owner = (assigned(command, "GH_OWNER") or os.environ.get("GH_OWNER")
+                 or plan.get("owner"))
+        name = (assigned(command, "GH_REPO") or os.environ.get("GH_REPO")
+                or plan.get("repo"))
         p = plan.get("parent")
         parent_id = p if isinstance(p, int) and not isinstance(p, bool) else None
     if not owner or not name:
         return ["cannot tell the tracker project: set org and project "
                 "(GitHub: owner and repo) in the input file"]
     folder = tracker_folder(kind, owner, name)
-    prefix = "ado" if kind == "ado" else "gh"
 
     tickets = {}  # ticket number -> [(key, type, has_source)]
     for it in plan.get("items") or []:
@@ -326,7 +336,7 @@ def check_run(kind, input_path, command, cwd, home):
         still_open = open_decisions(files, n)
         if still_open:
             reasons.append(f"#{n}: Decision tickets still open: {', '.join(still_open)}")
-        table = os.path.join(runbooks, folder, "task-tables", f"{prefix}-{n}.md")
+        table = os.path.join(runbooks, folder, "task-tables", f"{kind}-{n}.md")
         text = read_text(table)
         if text is None:
             reasons.append(f"#{n}: no Task table at {table}")
@@ -365,10 +375,9 @@ def gate(payload, home):
         reasons += check_run(kind, input_path, command, cwd, home)
     if not reasons:
         return None
+    tail = PLAN_TAIL if any(PLAN_REASON.match(r) for r in reasons) else RUN_TAIL
     return ("Tracker gate (ADR 0457): nothing was created - the plan is not complete. "
-            + "; ".join(reasons)
-            + ". Go back to the plan stage: give every Task table line a Task and close its "
-              "Decision tickets, then run again.")
+            + "; ".join(reasons) + tail)
 
 
 def deny(reason):
