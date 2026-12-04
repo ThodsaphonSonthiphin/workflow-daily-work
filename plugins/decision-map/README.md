@@ -118,13 +118,13 @@ yourself.
 ## Backends
 
 **Two backends ship.** Local markdown is the default: your map is repo docs under
-`docs/decision-map/<slug>/`, shared the way the repo is shared, by committing it.
+the Map home a `Decision maps: <folder>` line in CLAUDE.md names (`<home>/<tracker project>/decision-map/<slug>/`), or `docs/decision-map/<slug>/` in the repo when no line names one — committed in the repository that holds it.
 GitHub Issues puts the same map on a real board.
 
 | Backend | Status | Needs | Ops script |
 |---|---|---|---|
-| Local markdown | **ships** (default) | nothing | `scripts/local_map_ops.py` → `docs/decision-map/<slug>/` |
-| GitHub Issues | **ships** (ADR 0062) | `gh auth status` passing, and `--repo <owner>/<repo>` on every call | `scripts/github_map_ops.py` → issues + a Map pointer at `docs/decision-map/<slug>/map.md` (ADR 0173) |
+| Local markdown | **ships** (default) | nothing | `scripts/local_map_ops.py` → `<map root>/<slug>/` |
+| GitHub Issues | **ships** (ADR 0062) | `gh auth status` passing, and `--repo <owner>/<repo>` on every call | `scripts/github_map_ops.py` → issues + a Map pointer at `<map root>/<slug>/map.md` (ADR 0173) |
 | Azure DevOps | not built | — | — |
 
 Installing `ado-backlog` or `github-backlog` does **not** give decision-map a
