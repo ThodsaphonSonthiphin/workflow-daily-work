@@ -348,8 +348,9 @@ with no Feature above it gets its own (ADR 0346):
 | blocking edges | read from the briefing's "what depends on what" map |
 
 `chart-map` asks for the destination and runs its own gate; do not answer its questions
-for the person. On a map that already exists `chart-map` runs only its own sweep; new points go through `work-map` (the table above). On a small ticket `chart-map` may say no map is needed and name `grill-then-plan` - say
-that to the person as it is, and end the run with one line: "chart-map found nothing to
+for the person. On a map that already exists `chart-map` runs only its own sweep; new points go through `work-map` (the table above). On a small ticket `chart-map` may say no map is needed - say
+that to the person, without its pointer to `grill-then-plan` (this skill offers
+`grill-then-plan` only when the person names it, ADR 0449), and end the run with one line: "chart-map found nothing to
 chart. The next call proposes the plan again - name do and verify then to go on."
 Nothing records that stop, so the person carries it (ADR 0354).
 
@@ -642,15 +643,21 @@ of that kind - then record the check with them (4.6), then print them all:
 
 | gap | the line offers |
 |---|---|
-| no test | `generating-test-cases` |
+| no test | `guide-and-verify`: one step per row, named with the row (`Step 7 - test L-4 (L-4)`) - its baseline is the row's Given, its **Do** lines the When, its assertion the Then, its outcome line the result: the fields this check reads (4.2, ADR 0340). A row whose thing is not built yet is not a test gap: offer do and verify (Stage 3) for it first (ADR 0450) |
 | fail | `debug-mantra` |
 | stale | the test step to run again (or: say the change does not touch the row) |
-| differs, no decision | `work-map` when the ticket's Decision map holds an open Decision ticket for it (ADR 0355), handed `for #<ticket>`, the row list and `stage: check (4/4)` as in Stage 2 (on a Feature's own check, the stage only); else `grill-then-plan` - the decision gets written first |
+| differs, no decision | the ticket's Decision map, always (ADR 0449): `work-map` when the map holds an open Decision ticket for it (ADR 0355); `work-map` with the point handed as a new ticket to add through its own gate when the map has none for it; `chart-map` when the ticket has no map yet. Each is handed `for #<ticket>`, the row list and `stage: check (4/4)` as in Stage 2 (on a Feature's own check, the stage only). `grill-then-plan` only when the person names it |
+
+**A gap that waits on a decision.** A `no test` or `fail` row whose cause is a decision
+nobody has made - what to build, which ticket carries it, whether the row moves to another
+ticket - takes the `differs, no decision` route: the decision goes on the map first, and
+the row's test or fix comes after it (ADR 0449).
 | open child | `resolve-the-ticket` on that child |
 | no Task (OE) | `guide-and-verify`, its "Hand the next environment its work", for those lines - or the person's word that this environment needs no work (told) |
 | not classified (OE-0) | `guide-and-verify`, its "Classify an existing runbook" - or the person's word that the ticket has no work in other environments |
 
-> L-4 has no test - load `generating-test-cases` for its case?
+> L-4 has no test - load `guide-and-verify` for a step that tests it?
+> AC-1 waits on a decision (what the allow-list keeps) - load `work-map` to add it to the ticket's map `ado-193-creditor-sync`?
 > #297 is still New - go on to #297, or say it stays open on purpose?
 > OE-0: no step says what the next environment needs - load `guide-and-verify` to classify the runbook, or say this ticket has no work in other environments?
 
@@ -744,7 +751,8 @@ done - propose that child's own next stage; while it has open ones, propose the 
 | `ticket-trace` | answers why one line exists; its ticket fetch is loaded here |
 | `guide-and-verify` | owns the runbook and the click work; loaded in do and verify |
 | `sp-writing-plans` | owns the plan for code work; loaded in do and verify |
-| `generating-test-cases` | writes the test cases a `no test` row needs; offered after NOT READY |
+| `generating-test-cases` | writes a repeatable test-case suite; a `no test` row goes to `guide-and-verify` instead (ADR 0450) |
+| `grill-then-plan` | grills and plans in one session with no map behind it; a decision here goes on the ticket's Decision map, so this skill offers it only when the person names it (ADR 0449) |
 
 ## Language
 

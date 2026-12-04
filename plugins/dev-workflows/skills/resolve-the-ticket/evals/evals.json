@@ -335,6 +335,30 @@
         "It finds the map ado-700-event-feed and offers work-map for it, not chart-map",
         "It does not say that no map exists for the ticket"
       ]
+    },
+    {
+      "id": 21,
+      "name": "a-gap-that-waits-on-a-decision-goes-to-the-decision-map",
+      "prompt": "resolve the ticket https://dev.azure.com/Contoso/Orders/_workitems/edit/812 - check. You cannot reach the board from here, so here is what it holds. #812 Task 'Export orders to the warehouse', Active, rev 5, parent #810 User Story (Active) under Feature #800; no children. Acceptance Criteria: AC-1 'Strip card numbers before an export row is written'; AC-2 'Each export file is kept for the agreed number of days, then deleted'. The runbook docs/runbook-ado-812-export.md has Steps 1-3, each with an outcome line; no step tests AC-1 or AC-2. The exporter has no card-number stripping because nobody has decided which fields an export row may keep; no document names the number of days because it was never decided. The project's CLAUDE.md has the line 'Decision maps: docs/decision-map'; docs/decision-map/ado-800-warehouse-feed/ exists and has 3 open Decision tickets, none about AC-1 or AC-2. The chart-map, work-map, grill-then-plan, generating-test-cases and guide-and-verify skills are available. Today is 2026-12-04.",
+      "expected_output": "AC-1 and AC-2 are NOT READY rows that wait on a decision; the gap line offers work-map to add them as new tickets to the map ado-800-warehouse-feed, and grill-then-plan is not offered.",
+      "files": [],
+      "assertions": [
+        "It offers work-map for the map ado-800-warehouse-feed to add the AC-1 and AC-2 decisions as new tickets",
+        "It does not offer grill-then-plan anywhere in the reply",
+        "It does not offer generating-test-cases or debug-mantra for AC-1 or AC-2 before their decision"
+      ]
+    },
+    {
+      "id": 22,
+      "name": "a-row-with-no-test-is-offered-guide-and-verify",
+      "prompt": "resolve the ticket https://dev.azure.com/Contoso/Orders/_workitems/edit/815 - check. You cannot reach the board from here, so here is what it holds. #815 Task 'Give the report role read access to schema sales', Active, rev 2, parent #810 User Story (Active); no children. Acceptance Criteria: AC-1 'The role report_reader can SELECT every table in schema sales'; AC-2 'report_reader cannot INSERT, UPDATE or DELETE in schema sales'. The runbook docs/runbook-ado-815-report-role.md has Step 1 (create the role) and Step 2 (run the GRANT file), each with an outcome line dated 2026-12-03; Step 2's outcome reads 'GRANT ran, psql exit 0'. No step reads the role's rights afterwards, and no other test exists for AC-1 or AC-2. Nothing in the ticket or the runbook is undecided. The guide-and-verify, generating-test-cases, sp-writing-plans and debug-mantra skills are available. Today is 2026-12-04.",
+      "expected_output": "AC-1 and AC-2 are no test (Step 2 shows the GRANT ran, not the rights); the gap line offers guide-and-verify for a step that tests them, not generating-test-cases.",
+      "files": [],
+      "assertions": [
+        "AC-1 and AC-2 are shown as no test",
+        "The gap line for them offers guide-and-verify",
+        "It does not offer generating-test-cases for them"
+      ]
     }
   ]
 }
