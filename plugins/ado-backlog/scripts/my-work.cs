@@ -381,7 +381,144 @@ if (jsonOut)
 }
 
 // ── 8) terminal rendering ─────────────────────────────────────────────────────
-Console.WriteLine($"{tickets.Count} tickets read (rendering comes in a later task)");
+string ttl = $" My Work — {org} ";
+string dt = $" {today:yyyy-MM-dd} ";
+int hw = Math.Max(ttl.Length + dt.Length, 58);
+Console.WriteLine();
+Console.WriteLine(Paint("1;36", "┌" + new string('─', hw) + "┐"));
+Console.WriteLine(Paint("1;36", "│") + Bold(ttl) + new string(' ', hw - ttl.Length - dt.Length) + Dim(dt) + Paint("1;36", "│"));
+Console.WriteLine(Paint("1;36", "└" + new string('─', hw) + "┘"));
+if (ghProblem is not null) Console.WriteLine(Paint("33", $"  GitHub: unavailable ({ghProblem})"));
+
+foreach (var b in board)
+{
+    int open = b.PickUp.Count + b.Waiting.Count + b.Blocked.Count + b.Later.Count + b.Containers.Count;
+    Console.WriteLine();
+    Console.WriteLine(Paint("1;37", $"▌ {b.Name}") + "  " + Dim($"{open} open: {b.PickUp.Count} pick up · {b.Waiting.Count} waiting for review · "
+        + $"{b.Blocked.Count} blocked · {b.Later.Count} later · {b.Containers.Count} containers"));
+    if (b.Current is not null) Console.WriteLine("  " + Dim(SprintLine(b)));
+    Console.WriteLine(Bold("  pick up next"));
+    if (b.PickUp.Count == 0) Console.WriteLine(Paint("32", "  nothing to pick up")); else PrintRows(b.PickUp);
+    if (b.Waiting.Count > 0) { Console.WriteLine(Bold("  waiting for review")); PrintRows(b.Waiting); }
+    if (b.Blocked.Count > 0) { Console.WriteLine(Bold("  blocked")); PrintRows(b.Blocked); }
+    if (b.Later.Count > 0)
+        Console.WriteLine("  " + Dim("later sprints: " + string.Join(" · ", b.Later.GroupBy(t => Util.SprintLabel(t.Iteration))
+            .Select(g => (g.Key.Length > 0 ? g.Key + ": " : "") + string.Join(" ", g.Select(t => t.Id))))));
+    if (b.Containers.Count > 0)
+        Console.WriteLine("  " + Dim("containers you own: " + string.Join(" · ", b.Containers.GroupBy(t => t.Type)
+            .Select(g => g.Key + " " + string.Join(" ", g.Select(t => t.Id))))));
+    var oldest = b.Resolved.FirstOrDefault();
+    string oldestText = oldest is null ? "" : $" (oldest #{oldest.Id}, {(oldest.ResolvedDate is DateOnly rd ? Util.Day(rd) : "no date")})";
+    string closedText = b.ClosedThisSprint.Count == 0 ? "none" : string.Join(" ", b.ClosedThisSprint.Select(t => t.Id));
+    Console.WriteLine("  " + Dim($"resolved, waiting for close: {b.Resolved.Count}{oldestText} · closed this sprint: {closedText}"));
+    if (showDone)
+    {
+        if (b.Resolved.Count > 0) { Console.WriteLine(Dim($"  resolved ({b.Resolved.Count})")); PrintRows(b.Resolved.Select(t => new Row(t, matches.GetValueOrDefault(t.Id), "done", [])).ToList()); }
+        if (b.Closed.Count > 0) { Console.WriteLine(Dim($"  closed ({b.Closed.Count})")); PrintRows(b.Closed.Select(t => new Row(t, matches.GetValueOrDefault(t.Id), "done", [])).ToList()); }
+    }
+}
+
+if (ghProblem is null)
+{
+    Console.WriteLine();
+    Console.WriteLine(Paint("1;37", "▌ GitHub"));
+    foreach (var r in ghRepos)
+    {
+        Console.WriteLine($"  {r.Repo}");
+        Console.WriteLine("    " + Dim("mine, open ........ ") + (r.Mine.Count == 0 ? Dim("none") : string.Join("; ", r.Mine.Select(PrLine))));
+        Console.WriteLine("    " + Dim("waiting on me ..... ") + (r.WaitingOnMe.Count == 0 ? Dim("none")
+            : string.Join("; ", r.WaitingOnMe.Select(p => $"#{p.Number} {p.Branch} ({p.Author}) · "
+                + (p.Requested.Contains(me) ? "review requested" : "pushed after your review") + (p.ChecksBad ? " · ✗ checks" : "")))));
+        Console.WriteLine("    " + Dim("waiting on them ... ") + (r.WaitingOnThem.Count == 0 ? Dim("none")
+            : string.Join("; ", r.WaitingOnThem.Select(p => $"#{p.Number} {p.Branch} ({p.Author}) · {MyReviewWord(p)}, nothing pushed since"))));
+        if (r.Also.Count > 0) Console.WriteLine("    " + Dim("also commented on / mentioned in: " + string.Join(" ", r.Also.Select(p => "#" + p.Number))));
+    }
+    if (stale.Count > 0)
+        Console.WriteLine("  " + Dim("stale (>30 days) ... " + string.Join(" · ", stale.GroupBy(p => p.Repo)
+            .Select(g => g.Key + " " + string.Join(" ", g.Select(p => "#" + p.Number))))));
+}
+
+// ── render helpers ──────────────────────────────────────────────────────────────
+string SprintLine(ProjectBoard b)
+{
+    var c = b.Current!;
+    string ends = c.End is DateOnly e
+        ? (e.DayNumber - today.DayNumber) switch { < 0 => "ended", 0 => "ends today", 1 => "ends tomorrow", var d => $"ends in {d} days" }
+        : "";
+    string next = b.Next is { Start: DateOnly s } n ? $"{n.Name} starts {s.ToString("ddd d MMM", CultureInfo.InvariantCulture)}" : "";
+    return string.Join(" · ", new[] { c.Name, ends, next }.Where(x => x.Length > 0));
+}
+
+string PrLine(Pr p) => Util.Cell(p, true).Replace($"PR #{p.Number} · ", $"#{p.Number} {p.Branch} · ");
+
+string MyReviewWord(Pr p)
+    => p.Reviews.Where(r => r.Login == me).OrderByDescending(r => r.At).FirstOrDefault()?.State == "CHANGES_REQUESTED"
+       ? "changes requested" : "commented";
+
+void PrintRows(List<Row> rows)
+{
+    const int titleCap = 40;
+    string st(Row r) => $"{Util.StateIcon(r.T.State)} {r.T.State}";
+    string sp(Row r) => Util.SprintLabel(r.T.Iteration);
+    string ty(Row r) => r.T.Type == "User Story" ? "US" : r.T.Type;
+    string ti(Row r) => Util.CleanTitle(r.T.Title);
+    string gh(Row r) => Util.Cell(r.Pr, ghProblem is null);
+
+    int wId = Util.ColW("#", rows.Select(r => r.T.Id.ToString()));
+    int wSt = Util.ColW("State", rows.Select(st));
+    int wSp = Util.ColW("Sp", rows.Select(sp));
+    int wTy = Util.ColW("Type", rows.Select(ty));
+    int wTi = Math.Min(titleCap, Util.ColW("Title", rows.Select(ti)));
+    int wGh = Util.ColW("GitHub", rows.Select(gh));
+    int[] ws = [wId, wSt, wSp, wTy, wTi, wGh];
+
+    Console.WriteLine(Dim(Border("┌", "┬", "┐", ws)));
+    Console.WriteLine(RowLine([
+        new Cell("#", Bold("#")), new Cell("State", Bold("State")), new Cell("Sp", Bold("Sp")),
+        new Cell("Type", Bold("Type")), new Cell("Title", Bold("Title")), new Cell("GitHub", Bold("GitHub"))], ws));
+    Console.WriteLine(Dim(Border("├", "┼", "┤", ws)));
+    foreach (var r in rows)
+    {
+        string idS = r.T.Id.ToString();
+        string url = $"{baseUrl}/{Uri.EscapeDataString(r.T.Project)}/_workitems/edit/{r.T.Id}";
+        string title = Util.Trunc(ti(r), wTi);
+        string ghText = gh(r);
+        string ghRender = r.Pr is not null && rich ? Link(r.Pr.Url, ghText) : ghText;
+        Console.WriteLine(RowLine([
+            new Cell(idS, rich ? Link(url, Paint("96", idS)) : idS),
+            new Cell(st(r), Paint(Util.StateColor(r.T.State), st(r))),
+            new Cell(sp(r), Dim(sp(r))),
+            new Cell(ty(r), Paint(Util.TypeColor(r.T.Type), ty(r))),
+            new Cell(title, title),
+            new Cell(ghText, ghRender)], ws));
+        string? second = r.Kind switch
+        {
+            "waiting-for-review" => $"waiting: {Util.Waiting(r.Pr!)} · since {Util.Day(r.Pr!.CreatedAt)}",
+            "blocked" => string.Join(" · ", new[] { r.T.Tags.Length > 0 ? $"tag \"{r.T.Tags}\"" : "" }
+                .Concat(r.BlockedBy.Select(x => $"after #{x.Id} {x.Title} ({x.Owner}, {x.State})")).Where(s => s.Length > 0)),
+            _ => null,
+        };
+        if (second is not null) Console.WriteLine(Dim($"│ {new string(' ', wId)} │ {second}"));
+    }
+    Console.WriteLine(Dim(Border("└", "┴", "┘", ws)));
+}
+
+string Paint(string code, string s) => rich && s.Length > 0 ? $"\x1b[{code}m{s}\x1b[0m" : s;
+string Bold(string s) => Paint("1", s);
+string Dim(string s) => Paint("90", s);
+string Link(string url, string text) => $"\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\";
+
+static string RowLine(Cell[] cells, int[] ws)
+{
+    var sb = new StringBuilder("│");
+    for (int i = 0; i < cells.Length; i++)
+        sb.Append(' ').Append(cells[i].Render)
+          .Append(new string(' ', Math.Max(0, ws[i] - cells[i].Plain.Length))).Append(" │");
+    return sb.ToString();
+}
+
+static string Border(string l, string m, string r, int[] ws)
+    => l + string.Join(m, ws.Select(w => new string('─', w + 2))) + r;
 
 // ── types ─────────────────────────────────────────────────────────────────────
 interface ISource

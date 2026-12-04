@@ -180,3 +180,21 @@ def test_stale_pull_requests_keep_the_block_order(tmp_path):
     gh = run(fixture)["github"]
     assert gh["stale"] == [{"repo": "me-dev/tools", "numbers": [13, 5, 2]}, {"repo": "me-dev/exercise", "numbers": [2]}]
     assert [r["name"] for r in gh["repos"]] == ["acme/shop"]
+
+
+def test_table_names_every_block_and_the_pull_request(board):
+    out = run(as_json=False)
+    assert "My Work — fixture-org" in out
+    assert "Sprint 3 · ends today · Sprint 4 starts Mon 7 Dec" in out
+    assert "7 open: 2 pick up · 1 waiting for review · 1 blocked · 1 later · 2 containers" in out
+    assert "PR #72 · review required · waiting: dev-two, lead-one" in out
+    assert 'tag "Blocked; Waiting on Lead" · after #460 Release develop to Staging (Lead One, Active)' in out
+    assert "later sprints: S4: 466" in out
+    assert "containers you own: Epic 141 · User Story 196" in out
+    assert "resolved, waiting for close: 2 (oldest #143, 29 Oct) · closed this sprint: 405 408 404 402" in out
+    assert "mine, open ........ #72 394-raw-allow-list · review required · waiting: dev-two, lead-one" in out
+    assert "waiting on me ..... #71 475-fix-uat-db-config (lead-one) · review requested · ✗ checks" in out
+    assert "waiting on them ... #69 289-switch (dev-two) · changes requested, nothing pushed since; #63 168-collapsible-menu (dev-two) · commented, nothing pushed since" in out
+    assert "also commented on / mentioned in: #62" in out
+    assert "stale (>30 days) ... me-dev/tools #13" in out
+    assert "\x1b[" not in out   # NO_COLOR=1: no escape codes
