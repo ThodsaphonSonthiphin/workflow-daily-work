@@ -273,6 +273,25 @@ foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Cou
                                closed.OrderByDescending(t => t.ClosedDate).ToList(), closedThisSprint));
 }
 
+// ── 6) the GitHub block (D-001, D-002, D-008) ─────────────────────────────────
+var ghRepos = new List<RepoBlock>();
+var stale = new List<Pr>();
+foreach (var g in prs.Where(p => !p.Merged).GroupBy(p => p.Repo).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
+{
+    var rb = new RepoBlock(g.Key, [], [], [], []);
+    foreach (var p in g.OrderByDescending(p => p.Number))
+    {
+        if (p.Stale) { stale.Add(p); continue; }
+        var myReview = p.Reviews.Where(r => r.Login == me).OrderByDescending(r => r.At).FirstOrDefault();
+        bool pushedAfterMyReview = myReview?.At is DateTime at && p.LastCommit is DateTime lc && lc > at;
+        if (p.Author == me) rb.Mine.Add(p);
+        else if (p.Requested.Contains(me) || (myReview is not null && pushedAfterMyReview)) rb.WaitingOnMe.Add(p);
+        else if (myReview is { State: "CHANGES_REQUESTED" or "COMMENTED" }) rb.WaitingOnThem.Add(p);
+        else rb.Also.Add(p);
+    }
+    if (rb.Mine.Count + rb.WaitingOnMe.Count + rb.WaitingOnThem.Count + rb.Also.Count > 0) ghRepos.Add(rb);
+}
+
 // ── 7) JSON output ────────────────────────────────────────────────────────────
 object RowJson(Row r) => new
 {
@@ -311,7 +330,18 @@ if (jsonOut)
             reviews = p.Reviews.Select(r => new { r.Login, r.State, at = r.At?.ToString("yyyy-MM-ddTHH:mm:ssZ") }),
         }),
         matches = matches.ToDictionary(k => k.Key.ToString(), v => v.Value.Number),
-        github = new { available = ghProblem is null, reason = ghProblem, me },
+        github = new
+        {
+            available = ghProblem is null, reason = ghProblem, me,
+            repos = ghRepos.Select(r => new
+            {
+                name = r.Repo,
+                mine = r.Mine.Select(p => p.Number), waitingOnMe = r.WaitingOnMe.Select(p => p.Number),
+                waitingOnThem = r.WaitingOnThem.Select(p => p.Number), also = r.Also.Select(p => p.Number),
+            }),
+            stale = stale.GroupBy(p => p.Repo).OrderBy(g => g.Key)
+                         .Select(g => new { repo = g.Key, numbers = g.Select(p => p.Number).OrderBy(n => n) }),
+        },
         projects = board.Select(b => new
         {
             name = b.Name,

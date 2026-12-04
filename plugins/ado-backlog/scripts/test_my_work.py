@@ -139,3 +139,28 @@ def test_a_pull_request_that_needs_work_sends_the_ticket_back_to_pick_up(tmp_pat
     assert acme["waitingForReview"] == []
     assert 394 in [r["id"] for r in acme["pickUp"]]
     assert [r["id"] for r in acme["pickUp"]] == [394, 400, 399]
+
+
+def test_github_block_sorts_pull_requests_by_who_must_act(board):
+    gh = board["github"]
+    assert [r["name"] for r in gh["repos"]] == ["acme/shop"]
+    shop = gh["repos"][0]
+    assert shop["mine"] == [72]
+    assert shop["waitingOnMe"] == [71]
+    assert shop["waitingOnThem"] == [69, 63]
+    assert shop["also"] == [62]
+    assert gh["stale"] == [{"repo": "me-dev/tools", "numbers": [13]}]
+
+
+def test_gh_unavailable_keeps_the_ado_board(tmp_path):
+    fixture = tmp_path / "fixture"
+    shutil.copytree(FIXTURE, fixture)
+    (fixture / "gh-unavailable.txt").write_text("gh: command not found\n", encoding="utf-8")
+    b = run(fixture)
+    assert b["github"] == {"available": False, "reason": "gh: command not found", "me": "", "repos": [], "stale": []}
+    assert b["matches"] == {}
+    acme = b["projects"][0]
+    assert [r["id"] for r in acme["pickUp"]] == [394, 400, 399]
+    assert acme["waitingForReview"] == []
+    assert acme["pickUp"][0]["github"] == "?"
+    assert [r["id"] for r in acme["blocked"]] == [406]
