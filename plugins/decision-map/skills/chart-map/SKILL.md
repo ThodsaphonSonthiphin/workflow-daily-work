@@ -111,7 +111,7 @@ from the git remote**: a remote names where the code is hosted, not where the ti
 (ADR 0448).
 
 **No ticket URL, absolute Map home.** List the folders that exist in the Map home, add
-`no-tracker-<project folder name, lowercase>`, and recommend one. Run the dry run with the
+`no-tracker-<project folder name, lowercase>` (the main checkout's folder name, not a worktree's), and recommend one. Run the dry run with the
 recommended folder, and in the gate message name the other folders as the choices: a
 different pick re-runs the dry run with that folder (ADR 0448).
 

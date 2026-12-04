@@ -118,12 +118,12 @@ yourself.
 ## Backends
 
 **Two backends ship.** Local markdown is the default: your map is repo docs under
-the Map home a `Decision maps: <folder>` line in CLAUDE.md names (`<home>/<tracker project>/decision-map/<slug>/`), or `docs/decision-map/<slug>/` in the repo when no line names one — committed in the repository that holds it.
+where a `Decision maps: <folder>` line in CLAUDE.md says: an absolute folder gives `<home>/<tracker project>/decision-map/<slug>/`, a relative folder gives `<folder>/<slug>/` in the repo, and no line gives `docs/decision-map/<slug>/` in the repo — committed in the repository that holds it.
 GitHub Issues puts the same map on a real board.
 
 | Backend | Status | Needs | Ops script |
 |---|---|---|---|
-| Local markdown | **ships** (default) | nothing | `scripts/local_map_ops.py` → `<map root>/<slug>/` |
+| Local markdown | **ships** (default) | nothing | `scripts/local_map_ops.py` → `<map root>/<slug>/` (`<map root>` is the folder that holds the map folders) |
 | GitHub Issues | **ships** (ADR 0062) | `gh auth status` passing, and `--repo <owner>/<repo>` on every call | `scripts/github_map_ops.py` → issues + a Map pointer at `<map root>/<slug>/map.md` (ADR 0173) |
 | Azure DevOps | not built | — | — |
 

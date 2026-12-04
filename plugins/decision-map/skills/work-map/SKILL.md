@@ -138,7 +138,7 @@ it.
 Give `<map root>` as a full path when it is outside the project; a search of the project never
 reaches it.
 
-Then fix these two, and use them for every command from Step 1 down:
+Then fix these two, and use them for every command from Step 1 down (on an absolute Map home, `<map root>` and the backend are fixed at the end of Step 1's find):
 
 | | local | GitHub |
 |---|---|---|
@@ -162,8 +162,9 @@ contract disagree, the contract wins.
 
 The map and any repo docs a resolution produces are committed through
 **assisted git** — offer the commit at the end, never make it automatically. The map
-goes in the repository that holds `<map root>`; repo docs go in the project's. On an
-absolute Map home those are two commits.
+goes in the repository that holds `<map root>`; a repo doc goes in the repository that
+holds it: a project document in the project's, a document in the Map home with the map. On
+an absolute Map home that is usually two commits.
 
 ## Step 1 — Load the map, show the frontier
 
@@ -412,7 +413,7 @@ Step 3 is the usual reason), edit:
 
 ```
 local:   <map root>/<slug>/tickets/<key>.md   →   frontmatter `assignee:`
-GitHub:  the ticket issue                            →   unassign yourself
+GitHub:  the ticket issue                     →   unassign yourself
 ```
 
 That is a legitimate edit in both: `assignee:` is ordinary frontmatter rather
@@ -492,15 +493,17 @@ Those stay **canonical**. The ticket only gists, links and *pictures* them; it
 never restates them:
 
 ```
-python "<ops>" resolve --root "<map root>" --map <slug> --ticket <key> --gist "<one line>" --link <adr-or-decision-log-path-or-url> --body-file <workdir>/body-<key>.md
+python "<ops>" resolve --root "<map root>" --map <slug> --ticket <key> --gist "<one line>" --link "<adr-or-decision-log-path-or-url>" --body-file <workdir>/body-<key>.md
 ```
 
-**When the map is in an absolute Map home** (ADR 0446), `--link` names a document in a
-project as `<project folder>: <path in the repository>` — `orders-app: docs/adr/0031-event-versions-in-the-type-name.md` —
+**When a local map is in an absolute Map home** (ADR 0446), `--link` names a document in a
+project as `<project folder>: <path in the repository>` (`<project folder>` is the folder
+name of the project's main checkout, not a worktree's: a worktree folder is deleted after use) — `orders-app: docs/adr/0031-event-versions-in-the-type-name.md` —
 and a document in the Map home (a decision-log row in a runbook) by its path from the Map
 home — `ado-contoso-orders/runbook-ado-702-feed.md`. Never a full `C:\…` path: repository
 folders move, and worktrees are deleted after use. The tool writes the text after
-`Detail:` exactly as given.
+`Detail:` exactly as given. A GitHub map keeps a repo-relative path or a URL, because its
+tickets are issues in the repository the link points into; only its pointer is in the home.
 
 **2. There is no repo doc** — research findings, task facts. Then the
 resolution body **is** the record:
@@ -730,11 +733,12 @@ each resolved the same ticket.
 the plan you just showed — if the input changes at all, re-run the dry run.
 
 **Carry the end-of-session commit offer in this same ask, on both backends.** In
-the same message, ask whether to commit what `--real` will leave in the repo once
+the same message, ask whether to commit what `--real` will leave behind once
 the session ends — on local `<map root>/<slug>/`, on GitHub the **Map pointer**
 `<map root>/<slug>/map.md` (ADRs 0173, 0445), in the repository that holds
-`<map root>` — and any repo docs this session produced, in the project's repository;
-on an absolute Map home name the two commits separately. The session pauses once,
+`<map root>` — and any repo docs this session produced, each in the repository that holds
+it (a project document in the project's, a document in the Map home with the map);
+on an absolute Map home name the usual two commits separately. The session pauses once,
 here, instead of twice. This does
 not weaken assisted git: a bundled offer is still an explicit offer the user
 answers, and nothing is committed without that yes.
@@ -769,7 +773,7 @@ tickets, edges, fog lines and scope lines; nothing in graduation needs
 python "<ops>" block --root "<map root>" --map <slug> --ticket <blocked-key> --blocked-by <blocker-key>
 ```
 
-Then re-run `frontier --map <slug>` and show the result. A graduated ticket
+Then re-run `frontier --root "<map root>" --map <slug>` and show the result. A graduated ticket
 that blocks an existing one pushes that ticket off the frontier into `blocked`
 — seeing that happen is how you know the edge was actually wired.
 
@@ -858,8 +862,8 @@ to a list of its own.
 Offer to commit any repo docs the resolution produced — an ADR written during a
 grilling ticket is exactly the file that gets orphaned when only the map is
 committed — **plus, on local, `<map root>/<slug>/` itself**, committed in the repository
-that holds `<map root>` (on an absolute Map home that is `git -C "<home>"`, a second
-commit beside the project's). On GitHub the
+that holds `<map root>` (on an absolute Map home that is `git -C "<home>"`, usually a second
+commit beside the project's; a repo doc goes in the repository that holds it). On GitHub the
 map needs no commit (it is already live in the tracker), but the repo docs still
 do, and that is the half most easily forgotten when the map is not a file.
 Assisted git: offer, never automatic. If the Step 5 gate already carried this
