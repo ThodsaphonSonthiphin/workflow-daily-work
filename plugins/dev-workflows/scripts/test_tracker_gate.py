@@ -98,3 +98,44 @@ def test_assigned_reads_powershell_and_bash_forms():
     assert tg.assigned('$env:AZDO_ORG = "Contoso"; x', "AZDO_ORG") == "Contoso"
     assert tg.assigned("export AZDO_PROJECT=Orders && x", "AZDO_PROJECT") == "Orders"
     assert tg.assigned("x", "AZDO_ORG") is None
+
+
+# ---- Task 1 fix round 1: a run starts at a launcher; creates inside blocks ----
+
+@pytest.mark.parametrize("cmd", [
+    'git add plugins/ado-backlog/scripts/create-backlog.cs && git commit -m "fix: dotnet apphost"',
+    'rg -n "dotnet" plugins/ado-backlog/scripts/create-backlog.cs',
+    'git commit -m "fix: python 3.9 compat in create_github_issues.py"',
+])
+def test_mentions_of_launchers_and_scripts_are_not_runs(cmd):
+    assert tg.classify(cmd) == []
+
+
+def test_copy_then_run_counts_only_the_run():
+    cmd = ('Copy-Item "$p/create-backlog.cs" "$t/create-backlog.cs"; '
+           'dotnet run "$t/create-backlog.cs" -- "$w/in.json"')
+    assert tg.classify(cmd) == [("ado", "$w/in.json")]
+
+
+@pytest.mark.parametrize("cmd, expected", [
+    ('py -3 "C:/s/create_github_issues.py" --input "C:/w/gh.json"', [("gh", "C:/w/gh.json")]),
+    ("uv run create_github_issues.py --input gh.json", [("gh", "gh.json")]),
+    ('& "C:/Python312/python.exe" "C:/s/create_github_issues.py" --input "C:/w/gh.json"',
+     [("gh", "C:/w/gh.json")]),
+    ("AZDO_DRY_RUN=false dotnet run create-backlog.cs -- in.json", [("ado", "in.json")]),
+    ("for f in a b; do dotnet run create-backlog.cs -- $f; done", [("ado", "$f")]),
+])
+def test_real_runs_are_found_behind_launchers(cmd, expected):
+    assert tg.classify(cmd) == expected
+
+
+@pytest.mark.parametrize("cmd", [
+    'for t in a b c; do gh issue create --title "$t"; done',
+    'foreach ($t in $titles) { gh issue create --title $t }',
+    '$t | ForEach-Object { az boards work-item create --type Task --title $_ }',
+    "if true; then gh issue create --title x; fi",
+    "cmd /c gh issue create --title x",
+    "gh.exe issue create --title x",
+])
+def test_direct_creates_inside_loops_and_blocks_are_direct(cmd):
+    assert tg.classify(cmd) == [("direct", None)]

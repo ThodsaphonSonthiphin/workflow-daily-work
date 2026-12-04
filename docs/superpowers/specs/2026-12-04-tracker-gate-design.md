@@ -87,7 +87,7 @@ sequenceDiagram
 
 | Command | Verdict |
 |---|---|
-| `create-backlog.cs` run that does **not** set `AZDO_DRY_RUN` to `true` in the same command | checked (§3 checks) - the script writes unless the variable is the literal `false`, and it may come from the environment, so only an explicit `true` counts as a dry run |
+| `create-backlog.cs` run that does **not** set `AZDO_DRY_RUN` to `true` in the same command | checked (§3 checks) - the script dry-runs unless the variable is the literal `false`, and that value may come from the environment, so only an explicit `true` in the command counts as a dry run |
 | `create-backlog.cs` with `AZDO_DRY_RUN=true` / `$env:AZDO_DRY_RUN = "true"` | not checked (writes nothing) |
 | `create_github_issues.py` (always real) | checked; its input must carry a gate-only `"parent": <issue number>` field, else deny |
 | ADO REST `POST`/`PATCH` to `_apis/wit/workitems/$<type>` (curl, `Invoke-RestMethod`, `Invoke-WebRequest`) | deny |

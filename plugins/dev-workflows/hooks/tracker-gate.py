@@ -32,22 +32,36 @@ import sys
 # One shell argument: double-quoted, single-quoted, or bare.
 ARG = r"""(?:"([^"]+)"|'([^']+)'|([^\s"'`;|]+))"""
 
-# A command at the start of the text or after a separator, so a grep that only
-# mentions it is not a create.
-CMD_START = r"(?:^|[;&|(\n]\s*)"
+# A command starts at the text start, after a separator or a block keyword, or after
+# `cmd /c`, so a grep that only mentions a create is not one.
+CMD_START = r"(?:^|[;&|(){}\n]|\b(?:do|then|else|elif)\b|\bcmd(?:\.exe)?\s+/c)\s*"
+# Bash prefix assignments before the launcher, e.g. AZDO_DRY_RUN=false dotnet run ...
+ENV_PREFIX = r"(?:[A-Za-z_]\w*=\S*\s+)*"
+# An optional quote and path before the launcher name, e.g. "C:/Python312/python.exe".
+LAUNCH_PREFIX = r"[\"']?(?:[^\s\"';&|]*[\\/])?"
+# The text between the launcher and the script name: no separator, but a PowerShell
+# backtick line continuation is allowed.
+SEGMENT = r"(?:[^;&|\n]|`\n)*?"
 DIRECT_CREATE = [
-    re.compile(CMD_START + r"az\s+boards\s+work-item\s+create\b", re.I),
-    re.compile(CMD_START + r"gh\s+issue\s+create\b", re.I),
+    re.compile(CMD_START + r"az(?:\.exe)?\s+boards\s+work-item\s+create\b", re.I),
+    re.compile(CMD_START + r"gh(?:\.exe)?\s+issue\s+create\b", re.I),
 ]
 WORKITEM_CREATE_URL = re.compile(r"_apis/wit/workitems/`?(?:\$|%24)[A-Za-z]", re.I)
 HTTP_CLIENT = re.compile(
     r"\b(?:curl|Invoke-RestMethod|Invoke-WebRequest|irm|iwr|az\s+rest|requests\.|urllib|httpx)",
     re.I)
 
-ADO_SCRIPT = re.compile(r"create-backlog\.cs", re.I)
+ADO_RUN = re.compile(
+    CMD_START + ENV_PREFIX + LAUNCH_PREFIX + r"dotnet(?:\.exe)?[\"']?\s+run\b"
+    + SEGMENT + r"create-backlog\.cs", re.I)
+GH_RUN = re.compile(
+    CMD_START + ENV_PREFIX + LAUNCH_PREFIX
+    + r"(?:python[\w.]*|py(?:\.exe)?|uv\s+run)[\"']?(?=\s)"
+    + SEGMENT + r"create_github_issues\.py", re.I)
 ADO_INPUT = re.compile(r"create-backlog\.cs[\"']?\s+(?:--\s+)?" + ARG, re.I)
-GH_SCRIPT = re.compile(r"create_github_issues\.py", re.I)
 GH_INPUT = re.compile(r"--input\s+" + ARG)
+# The end of the current shell segment: a separator, or a newline not continued by a backtick.
+SEGMENT_END = re.compile(r"[;&|]|(?<!`)\n")
 
 
 def first_group(match):
@@ -68,23 +82,26 @@ def classify(command):
 
     [] - not a create; [("direct", None)] - a direct create command;
     else one ("ado", input_path) / ("gh", input_path) per real run.
-    create-backlog.cs writes unless AZDO_DRY_RUN is "false", and the variable may
-    come from outside the command, so only an explicit "true" set in the same
-    command before the run counts as a dry run.
+    create-backlog.cs dry-runs unless AZDO_DRY_RUN is "false"; the variable can come
+    from outside the command, so without an explicit "true" set in the same command
+    before the run, the run may be real and is checked.
     """
     if any(rx.search(command) for rx in DIRECT_CREATE) or (
             WORKITEM_CREATE_URL.search(command) and HTTP_CLIENT.search(command)):
         return [("direct", None)]
     runs = []
-    if re.search(r"\bdotnet\b", command, re.I):
-        for m in ADO_SCRIPT.finditer(command):
-            dry = assigned(command, "AZDO_DRY_RUN", before=m.start())
-            if dry is not None and dry.lower() == "true":
-                continue
-            im = ADO_INPUT.match(command, m.start())
-            runs.append(("ado", first_group(im) if im else None))
-    if re.search(r"\bpython", command, re.I):
-        for m in GH_SCRIPT.finditer(command):
-            im = GH_INPUT.search(command, m.end())
-            runs.append(("gh", first_group(im) if im else None))
+    for m in ADO_RUN.finditer(command):
+        # The script name starts the last len("create-backlog.cs") characters of the match.
+        script = m.end() - len("create-backlog.cs")
+        dry = assigned(command, "AZDO_DRY_RUN", before=script)
+        if dry is not None and dry.lower() == "true":
+            continue
+        im = ADO_INPUT.match(command, script)
+        runs.append(("ado", first_group(im) if im else None))
+    for m in GH_RUN.finditer(command):
+        # Search for --input only up to the end of the same shell segment.
+        end = SEGMENT_END.search(command, m.end())
+        rest = command[m.end():end.start()] if end else command[m.end():]
+        im = GH_INPUT.search(rest)
+        runs.append(("gh", first_group(im) if im else None))
     return runs
