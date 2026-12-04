@@ -414,6 +414,8 @@ git commit -m "test(chart-map, work-map, resolve-the-ticket): eval cases for the
 
 ### Task 3: chart-map - the Map home
 
+> **Amended in execution (controller rulings R9-R11):** every ops snippet carries `--root "<map root>"`; the re-chart probe looks only in the ticket's tracker-project folder when one is known, and asks the person to pick when the glob finds several; the Map home section opens "Also read the **Map home**:" and defines `<home>`; Task 4 copies the section from chart-map as amended.
+
 **Files:**
 - Modify: `plugins/decision-map/skills/chart-map/SKILL.md` (run diagram; Step 0 tables, run note, commit note; re-chart probe; Step 3 commit offer; Step 5 commit offer)
 - Modify: `plugins/decision-map/commands/chart.md` (description)
@@ -571,6 +573,8 @@ git commit -m "feat(chart-map): charts into the Map home a 'Decision maps:' line
 ---
 
 ### Task 4: work-map - the Map home, the list, the Detail shape
+
+> **Amended in execution (controller rulings R9, R11):** the Map home section is copied word for word from chart-map's SKILL.md as amended in Task 3, not from the text below; every work-map ops snippet carries `--root "<map root>"`.
 
 **Files:**
 - Modify: `plugins/decision-map/skills/work-map/SKILL.md`

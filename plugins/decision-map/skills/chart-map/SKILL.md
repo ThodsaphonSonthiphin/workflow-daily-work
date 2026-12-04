@@ -84,7 +84,7 @@ charting.
 
 | backend | where the map lives | how it is shared | needs |
 |---|---|---|---|
-| **local markdown** (default) | `<map root>/<slug>/` (the Map home above) | by committing the repository that holds it | nothing |
+| **local markdown** (default) | `<map root>/<slug>/` (the Map home, below) | by committing the repository that holds it | nothing |
 | **GitHub Issues** | an issue per map, a **sub-issue** per ticket, native `blocked-by` dependencies — plus a **Map pointer** at `<map root>/<slug>/map.md` so the Map home lists the map (ADRs 0173, 0445) | the repo's issue tracker — visible to anyone with access | `gh auth status` passing, and a repo you may write issues to |
 
 Default to **local** and say so; only use GitHub if the user asks for a board or
@@ -94,9 +94,9 @@ stop and say decision-map cannot do that yet.
 
 ### Where the map lives: the Map home (ADRs 0442-0448)
 
-Before the backend, read the **Map home**: a line `Decision maps: <folder>` in the project's
+Also read the **Map home**: a line `Decision maps: <folder>` in the project's
 CLAUDE.md / AGENTS.md, else in the user's global `~/.claude/CLAUDE.md`; the project's line
-wins. Every command below takes `--root "<map root>"`:
+wins. `<home>` is the folder that line names. Every command below takes `--root "<map root>"`:
 
 | the line says | `<map root>` | the map's folder | committed in |
 |---|---|---|---|
@@ -150,9 +150,11 @@ home's own (`git -C "<home>"`).
 
 ### Does the map already exist? — the re-chart entry (ADR 0223)
 
-Before any grilling, probe the slug. On an absolute Map home, first look for
-`<home>/*/decision-map/<slug>/map.md`: a hit names the folder, so use it as `<map root>`.
-Then:
+Before any grilling, probe the slug. On an absolute Map home with a ticket URL or `--repo`,
+the tracker project is known: probe only that folder's `<map root>`. Without one, look for
+`<home>/*/decision-map/<slug>/map.md`: one hit names the folder, so use it as `<map root>`;
+several hits, name them and let the person pick (a slug is unique only inside one tracker
+project, ADR 0443); no hit, the map does not exist yet. Then:
 
 ```
 python "<ops>" read --root "<map root>" --map <slug>
@@ -398,7 +400,7 @@ working files, never a store — the map itself is the source of truth.
 **1. Dry run.** `chart` is dry-run by default; `--real` is what writes.
 
 ```
-python "<ops>" chart --input <workdir>/map_input.json
+python "<ops>" chart --root "<map root>" --input <workdir>/map_input.json
 ```
 
 The plan lands twice: as JSON on **stdout** (machine-readable) and as a human
@@ -441,7 +443,8 @@ the same message, ask whether to commit what `--real` will leave in the repo onc
 the session ends — on local the new `<map root>/<slug>/` folder, on GitHub the
 **Map pointer** `<map root>/<slug>/map.md` (ADRs 0173, 0445), each in the repository
 that holds `<map root>` — alongside any repo docs it produced, which go in the
-project's repository: on an absolute Map home that is two commits, so name both. The
+project's repository: when there are such docs on an absolute Map home, that is two commits,
+so name both. The
 session pauses once, here, instead of twice. This
 does not weaken assisted git: a bundled offer is still an explicit offer the user
 answers, and nothing is committed without that yes.
@@ -449,7 +452,7 @@ answers, and nothing is committed without that yes.
 **4. On approval, re-run with `--real`:**
 
 ```
-python "<ops>" chart --input <workdir>/map_input.json --output <workdir>/map.json --real
+python "<ops>" chart --root "<map root>" --input <workdir>/map_input.json --output <workdir>/map.json --real
 ```
 
 Keep the returned `map.json` as this session's working file. Show the user the
@@ -516,7 +519,7 @@ one-ticket-per-session. For each one just created:
 2. Write each set of findings to a scratch file and post it onto its ticket:
 
 ```
-python "<ops>" resolve --map <slug> --ticket <key> --gist "<one-line answer>" --body-file <workdir>/findings-<key>.md
+python "<ops>" resolve --root "<map root>" --map <slug> --ticket <key> --gist "<one-line answer>" --body-file <workdir>/findings-<key>.md
 ```
 
 `resolve` records the resolution, closes the ticket, and re-projects the map's
@@ -528,7 +531,7 @@ it from outside knowledge. Leave the ticket **open** and note on it that it
 should be resolved via `study-design-verify` in its own session:
 
 ```
-python "<ops>" comment --map <slug> --ticket <key> --body-file <workdir>/note-<key>.md
+python "<ops>" comment --root "<map root>" --map <slug> --ticket <key> --body-file <workdir>/note-<key>.md
 ```
 
 ## Step 5 — Stop
@@ -537,7 +540,7 @@ python "<ops>" comment --map <slug> --ticket <key> --body-file <workdir>/note-<k
 nothing — exit `0` clean, exit `3` with findings:
 
 ```
-python "<ops>" lint --map <slug>
+python "<ops>" lint --root "<map root>" --map <slug>
 ```
 
 A fresh chart should be clean. If it is not, an input that passed the gate still
@@ -554,7 +557,7 @@ something still looks blocked. `frontier.json` counts only the **open**
 blockers, which is the whole point of it:
 
 ```
-python "<ops>" frontier --map <slug>
+python "<ops>" frontier --root "<map root>" --map <slug>
 ```
 
 Its three buckets — `frontier`, `blocked`, `claimed` — are what you report.
