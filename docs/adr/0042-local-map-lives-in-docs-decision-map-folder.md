@@ -1,5 +1,7 @@
 # ADR 0042 — the local-markdown map lives in `docs/decision-map/<slug>/`
 
+> **Partly superseded by ADRs 0442-0444 (2026-12-04).** This ADR puts every local map in the repo, in `docs/decision-map/<slug>/`, committed with the project. Now a map lives in the map home that a `Decision maps: <folder>` line names (project line first, then the global CLAUDE.md), at `<home>/<tracker project>/decision-map/<slug>/`, committed in the home's repository. `docs/decision-map/<slug>/` is still the place when no line names a home, and for a project whose line names `docs/decision-map` (workflow-daily-work). The folder shape (`map.md` + `tickets/<name>.md`, frontmatter state) is unchanged.
+
 - **Status:** Accepted
 - **Date:** 2026-07-31
 

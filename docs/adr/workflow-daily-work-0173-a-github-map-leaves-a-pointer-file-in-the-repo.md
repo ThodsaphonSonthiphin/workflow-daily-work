@@ -1,5 +1,7 @@
 # A GitHub map leaves a pointer file in the repo
 
+> **Amended by ADR 0445 (2026-12-04).** This ADR writes the pointer to `docs/decision-map/<slug>/map.md` in the repo. Now it goes in the map home, `<home>/gh-<owner>-<repo>/decision-map/<slug>/map.md` (ADRs 0442-0444); with no map home named it is still `docs/decision-map/<slug>/map.md`. The reason for the pointer is unchanged.
+
 ```mermaid
 flowchart TD
     Q{"how does a cold session learn that<br/>this repo's decision map lives on GitHub?"} -->|chosen| A["chart --real writes<br/>docs/decision-map/&lt;slug&gt;/map.md as a<br/>Map pointer — frontmatter naming the<br/>backend, repo and issue; committed like<br/>a local map; local ops refuse it loudly"]

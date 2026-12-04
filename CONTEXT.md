@@ -157,8 +157,9 @@ _Avoid_: UML library, diagram templates.
 **Decision map**:
 The fourth plugin (ADR 0033/0034) and its canonical artifact: one map item that
 indexes a multi-session planning effort — the destination, decisions so far, open
-fog, and out-of-scope list. In v1 that item is `docs/decision-map/<slug>/map.md`
-in the repo; the tracker form (a work item / issue tagged or labelled
+fog, and out-of-scope list. In v1 that item is `map.md` in the map's folder of the
+**Map home** (`docs/decision-map/<slug>/` in the repo when no line names one); the
+tracker form (a work item / issue tagged or labelled
 `decision-map:map`) is specified but deferred to phase 2 (ADR 0059). An **index,
 not a store**: each decision's detail lives in its Decision ticket; the map only
 gists and links.
@@ -204,14 +205,23 @@ complete; it holds the map open until it gains a ticket or is removed by hand
 _Avoid_: placeholder milestone, stub milestone, TBD phase.
 
 **Map pointer**:
-The file `docs/decision-map/<slug>/map.md` that a **GitHub-backed** Decision map leaves
-in the repo: YAML frontmatter naming the backend, the repo and the map issue, plus one
-paragraph, and nothing else — no tickets, no status. Written by `chart --real` and
-committed like a local map, so `docs/decision-map/` lists every map whichever backend
-holds it; `work-map` reads the repo and issue from it, and the local ops script refuses
-it loudly rather than read it as an empty map (ADR 0173).
+The file `map.md` that a **GitHub-backed** Decision map leaves in its folder of the
+**Map home**, where a local map of the same slug would be: YAML frontmatter naming the
+backend, the repo and the map issue, plus one paragraph, and nothing else — no tickets,
+no status. Written by `chart --real` and committed like a local map, so the Map home
+lists every map whichever backend holds it; `work-map` reads the repo and issue from it,
+and the local ops script refuses it loudly rather than read it as an empty map (ADRs
+0173, 0445).
 _Avoid_: stub map, mirror (nothing is mirrored — the map's content is only on GitHub),
 link file.
+
+**Map home**:
+The folder where a project's Decision maps live, named by a `Decision maps: <folder>` line
+in the project's CLAUDE.md / AGENTS.md or, failing that, in the user's global CLAUDE.md
+(the project's line wins). A folder outside the project keeps maps out of its history and
+lets every worktree read the same map; with no line, it is `docs/decision-map/` in the
+repo (ADR 0442).
+_Avoid_: decision-map repo, map folder, runbook home (that holds runbooks, ADR 0441).
 
 **HITL / AFK ticket**:
 Every Decision ticket is one or the other. **HITL** (human-in-the-loop) resolves
