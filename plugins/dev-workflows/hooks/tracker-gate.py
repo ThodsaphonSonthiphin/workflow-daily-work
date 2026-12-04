@@ -264,3 +264,135 @@ def tracker_folder(kind, owner, name):
     def slug(s):
         return re.sub(r"\s+", "-", str(s).strip()).lower()
     return f"{kind}-{slug(owner)}-{slug(name)}"
+
+
+NO_TICKET = ("the run names no ticket: give parent.id (GitHub: parent) or a source "
+             "on every item (D-010)")
+
+
+def _load_plan(input_path, cwd):
+    path = input_path if os.path.isabs(input_path) else os.path.join(cwd, input_path)
+    with open(path, encoding="utf-8-sig") as fh:
+        return path, json.load(fh)
+
+
+def check_run(kind, input_path, command, cwd, home):
+    """Reasons to deny one create run; [] when it may go on (ADR 0457)."""
+    if not input_path:
+        return ["cannot find the run's input file in the command"]
+    try:
+        _, plan = _load_plan(input_path, cwd)
+    except (OSError, ValueError) as e:
+        return [f"cannot read the input file {input_path}: {e}"]
+
+    if kind == "ado":
+        owner = assigned(command, "AZDO_ORG") or plan.get("org")
+        name = assigned(command, "AZDO_PROJECT") or plan.get("project")
+        p = plan.get("parent")
+        parent_id = p.get("id") if isinstance(p, dict) and "fields" not in p else None
+    else:
+        owner = assigned(command, "GH_OWNER") or plan.get("owner")
+        name = assigned(command, "GH_REPO") or plan.get("repo")
+        p = plan.get("parent")
+        parent_id = p if isinstance(p, int) and not isinstance(p, bool) else None
+    if not owner or not name:
+        return ["cannot tell the tracker project: set org and project "
+                "(GitHub: owner and repo) in the input file"]
+    folder = tracker_folder(kind, owner, name)
+    prefix = "ado" if kind == "ado" else "gh"
+
+    tickets = {}  # ticket number -> [(key, type, has_source)]
+    for it in plan.get("items") or []:
+        src = it.get("source")
+        key = str(it.get("key", ""))
+        typ = str(it.get("type", "")) if kind == "ado" else "Task"
+        if isinstance(src, int) and not isinstance(src, bool):
+            tickets.setdefault(src, []).append((key, typ, True))
+        elif isinstance(parent_id, int):
+            tickets.setdefault(parent_id, []).append((key, typ, False))
+        else:
+            return [NO_TICKET]
+    if not tickets:
+        return ["the run has no items"]
+
+    runbooks, _ = config_line("Runbooks", cwd, home)
+    if not runbooks or not os.path.isabs(runbooks):
+        return ["no 'Runbooks:' line names an absolute folder, so the Task table cannot be found"]
+    maps, maps_base = config_line("Decision maps", cwd, home)
+    files = ticket_files(maps, maps_base, cwd, folder)
+
+    reasons = []
+    for n, items in sorted(tickets.items()):
+        still_open = open_decisions(files, n)
+        if still_open:
+            reasons.append(f"#{n}: Decision tickets still open: {', '.join(still_open)}")
+        table = os.path.join(runbooks, folder, "task-tables", f"{prefix}-{n}.md")
+        text = read_text(table)
+        if text is None:
+            reasons.append(f"#{n}: no Task table at {table}")
+            continue
+        rows = parse_task_table(text)
+        reasons += [f"#{n}: {p}" for p in table_problems(rows)]
+        all_keys, env_keys = table_keys(rows)
+        for key, typ, has_source in items:
+            if not has_source:
+                if key not in all_keys:
+                    reasons.append(f"#{n}: item {key} is not named in the Task table")
+            elif typ.lower() == "task":
+                if key not in env_keys:
+                    reasons.append(f"#{n}: item {key} is not named on an Env: line")
+            elif not env_keys:
+                reasons.append(f"#{n}: no Env: line names a Task, so the Environment "
+                               f"Story {key} is not planned (D-011)")
+    return reasons
+
+
+def gate(payload, home):
+    """The deny reason for one PreToolUse payload, or None to let it go on."""
+    if payload.get("tool_name") not in ("Bash", "PowerShell"):
+        return None
+    command = (payload.get("tool_input") or {}).get("command") or ""
+    cwd = payload.get("cwd") or os.getcwd()
+    runs = classify(command)
+    if not runs:
+        return None
+    if runs[0][0] == "direct":
+        return ("Tracker gate (ADR 0456): tracker items are created only through "
+                "ado-create-work-items or github-create-issues (create-backlog.cs / "
+                "create_github_issues.py), so the plan can be checked first.")
+    reasons = []
+    for kind, input_path in runs:
+        reasons += check_run(kind, input_path, command, cwd, home)
+    if not reasons:
+        return None
+    return ("Tracker gate (ADR 0457): nothing was created - the plan is not complete. "
+            + "; ".join(reasons)
+            + ". Go back to the plan stage: give every Task table line a Task and close its "
+              "Decision tickets, then run again.")
+
+
+def deny(reason):
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }}))
+
+
+def main(argv):
+    home = os.path.expanduser("~")
+    if "--install" in argv:
+        return install(home)
+    try:
+        payload = json.loads(sys.stdin.buffer.read() or b"{}")
+        reason = gate(payload, home)
+    except Exception as e:  # fail closed (ADR 0458)
+        reason = (f"Tracker gate: the gate script failed ({type(e).__name__}: {e}), "
+                  "so the command is stopped (fail closed, ADR 0458).")
+    if reason:
+        deny(reason)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -323,3 +323,159 @@ def test_ticket_files_escapes_brackets_in_the_project_folder(tmp_path):
     d.mkdir(parents=True)
     f = _ticket(d / "12-a.md", "open", "Touches #12.")
     assert tg.ticket_files(None, None, str(proj), "ado-contoso-orders") == [f]
+
+
+# ---- Task 3: the hook end to end ------------------------------------------------
+
+@pytest.fixture
+def world(tmp_path):
+    """A home whose CLAUDE.md names the runbook home and Map home, an ADO tracker
+    project ado-contoso-orders with ticket #12's complete Task table, and a map."""
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    rb = tmp_path / "rb"
+    (home / ".claude" / "CLAUDE.md").write_text(
+        f"Runbooks: {rb}\nDecision maps: {rb}\n", encoding="utf-8")
+    tables = rb / "ado-contoso-orders" / "task-tables"
+    tables.mkdir(parents=True)
+    (tables / "ado-12.md").write_text(TABLE, encoding="utf-8")
+    tickets = rb / "ado-contoso-orders" / "decision-map" / "ado-10-shop" / "tickets"
+    tickets.mkdir(parents=True)
+    _ticket(tickets / "12-done.md", "closed", "Touches #12 AC-1.")
+    work = tmp_path / "work"
+    work.mkdir()
+    return {"home": home, "rb": rb, "tables": tables, "tickets": tickets, "work": work}
+
+
+def _input(world, items, parent=12, name="in.json"):
+    plan = {"org": "Contoso", "project": "Orders", "items": items}
+    if parent is not None:
+        plan["parent"] = {"id": parent}
+    path = world["work"] / name
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    return str(path)
+
+
+def _item(key, typ="Task", source=None):
+    it = {"key": key, "type": typ, "fields": {"System.Title": key}}
+    if source is not None:
+        it["source"] = source
+    return it
+
+
+def run_hook(world, command, tool="PowerShell", raw=None):
+    payload = raw if raw is not None else json.dumps(
+        {"tool_name": tool, "tool_input": {"command": command}, "cwd": str(world["work"])})
+    env = dict(os.environ, USERPROFILE=str(world["home"]), HOME=str(world["home"]))
+    p = subprocess.run([sys.executable, "-I", HOOK], input=payload.encode("utf-8"),
+                       capture_output=True, env=env)
+    assert p.returncode == 0, p.stderr
+    out = p.stdout.decode("utf-8").strip()
+    return json.loads(out)["hookSpecificOutput"] if out else None
+
+
+def _real(path):
+    return f'$env:AZDO_DRY_RUN = "false"; dotnet run "C:/s/create-backlog.cs" -- "{path}"'
+
+
+def test_complete_plan_passes_with_no_output(world):
+    path = _input(world, [_item("t1"), _item("t2")])
+    assert run_hook(world, _real(path)) is None
+
+
+def test_plain_command_passes(world):
+    assert run_hook(world, "git status", tool="Bash") is None
+
+
+def test_other_tool_is_ignored(world):
+    assert run_hook(world, "dotnet run create-backlog.cs", tool="Read") is None
+
+
+def test_missing_task_table_denies(world):
+    path = _input(world, [_item("t1")], parent=13)
+    out = run_hook(world, _real(path))
+    assert out["permissionDecision"] == "deny"
+    assert "#13: no Task table at" in out["permissionDecisionReason"]
+
+
+def test_open_decision_ticket_denies(world):
+    _ticket(world["tickets"] / "12-api-refresh.md", "open", "Touches #12 Spec-3.")
+    out = run_hook(world, _real(_input(world, [_item("t1")])))
+    assert "Decision tickets still open: 12-api-refresh" in out["permissionDecisionReason"]
+
+
+def test_incomplete_line_denies(world):
+    (world["tables"] / "ado-12.md").write_text(
+        TABLE + "| Spec-3 | Optional refresh | | `12-api-refresh` |\n", encoding="utf-8")
+    out = run_hook(world, _real(_input(world, [_item("t1")])))
+    assert "#12: Spec-3 waits on 12-api-refresh" in out["permissionDecisionReason"]
+
+
+def test_key_not_in_table_denies(world):
+    out = run_hook(world, _real(_input(world, [_item("t1"), _item("t9")])))
+    assert "#12: item t9 is not named in the Task table" in out["permissionDecisionReason"]
+
+
+def test_run_that_names_no_ticket_denies(world):
+    out = run_hook(world, _real(_input(world, [_item("t1")], parent=None)))
+    assert "names no ticket" in out["permissionDecisionReason"]
+
+
+def test_dry_run_is_not_checked(world):
+    path = _input(world, [_item("t9")], parent=99)
+    cmd = f'$env:AZDO_DRY_RUN = "true"; dotnet run "C:/s/create-backlog.cs" -- "{path}"'
+    assert run_hook(world, cmd) is None
+
+
+def test_environment_task_on_env_line_passes(world):
+    path = _input(world, [_item("e1", source=12)], parent=500)
+    assert run_hook(world, _real(path)) is None
+
+
+def test_environment_task_not_on_env_line_denies(world):
+    out = run_hook(world, _real(_input(world, [_item("t1", source=12)], parent=500)))
+    assert "#12: item t1 is not named on an Env: line" in out["permissionDecisionReason"]
+
+
+def test_new_environment_story_passes_when_an_env_line_names_a_task(world):
+    path = _input(world, [_item("story-prod", typ="User Story", source=12)], parent=400)
+    assert run_hook(world, _real(path)) is None
+
+
+def test_new_environment_story_denies_when_no_env_line_names_a_task(world):
+    t = TABLE.replace("| Env: Production | Do the work again in Production | `e1` | |\n", "")
+    (world["tables"] / "ado-12.md").write_text(t, encoding="utf-8")
+    path = _input(world, [_item("story-prod", typ="User Story", source=12)], parent=400)
+    out = run_hook(world, _real(path))
+    assert "no Env: line names a Task" in out["permissionDecisionReason"]
+
+
+def test_github_run_with_parent_is_checked(world):
+    tables = world["rb"] / "gh-contoso-shop" / "task-tables"
+    tables.mkdir(parents=True)
+    (tables / "gh-12.md").write_text(TABLE, encoding="utf-8")
+    plan = {"owner": "Contoso", "repo": "shop", "milestone": "m", "parent": 12,
+            "items": [{"key": "t1", "title": "x"}]}
+    path = world["work"] / "gh.json"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    cmd = f'python "C:/s/create_github_issues.py" --input "{path}"'
+    assert run_hook(world, cmd) is None
+    plan["items"][0]["key"] = "t9"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    assert "item t9 is not named" in run_hook(world, cmd)["permissionDecisionReason"]
+
+
+def test_direct_create_denies(world):
+    out = run_hook(world, 'az boards work-item create --type Task --title "x"')
+    assert "ADR 0456" in out["permissionDecisionReason"]
+
+
+def test_missing_input_file_denies(world):
+    out = run_hook(world, _real(str(world["work"] / "nope.json")))
+    assert "cannot read the input file" in out["permissionDecisionReason"]
+
+
+def test_bad_payload_fails_closed(world):
+    out = run_hook(world, "", raw="{not json")
+    assert out["permissionDecision"] == "deny"
+    assert "fail closed" in out["permissionDecisionReason"]
