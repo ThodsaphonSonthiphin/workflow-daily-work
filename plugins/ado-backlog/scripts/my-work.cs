@@ -48,6 +48,7 @@ for (int i = 0; i < args.Length; i++)
         default: throw new ArgumentException($"unknown argument '{args[i]}' (known: --fixture <dir>, --json, --today yyyy-MM-dd)");
     }
 }
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;   // dates print as yyyy-MM-dd on every machine (th-TH would give a Buddhist-era year)
 string org = Environment.GetEnvironmentVariable("AZDO_ORG")
     ?? (fixtureDir is not null ? "fixture-org"
         : throw new InvalidOperationException(
