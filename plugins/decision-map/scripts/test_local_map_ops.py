@@ -3692,5 +3692,64 @@ class MapPointerRefusalTest(unittest.TestCase):
         self.assertEqual(ops.read_map(self.root, "example-effort")["backend"], "local")
 
 
+class MapHomeRootTest(unittest.TestCase):
+    """ADRs 0442-0446: the skills pass --root "<home>/<tracker project>/decision-map",
+    a folder outside the project. Guard that the script writes there and nowhere
+    else, keeps the map's own links relative, and stores a Detail: line in the
+    '<project folder>: <path>' shape as it was given."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.project = base / "orders-app"          # the working folder
+        self.project.mkdir()
+        self.root = base / "maps" / "ado-contoso-orders" / "decision-map"
+        self.input_path = base / "map_input.json"
+        self.input_path.write_text(json.dumps(INPUT), encoding="utf-8")
+        self.old_cwd = os.getcwd()
+        os.chdir(self.project)
+
+    def tearDown(self):
+        os.chdir(self.old_cwd)
+        self.tmp.cleanup()
+
+    def _run(self, argv):
+        old_argv = sys.argv
+        sys.argv = ["local_map_ops.py"] + argv
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = ops.main()
+        finally:
+            sys.argv = old_argv
+        self.assertEqual(rc, 0, err.getvalue())
+        return out.getvalue()
+
+    def test_map_lands_in_the_home_folder_and_nothing_in_the_project(self):
+        self._run(["chart", "--root", str(self.root), "--input",
+                   str(self.input_path), "--real"])
+        self.assertTrue((self.root / "example-effort" / "map.md").is_file())
+        self.assertEqual(list(self.project.iterdir()), [],
+                         "a Map-home chart must write nothing in the project")
+
+    def test_detail_line_keeps_the_project_folder_shape_and_links_stay_relative(self):
+        self._run(["chart", "--root", str(self.root), "--input",
+                   str(self.input_path), "--real"])
+        link = "orders-app: docs/adr/0012-retry-shape.md"
+        self._run(["resolve", "--root", str(self.root), "--map", "example-effort",
+                   "--ticket", "auth-model", "--gist", "per-tenant keys",
+                   "--link", link])
+        ticket = (self.root / "example-effort" / "tickets" / "auth-model.md"
+                  ).read_text(encoding="utf-8")
+        self.assertIn("Detail: " + link, ticket)
+        map_md = (self.root / "example-effort" / "map.md").read_text(encoding="utf-8")
+        self.assertIn("](tickets/auth-model.md)", map_md,
+                      "the index must link its ticket relatively, so a moved map keeps its links")
+        self.assertNotIn(str(self.root), map_md)
+        data = json.loads(self._run(["read", "--root", str(self.root),
+                                     "--map", "example-effort"]))
+        self.assertEqual(data["map"]["destination"], "a spec")
+
+
 if __name__ == "__main__":
     unittest.main()

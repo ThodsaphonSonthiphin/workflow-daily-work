@@ -1871,5 +1871,29 @@ class MapPointerTest(Base):
             self.assertTrue(self.pointer_path().exists())
 
 
+class TestPointerInTheMapHome(unittest.TestCase):
+    """ADR 0445: a GitHub map's Map pointer goes in the Map home, at
+    <home>/gh-<owner>-<repo>/decision-map/<slug>/map.md, folders created as needed."""
+
+    def setUp(self):
+        self.fake = FakeGitHub(repo=REPO)
+        self.ops = ops_for(self.fake)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "maps" / "gh-acme-widgets" / "decision-map"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_pointer_is_written_under_the_home_root(self):
+        with captured_stderr():
+            gh.chart(self.ops, copy.deepcopy(INPUT), real=True, root=self.root)
+        ptr = (self.root / "billing" / "map.md").read_text(encoding="utf-8")
+        self.assertEqual(map_core.pointer_of(ptr)["repo"], REPO)
+        # the local backend refuses the pointer loudly (ADR 0173):
+        # local_map_ops.read_map -> _map_dir raises map_core.MapElsewhereError
+        with self.assertRaises(map_core.MapElsewhereError):
+            local_map_ops.read_map(self.root, "billing")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
