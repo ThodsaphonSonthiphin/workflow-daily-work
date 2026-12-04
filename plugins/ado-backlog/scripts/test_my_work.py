@@ -65,3 +65,16 @@ def test_fixture_run_records_the_requests_it_makes(board):
     assert "MODE (MustContain)" in links
     assert by_key["batch-mine"]["path"] == "/_apis/wit/workitemsbatch?api-version=7.1"
     assert by_key["iterations-acme"]["path"] == "/Acme/_apis/work/teamsettings/iterations?api-version=7.1"
+
+
+def test_reads_pull_requests_and_matches_them_to_tickets(board):
+    assert board["github"]["available"] is True
+    assert board["github"]["me"] == "me-dev"
+    prs = {p["number"]: p for p in board["prs"]}
+    assert set(prs) == {72, 69, 63, 71, 62, 13, 68, 64, 48}
+    assert prs[13]["stale"] is True and prs[13]["detailed"] is False
+    assert prs[72]["detailed"] is True and prs[72]["branch"] == "394-raw-allow-list"
+    assert prs[72]["requested"] == ["dev-two", "lead-one"]
+    assert prs[71]["checksBad"] is True and prs[72]["checksBad"] is False
+    assert prs[68]["merged"] is True and prs[68]["mergedAt"] == "2026-12-03"
+    assert board["matches"] == {"394": 72, "406": 68, "405": 64, "408": 48}

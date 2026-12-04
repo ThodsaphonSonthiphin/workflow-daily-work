@@ -155,6 +155,75 @@ foreach (string project in tickets.Select(t => t.Project).Distinct())
 Sprint? CurrentSprint(string project) => sprints[project].FirstOrDefault(s => s.TimeFrame == "current");
 Sprint? NextSprint(string project) => sprints[project].Where(s => s.TimeFrame == "future").OrderBy(s => s.Start).FirstOrDefault();
 
+// ── 3) GitHub: the pull requests that involve me (D-001, D-002) ───────────────
+string me = "";
+var prs = new List<Pr>();
+string? ghProblem = null;   // null = GitHub was read; else the first line of the failure
+try
+{
+    using (var u = JsonDocument.Parse(await src.GhAsync("gh-user", "api", "user")))
+        me = Util.Str(u.RootElement, "login");
+    const string searchFields = "repository,number,url,author,title,isDraft,state,createdAt,updatedAt,closedAt";
+    var searches = new (string Key, string[] Extra)[]
+    {
+        ("gh-search-open", new string[] { "--involves=@me", "--state=open" }),
+        ("gh-search-merged", new string[] { "--author=@me", "--merged", $"--merged-at=>={staleBefore:yyyy-MM-dd}" }),
+    };
+    foreach (var (key, extra) in searches)
+    {
+        var ghArgs = new List<string> { "search", "prs", "--limit", "100", "--json", searchFields };
+        ghArgs.AddRange(extra);
+        using var doc = JsonDocument.Parse(await src.GhAsync(key, ghArgs.ToArray()));
+        foreach (var p in doc.RootElement.EnumerateArray())
+        {
+            string url = Util.Str(p, "url");
+            if (prs.Any(x => x.Url == url)) continue;
+            prs.Add(new Pr(
+                Util.Str(p.GetProperty("repository"), "nameWithOwner"), p.GetProperty("number").GetInt32(), url,
+                Util.Str(p.GetProperty("author"), "login"), Util.Str(p, "title"),
+                p.TryGetProperty("isDraft", out var d) && d.ValueKind == JsonValueKind.True,
+                Util.Str(p, "state"), Util.DateOnlyOf(p, "createdAt") ?? today, Util.DateOnlyOf(p, "updatedAt") ?? today,
+                Util.DateOnlyOf(p, "closedAt"), Merged: key == "gh-search-merged"));
+        }
+    }
+    for (int i = 0; i < prs.Count; i++)
+    {
+        var pr = prs[i];
+        if (!pr.Merged && pr.UpdatedAt < staleBefore) { prs[i] = pr with { Stale = true }; continue; }
+        using var doc = JsonDocument.Parse(await src.GhAsync($"gh-pr-{Util.Slug(pr.Repo)}-{pr.Number}", "pr", "view", pr.Url,
+            "--json", "headRefName,body,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state"));
+        var r = doc.RootElement;
+        var reviews = r.TryGetProperty("latestReviews", out var lr) && lr.ValueKind == JsonValueKind.Array
+            ? lr.EnumerateArray().Select(x => new Review(Util.Str(x.GetProperty("author"), "login"), Util.Str(x, "state"), Util.DateTimeOf(x, "submittedAt"))).ToArray()
+            : [];
+        string[] requested = r.TryGetProperty("reviewRequests", out var rr) && rr.ValueKind == JsonValueKind.Array
+            ? rr.EnumerateArray().Select(x => Util.Str(x, "login") is { Length: > 0 } l ? l : Util.Str(x, "name")).Where(x => x.Length > 0).ToArray()
+            : [];
+        DateTime? lastCommit = r.TryGetProperty("commits", out var cs) && cs.ValueKind == JsonValueKind.Array && cs.GetArrayLength() > 0
+            ? cs.EnumerateArray().Select(c => Util.DateTimeOf(c, "committedDate")).Max()
+            : null;
+        bool checksBad = r.TryGetProperty("statusCheckRollup", out var sc) && sc.ValueKind == JsonValueKind.Array
+            && sc.EnumerateArray().Any(Util.CheckBad);
+        prs[i] = pr with
+        {
+            Branch = Util.Str(r, "headRefName"), Body = Util.Str(r, "body"),
+            Draft = r.TryGetProperty("isDraft", out var dd) && dd.ValueKind == JsonValueKind.True,
+            ReviewDecision = Util.Str(r, "reviewDecision"), Requested = requested, Reviews = reviews,
+            LastCommit = lastCommit, ChecksBad = checksBad, MergedAt = Util.DateOnlyOf(r, "mergedAt"), Detailed = true,
+        };
+    }
+}
+catch (GhUnavailableException e) { ghProblem = e.Message; prs.Clear(); }
+
+// ── 4) ticket ↔ pull request (D-004) ──────────────────────────────────────────
+var matches = new Dictionary<int, Pr>();
+foreach (var t in tickets)
+{
+    var mine = prs.Where(p => p.Author == me && Util.Mentions(p, t.Id))
+                  .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Number).FirstOrDefault();
+    if (mine is not null) matches[t.Id] = mine;
+}
+
 // ── 7) JSON output ────────────────────────────────────────────────────────────
 if (jsonOut)
 {
@@ -177,7 +246,18 @@ if (jsonOut)
             next = NextSprint(p)?.Name,
             nextStarts = NextSprint(p)?.Start?.ToString("yyyy-MM-dd"),
         } : null),
-        requests = src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
+        prs = prs.Select(p => new
+        {
+            p.Repo, p.Number, p.Url, p.Author, p.Title, p.Draft, p.State, p.Merged, p.Stale, p.Detailed, p.Branch,
+            p.ReviewDecision, p.Requested, p.ChecksBad,
+            createdAt = p.CreatedAt.ToString("yyyy-MM-dd"), updatedAt = p.UpdatedAt.ToString("yyyy-MM-dd"),
+            mergedAt = (p.MergedAt ?? p.ClosedAt)?.ToString("yyyy-MM-dd"),
+            lastCommit = p.LastCommit?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            reviews = p.Reviews.Select(r => new { r.Login, r.State, at = r.At?.ToString("yyyy-MM-ddTHH:mm:ssZ") }),
+        }),
+        matches = matches.ToDictionary(k => k.Key.ToString(), v => v.Value.Number),
+        github = new { available = ghProblem is null, reason = ghProblem, me },
+        requests =src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
     };
     Console.WriteLine(JsonSerializer.Serialize(json, Util.JsonOptions));
     return;
