@@ -97,7 +97,9 @@ sequenceDiagram
 **Checks** for a create-skill run (ADR 0457), per parent ticket N named by the input (`parent.id`; for an Environment Story run, each item's `source`):
 1. The Task table of N exists and every line is complete.
 2. No Decision ticket with status `open` or `claimed`, in any map of N's tracker project under the Map home (`Decision maps:` line; `<home>/<tracker project>/decision-map/*/tickets/*.md`), has a `Touches` sentence naming `#N`.
-3. Every item `key` of the run is named in N's Task table (for an Environment Story run: on that environment's `Env:` line). A new Environment Story parent passes when at least one of its items passes.
+3. Every item `key` of the run is named in N's Task table (for an item with `source`: on an `Env:` line of the source ticket's table). An item with `source` whose type is not `Task` - the new Environment Story, created in its own run before its Tasks - passes when that table has an `Env:` line naming a Task key (D-011).
+
+The tickets checked are each item's `source`, plus `parent.id` (GitHub: `parent`) when any item has no `source`. A run that names no ticket - no parent id and no `source` - is denied (D-010).
 
 **Verdict** (ADR 0458): all pass - exit 0 with no output, so the normal permission flow runs (the hook never answers `allow`). Any check fails - JSON `hookSpecificOutput.permissionDecision: "deny"` with a reason naming the check and the lines, Decision tickets or keys; this holds in every permission mode. Script error or timeout - deny (`onFailure: "block"`, and the script's own top-level `try` denies).
 
