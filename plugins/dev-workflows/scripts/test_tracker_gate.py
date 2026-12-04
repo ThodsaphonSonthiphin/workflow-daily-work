@@ -139,3 +139,105 @@ def test_real_runs_are_found_behind_launchers(cmd, expected):
 ])
 def test_direct_creates_inside_loops_and_blocks_are_direct(cmd):
     assert tg.classify(cmd) == [("direct", None)]
+
+
+# ---- Task 2: Task table, Decision maps, home lines ---------------------------
+
+TABLE = """# Task table - ado-12
+
+| Line | What the ticket asks | Task | Waits on |
+|---|---|---|---|
+| AC-1 | All product codes loaded with their active flag | `t1` `t3` `t5` | |
+| AC-2 | All price templates loaded and linked to their codes | `t2` `t4` `t5` | |
+| L-1 | A code is inactive when either source flag says so | `t3` | |
+| Env: UAT | Do the work again in UAT | not needed | |
+| Env: Production | Do the work again in Production | `e1` | |
+"""
+
+
+def test_parse_task_table_reads_rows_and_skips_header_and_separator():
+    rows = tg.parse_task_table(TABLE.replace("\n", "\r\n"))
+    assert [r[0] for r in rows] == ["AC-1", "AC-2", "L-1", "Env: UAT", "Env: Production"]
+    assert rows[0] == ("AC-1", "`t1` `t3` `t5`", "")
+
+
+def test_complete_table_has_no_problems():
+    assert tg.table_problems(tg.parse_task_table(TABLE)) == []
+
+
+def test_line_that_waits_is_a_problem():
+    t = TABLE + "| Spec-3 | Optional refresh from the live API | | `12-api-refresh` |\n"
+    assert tg.table_problems(tg.parse_task_table(t)) == [
+        "Spec-3 waits on 12-api-refresh", "Spec-3 has no Task"]
+
+
+def test_not_needed_is_allowed_only_on_an_env_line():
+    t = TABLE + "| AC-3 | A search returns its code | not needed | |\n"
+    assert tg.table_problems(tg.parse_task_table(t)) == [
+        "AC-3: 'not needed' is allowed only on an Env: line"]
+
+
+def test_empty_table_is_a_problem():
+    assert tg.table_problems(tg.parse_task_table("# Task table - ado-12\n")) == [
+        "the Task table has no lines"]
+
+
+def test_table_keys_split_env_lines():
+    allk, envk = tg.table_keys(tg.parse_task_table(TABLE))
+    assert allk == {"t1", "t2", "t3", "t4", "t5", "e1"}
+    assert envk == {"e1"}
+
+
+def _ticket(path, status, touches):
+    path.write_text(
+        f"---\ntitle: x\ntype: grilling\nstatus: {status}\n---\n\n## Question\n\n"
+        f"What is it? {touches}\n", encoding="utf-8")
+    return str(path)
+
+
+def test_open_decisions_match_the_ticket_number_whole(tmp_path):
+    f = _ticket(tmp_path / "12-api-refresh.md", "open", "Touches #12 Spec-3.")
+    assert tg.open_decisions([f], 12) == ["12-api-refresh"]
+    assert tg.open_decisions([f], 1) == []
+
+
+def test_open_decisions_count_claimed_and_skip_closed(tmp_path):
+    a = _ticket(tmp_path / "a.md", "claimed", "Touches #11 AC-2 and #12.")
+    b = _ticket(tmp_path / "b.md", "closed", "Touches #12.")
+    assert tg.open_decisions([a, b], 12) == ["a"]
+
+
+def test_config_line_project_file_wins_over_home(tmp_path):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text("Runbooks: D:\\global\n", encoding="utf-8")
+    proj = tmp_path / "proj"
+    (proj / "sub").mkdir(parents=True)
+    (proj / "CLAUDE.md").write_text("# x\n\nRunbooks: D:\\project\n", encoding="utf-8")
+    assert tg.config_line("Runbooks", str(proj / "sub"), str(home)) == ("D:\\project", str(proj))
+    assert tg.config_line("Runbooks", str(tmp_path), str(home)) == ("D:\\global", None)
+
+
+def test_config_line_ignores_a_line_quoted_in_prose(tmp_path):
+    (tmp_path / "CLAUDE.md").write_text("Name one (`Runbooks: <folder>`).\n", encoding="utf-8")
+    assert tg.config_line("Runbooks", str(tmp_path), str(tmp_path / "nohome")) == (None, None)
+
+
+def test_tracker_folder():
+    assert tg.tracker_folder("ado", "Contoso", "Orders") == "ado-contoso-orders"
+    assert tg.tracker_folder("ado", "Contoso", "My Project") == "ado-contoso-my-project"
+    assert tg.tracker_folder("gh", "Contoso", "shop") == "gh-contoso-shop"
+
+
+def test_ticket_files_absolute_map_home(tmp_path):
+    d = tmp_path / "ado-contoso-orders" / "decision-map" / "ado-10-x" / "tickets"
+    d.mkdir(parents=True)
+    f = _ticket(d / "12-a.md", "open", "Touches #12.")
+    assert tg.ticket_files(str(tmp_path), None, "C:/elsewhere", "ado-contoso-orders") == [f]
+
+
+def test_ticket_files_default_is_the_project_docs(tmp_path):
+    d = tmp_path / "docs" / "decision-map" / "m" / "tickets"
+    d.mkdir(parents=True)
+    f = _ticket(d / "12-a.md", "open", "Touches #12.")
+    assert tg.ticket_files(None, None, str(tmp_path), "ado-contoso-orders") == [f]

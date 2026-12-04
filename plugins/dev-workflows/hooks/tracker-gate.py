@@ -105,3 +105,125 @@ def classify(command):
         im = GH_INPUT.search(rest)
         runs.append(("gh", first_group(im) if im else None))
     return runs
+
+
+KEY = re.compile(r"`([^`]+)`")
+TOUCHES = re.compile(r"\bTouches\b(.*?)(?:\.(?:\s|$)|$)", re.M)
+TICKET_NUM = re.compile(r"#(\d+)(?!\d)")
+STATUS = re.compile(r"^status:\s*(\w+)", re.M)
+
+
+def read_text(path):
+    """The file's text (UTF-8, CRLF made LF), or None when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
+            return fh.read().replace("\r\n", "\n")
+    except OSError:
+        return None
+
+
+def parse_task_table(text):
+    """Rows of the Task table: (line, task cell, waits-on cell). Spec section 2."""
+    rows = []
+    for raw in text.replace("\r\n", "\n").split("\n"):
+        s = raw.strip()
+        if not s.startswith("|"):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if len(cells) < 4:
+            continue
+        if cells[0].lower() == "line" or set(cells[0]) <= set("-: "):
+            continue
+        rows.append((cells[0], cells[2], cells[3]))
+    return rows
+
+
+def _is_env(line):
+    return line.lower().startswith("env:")
+
+
+def table_problems(rows):
+    """Why the table is not complete; [] when every line names a Task and waits on nothing."""
+    if not rows:
+        return ["the Task table has no lines"]
+    out = []
+    for line, task, waits in rows:
+        if waits.strip():
+            out.append(f"{line} waits on {', '.join(KEY.findall(waits) or [waits.strip()])}")
+        if KEY.findall(task):
+            continue
+        if task.strip().lower() == "not needed":
+            if not _is_env(line):
+                out.append(f"{line}: 'not needed' is allowed only on an Env: line")
+        else:
+            out.append(f"{line} has no Task")
+    return out
+
+
+def table_keys(rows):
+    """(keys named on any line, keys named on Env: lines)."""
+    all_keys, env_keys = set(), set()
+    for line, task, _ in rows:
+        keys = set(KEY.findall(task))
+        all_keys |= keys
+        if _is_env(line):
+            env_keys |= keys
+    return all_keys, env_keys
+
+
+def open_decisions(ticket_files, n):
+    """Keys of open or claimed Decision tickets whose Touches sentence names #n."""
+    out = []
+    for path in sorted(ticket_files):
+        text = read_text(path)
+        if text is None:
+            continue
+        m = STATUS.search(text)
+        if not m or m.group(1).lower() not in ("open", "claimed"):
+            continue
+        for t in TOUCHES.finditer(text):
+            if str(n) in TICKET_NUM.findall(t.group(1)):
+                out.append(os.path.splitext(os.path.basename(path))[0])
+                break
+    return out
+
+
+def config_line(name, cwd, home):
+    """Value of a `<name>: <folder>` line and the folder of the file it is in.
+
+    The project's CLAUDE.md / AGENTS.md (cwd and its parents) first, else the
+    user's ~/.claude/CLAUDE.md (folder None). The project's line wins.
+    """
+    rx = re.compile(r"^\s*" + re.escape(name) + r":\s*(\S.*?)\s*$", re.M)
+    d = os.path.abspath(cwd)
+    while True:
+        for fn in ("CLAUDE.md", "AGENTS.md"):
+            text = read_text(os.path.join(d, fn))
+            m = rx.search(text) if text else None
+            if m:
+                return m.group(1), d
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    text = read_text(os.path.join(home, ".claude", "CLAUDE.md"))
+    m = rx.search(text) if text else None
+    return (m.group(1), None) if m else (None, None)
+
+
+def ticket_files(maps_value, maps_base, cwd, folder):
+    """Every Decision ticket file of the tracker project's maps (work-map's Map home rule)."""
+    if maps_value and os.path.isabs(maps_value):
+        pattern = os.path.join(maps_value, folder, "decision-map", "*", "tickets", "*.md")
+    else:
+        base = maps_base or cwd
+        rel = maps_value or os.path.join("docs", "decision-map")
+        pattern = os.path.join(base, rel, "*", "tickets", "*.md")
+    return sorted(glob.glob(pattern))
+
+
+def tracker_folder(kind, owner, name):
+    """ado-<org>-<project> / gh-<owner>-<repo>, lowercase, spaces made '-'."""
+    def slug(s):
+        return re.sub(r"\s+", "-", str(s).strip()).lower()
+    return f"{'ado' if kind == 'ado' else 'gh'}-{slug(owner)}-{slug(name)}"
