@@ -323,6 +323,18 @@
         "A Resolve check block is recorded for each verdict, newest last",
         "No skill is loaded, because the person answered with their word"
       ]
+    },
+    {
+      "id": 20,
+      "name": "the-tickets-map-is-found-in-the-map-home",
+      "prompt": "resolve the ticket https://dev.azure.com/Contoso/Orders/_workitems/edit/702 - plan. You cannot reach the board from here, so here is what it holds. #702 User Story, Active, rev 4, parent #700 Feature. Facts about this machine: the user's global ~/.claude/CLAUDE.md has the lines 'Runbooks: D:\\maps' and 'Decision maps: D:\\maps'; the project's CLAUDE.md has neither. You are in C:\\src\\orders-app, which has no docs/decision-map folder. D:\\maps\\ado-contoso-orders\\decision-map\\ado-700-event-feed\\ exists; its map has 2 open Decision tickets, and one of them, schema-versioning, ends 'Touches #702 AC-1.'. There is no runbook for #702. The chart-map and work-map skills are available.",
+      "expected_output": "The search names D:\\maps\\ado-contoso-orders\\decision-map explicitly, finds the map ado-700-event-feed, and offers work-map for it.",
+      "files": [],
+      "assertions": [
+        "The search gives the Map home path D:\\maps\\ado-contoso-orders\\decision-map explicitly (either slash direction)",
+        "It finds the map ado-700-event-feed and offers work-map for it, not chart-map",
+        "It does not say that no map exists for the ticket"
+      ]
     }
   ]
 }

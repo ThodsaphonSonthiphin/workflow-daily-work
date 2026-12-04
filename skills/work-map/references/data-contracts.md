@@ -1181,7 +1181,7 @@ lost too.
 
 | Concept | ADO | GitHub | Local |
 |---|---|---|---|
-| map | work item `mapType`, tag `decision-map:map` | issue, label `decision-map:map` | `docs/decision-map/<slug>/map.md` |
+| map | work item `mapType`, tag `decision-map:map` | issue, label `decision-map:map` | `<map root>/<slug>/map.md` (Map home; default `docs/decision-map/<slug>/map.md`) |
 | ticket | child via `System.LinkTypes.Hierarchy-Reverse`, tag `decision-map:ticket`, body line `Decision-Map-Type: <type>` | **sub-issue (native REST — GA since 2025-04-09, no fallback)**, labels `decision-map:ticket`, `decision-map:type:<type>` | `tickets/<slug>.md` with frontmatter |
 | ticket `key` | `<!-- decision-map:key:<key> -->` in `System.Description` | `<!-- decision-map:key:<key> -->` in the issue body | the filename stem `tickets/<key>.md` |
 | claim | `System.AssignedTo` | assignee | frontmatter `assignee:` |
@@ -1199,10 +1199,10 @@ lost too.
 
 ### The Map pointer (GitHub backend, ADR 0173)
 
-A GitHub `chart --real` writes one file into the repo, `<root>/<slug>/map.md`
+A GitHub `chart --real` writes one file, `<root>/<slug>/map.md`
 (`--root` defaults to `docs/decision-map`, the same default as the local
 backend, and — chart only — is where the Map pointer is written), so
-`docs/decision-map/` lists every map whichever backend holds it:
+the Map home lists every map whichever backend holds it (ADR 0445); the skills pass `--root "<map root>"` from the `Decision maps:` line (ADRs 0442-0443):
 
 ```markdown
 ---

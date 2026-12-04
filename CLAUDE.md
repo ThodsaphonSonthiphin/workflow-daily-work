@@ -184,6 +184,9 @@ Run scripts by type: `.cs` → `dotnet run` (file-based app, .NET 10), `.py` →
   `AZDO_PAT` env var is the fallback. See the `ado-auth` skill.
 - **`AZDO_ORG` / `AZDO_PROJECT` are bare names** (e.g. `Cartagena365`, `GlassHull`), not
   URLs and not the Azure subscription/tenant. See [CONTEXT.md](CONTEXT.md).
+- **Decision maps: docs/decision-map** — this repo keeps its own Decision maps in the repo
+  (ADR 0442): they are the plugin's design record, on GitHub and cited by its ADRs. The
+  line beats a `Decision maps:` line in the user's global CLAUDE.md.
 
 ## Safety gates (non-negotiable)
 

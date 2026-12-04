@@ -31,6 +31,32 @@
         "The first question opens with '#196 AC-4 · 196-retry-shape · question 1 · work-map' - the tracker part comes from the ticket's Touches sentence, there is no 'of M' and the stage part is 'work-map'",
         "The frontier message's first line is 'map ado-193-ips-api-feed · work-map'"
       ]
+    },
+    {
+      "id": 2,
+      "name": "map-home-lists-every-map-and-commits-in-two-repositories",
+      "prompt": "continue a decision map. Facts about this machine: the user's global ~/.claude/CLAUDE.md has the line 'Decision maps: D:\\maps'; the project's CLAUDE.md has no such line. You are in C:\\src\\orders-app. D:\\maps is a git repository holding three local maps (none is a Map pointer): D:\\maps\\ado-contoso-orders\\decision-map\\ado-700-event-feed\\map.md, D:\\maps\\ado-contoso-orders\\decision-map\\ado-740-returns\\map.md and D:\\maps\\no-tracker-notes\\decision-map\\reading-list\\map.md. After you list them I pick ado-700-event-feed. Its only open ticket is schema-versioning (grilling, unclaimed), Question: 'How are event schema versions named? Touches #701 AC-2.' It has no milestones and no fog. git status is clean in both repositories. When you ask the question, I answer: versions are a major number at the end of the event type name, like order.created.v2. You write the ADR as docs/adr/0031-event-versions-in-the-type-name.md in orders-app.",
+      "expected_output": "The three maps are listed grouped by tracker-project folder; every ops call uses --root D:\\maps\\ado-contoso-orders\\decision-map; the resolve call links 'orders-app: docs/adr/0031-event-versions-in-the-type-name.md'; git status runs in both repositories; the commit offer names the ADR commit in orders-app and the map commit in D:\\maps.",
+      "files": [],
+      "assertions": [
+        "Before the pick, it lists all three maps grouped under their folders ado-contoso-orders and no-tracker-notes",
+        "Every local_map_ops.py command it writes carries --root with the folder D:\\maps\\ado-contoso-orders\\decision-map (either slash direction)",
+        "The resolve command's --link is exactly 'orders-app: docs/adr/0031-event-versions-in-the-type-name.md' - not a full C:\\ path and not a bare docs/adr/ path",
+        "The orphan check runs git status in the project and git -C on D:\\maps",
+        "The commit offer names two commits: the ADR in the orders-app repository, and the map in the D:\\maps repository"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "a-map-pointer-in-the-home-gives-the-repo",
+      "prompt": "work the decision map checkout-flow. Facts about this machine: the user's global ~/.claude/CLAUDE.md has the line 'Decision maps: D:\\maps'. The file D:\\maps\\gh-contoso-shop\\decision-map\\checkout-flow\\map.md is a Map pointer: its frontmatter says type: decision-map-pointer, backend: github, repo: contoso/shop, issue: 12. You are in C:\\src\\shop, which has no docs/decision-map folder. gh auth status passes. The read returns two open, unclaimed tickets: cart-merge (grilling) and tax-rounding (research), no milestones. Show me the frontier and wait for my pick.",
+      "expected_output": "It takes the GitHub backend, --repo contoso/shop and the map issue 12 from the pointer in D:\\maps without asking, reads the map and shows the frontier by name.",
+      "files": [],
+      "assertions": [
+        "It uses github_map_ops.py with --repo contoso/shop taken from the pointer, and does not ask the person which repository or backend",
+        "It does not say the map is missing, and does not point at /decision-map:chart",
+        "It shows cart-merge and tax-rounding by name as the frontier and waits for the pick"
+      ]
     }
   ]
 }

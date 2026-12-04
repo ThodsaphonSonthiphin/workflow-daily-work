@@ -177,8 +177,18 @@ Read the table below from the top. The first row that fits is the proposal:
 file under `docs/superpowers/plans/`, the executing skill's ledger and `git log --all` (the work may sit on a branch that is not merged yet).
 
 **The Decision map for a ticket** is found like the runbook - by number, matched whole: a
-folder under `docs/decision-map/` whose name carries the Feature's number
-(`ado-193-…`, `gh-12-…`), or the ticket's own number when no Feature is above it.
+map folder whose name carries the Feature's number (`ado-193-…`, `gh-12-…`), or the
+ticket's own number when no Feature is above it. Where to look comes from a line
+`Decision maps: <folder>` in the project's CLAUDE.md / AGENTS.md, else in the user's global
+`~/.claude/CLAUDE.md` (the **Map home**; the project's line wins):
+
+- an absolute folder: the maps are in `<folder>/<tracker project>/decision-map/`, where the
+  tracker project is the ticket's folder name, lowercase (`ado-<org>-<project>`,
+  `gh-<owner>-<repo>`), the same one as in the runbook home. Search that folder - list its
+  map folders and match the number whole - and write its full path, not just `<folder>`, in
+  the search command: it is outside the project, so a search of the project never reaches it;
+- a relative folder: the maps are in `<folder>/<slug>/` of the project;
+- no line: the maps are in `docs/decision-map/<slug>/` (ADRs 0442-0443).
 
 Say the proposal in this shape, then wait:
 
@@ -305,7 +315,7 @@ session after charting and `work-map` stops after one decision; this skill ends 
 | has no open Decision ticket | the plan is over - propose do and verify |
 
 Say in the offer that the run ends when that skill stops. End the run with one line: the tracker ticket's own open Decision tickets (the ones whose `Touches` sentence names it, as `work-map`'s close report counts them), or the map's open tickets when no tracker ticket was handed (a Feature's URL), and that the next call carries on - "#196: 3 Decision
-tickets are still open on `docs/decision-map/ado-193-creditor-sync/`. Call
+tickets are still open on `<the map's folder>`. Call
 resolve-the-ticket again for the next one."
 
 **What to hand `work-map`** on the yes, in the same request that loads it (ADRs 0392-0394,

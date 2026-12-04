@@ -31,7 +31,7 @@ WORK A DECISION MAP — one decision, then stop
 
   ① PREFLIGHT
   │   which backend holds THIS map?
-  │   read docs/decision-map/<slug>/map.md:
+  │   read <map root>/<slug>/map.md:
   │   a Map pointer → GitHub (repo + issue
   │   are in it); a real map → local
   ▼
@@ -93,7 +93,7 @@ direct call  #196 AC-4 · 196-retry-shape · question 1 · work-map
 
 The frontier message has no one ticket yet, so its line is the tracker ticket (when
 named), `map <slug>` and the stage. The `Touches` sentence is **not** in `read` or
-`frontier` output — open the ticket document (`docs/decision-map/<slug>/tickets/<key>.md`
+`frontier` output — open the ticket document (`<map root>/<slug>/tickets/<key>.md`
 on local, the issue body on GitHub) and read it, as Step 1 already opens the map document
 for the fog region. An AC line the sentence names that is not in the caller's row list is
 written as the sentence has it, followed by `(not in the row list)`, so a mismatch is seen.
@@ -110,19 +110,41 @@ empty or missing map and looks like a finished effort.
 
 | backend | where the map lives | how to tell |
 |---|---|---|
-| **local markdown** (default) | `docs/decision-map/<slug>/` | the directory exists and its `map.md` is a real map (an H1, `## Destination` …) |
-| **GitHub Issues** | an issue labelled `decision-map:map`, one **sub-issue** per ticket, plus a **Map pointer** in the repo | `docs/decision-map/<slug>/map.md` opens with `type: decision-map-pointer` frontmatter naming `repo:` and `issue:` — take `--repo` and `--map` from it, do not ask (ADR 0173). No directory at all means *either* no map here *or* a GitHub map charted before pointers existed: say both, and ask which |
+| **local markdown** (default) | `<map root>/<slug>/` | the directory exists and its `map.md` is a real map (an H1, `## Destination` …) |
+| **GitHub Issues** | an issue labelled `decision-map:map`, one **sub-issue** per ticket, plus a **Map pointer** in the Map home | `<map root>/<slug>/map.md` opens with `type: decision-map-pointer` frontmatter naming `repo:` and `issue:` — take `--repo` and `--map` from it, do not ask (ADR 0173). No directory at all means *either* no map here *or* a GitHub map charted before pointers existed: say both, and ask which |
 
 Azure DevOps is **not** available (ADR 0059). If ADO specifically is a hard
 requirement, stop and say decision-map cannot do that yet. Do **not** offer
 `ado-backlog` or `github-backlog` — neither can drive a decision map.
 
-Then fix these two, and use them for every command from Step 1 down:
+### Where the map lives: the Map home (ADRs 0442-0448)
+
+Also read the **Map home**: a line `Decision maps: <folder>` in the project's
+CLAUDE.md / AGENTS.md, else in the user's global `~/.claude/CLAUDE.md`; the project's line
+wins. `<home>` is the folder that line names. Every command below takes `--root "<map root>"`:
+
+| the line says | `<map root>` | the map's folder | committed in |
+|---|---|---|---|
+| nothing, anywhere | `docs/decision-map` | `docs/decision-map/<slug>/` | the project's repository |
+| a relative folder (`docs/decision-map`) | that folder | `<folder>/<slug>/` | the project's repository |
+| an absolute folder (`D:\maps`) | `<home>/<tracker project>/decision-map` | `<home>/<tracker project>/decision-map/<slug>/` | the Map home's own repository (`git -C "<home>" …`), never the project's |
+
+**The tracker project** is a folder name, lowercase, as the runbook home names it:
+`ado-<org>-<project>` from an Azure DevOps ticket URL, `gh-<owner>-<repo>` from a GitHub
+ticket URL, and for a GitHub-backed map `gh-<owner>-<repo>` from `--repo`. **Never derive it
+from the git remote**: a remote names where the code is hosted, not where the tickets are
+(ADR 0448). On an absolute Map home, the map's folder is wherever the map is: Step 1 finds
+it.
+
+Give `<map root>` as a full path when it is outside the project; a search of the project never
+reaches it.
+
+Then fix these two, and use them for every command from Step 1 down (on an absolute Map home, `<map root>` and the backend are fixed at the end of Step 1's find):
 
 | | local | GitHub |
 |---|---|---|
 | **`<ops>`** | `${CLAUDE_SKILL_DIR}/scripts/local_map_ops.py` | `${CLAUDE_SKILL_DIR}/scripts/github_map_ops.py` |
-| **extra flag on every call** | *none* — `--root` defaults to `docs/decision-map` | **`--repo <owner>/<repo>`, always** — read from the Map pointer when one exists; this is not inferring it from the git remote, the pointer was written by a chart the user approved |
+| **extra flag on every call** | `--root "<map root>"` | **`--repo <owner>/<repo>`, always** — read from the Map pointer when one exists; this is not inferring it from the git remote, the pointer was written by a chart the user approved. And `--root "<map root>"` for a chart that graduates fog |
 | **what `--map` takes** | the slug | the map's **issue number** *or* its slug |
 
 Run `<ops>` with `python`, from the repo root. Everything from Step 1 down is
@@ -140,20 +162,29 @@ re-write an edge that already exists.
 contract disagree, the contract wins.
 
 The map and any repo docs a resolution produces are committed through
-**assisted git** — offer the commit at the end, never make it automatically.
+**assisted git** — offer the commit at the end, never make it automatically. The map
+goes in the repository that holds `<map root>`; a repo doc goes in the repository that
+holds it: a project document in the project's, a document in the Map home with the map. On
+an absolute Map home that is usually two commits.
 
 ## Step 1 — Load the map, show the frontier
 
-If the user did not name a map, list the maps and ask which one — on local they
-are the directories under `docs/decision-map/`; on GitHub they are the Map
-pointers under `docs/decision-map/` (each names its issue), falling back to the
-issues labelled `decision-map:map` for a map charted before pointers existed. If
+If the user did not name a map, list the maps and ask which one. On an absolute Map home,
+list **every** map in it — every `<home>/*/decision-map/<slug>/map.md` — grouped by its
+tracker-project folder, the folder of a handed ticket's tracker project first (ADR 0448);
+otherwise they are the directories under `<map root>/`. A `map.md` that opens with
+`type: decision-map-pointer` frontmatter is a GitHub map: it names its repo and issue.
+For a GitHub map charted before pointers existed, fall back to the issues labelled
+`decision-map:map`. If the user named a map, on an absolute Map home look in the handed
+ticket's tracker-project folder first, else for every `<home>/*/decision-map/<slug>/map.md`;
+if several folders hold that slug, name them and let the person pick (a slug is unique only
+inside one tracker project, ADR 0443). The folder of the picked map gives `<map root>`. If
 there is no map at all, this is the wrong skill: point at `/decision-map:chart`.
 
 **Read the map first**, and read it before the frontier:
 
 ```
-python "<ops>" read --map <slug>
+python "<ops>" read --root "<map root>" --map <slug>
 ```
 
 A map that does not exist fails here — exit `2`, one line on stderr, empty
@@ -166,7 +197,8 @@ that.
 **Check for orphaned artifacts before showing the frontier.** This runs in **two
 directions**, and the second one is the one that actually catches drift.
 
-*Artifact exists, map does not know* — run `git status` and look for uncommitted or
+*Artifact exists, map does not know* — run `git status` in the project, and on an absolute
+Map home `git -C "<home>" status` as well, and look for uncommitted or
 untracked repo docs — an ADR, a spec, a CONTEXT.md edit — that name a ticket on this
 map. A session that produced the artifact and then ended before Step 4 recorded it
 leaves the decision **real but the map ignorant of it**, and usually leaves the ticket
@@ -182,7 +214,7 @@ instruction being skipped in silence, so the remedy could not be another instruc
 (ADR 0091).
 
 ```
-python "<ops>" lint --map <slug>
+python "<ops>" lint --root "<map root>" --map <slug>
 ```
 
 A closed `grilling` ticket with no ADR and no decision-log row is the **more common** failure and the more
@@ -215,7 +247,7 @@ the graduated one), and `frontier` carries no fog to refresh it. **Re-read the
 map document in Step 6**; treat what you read here as good only until Step 5
 writes:
 
-- local: the file `docs/decision-map/<slug>/map.md`
+- local: the file `<map root>/<slug>/map.md`
 - GitHub: the map **issue body** — `read`'s `map.url` links straight to it, or
   `gh issue view <number> --repo <owner>/<repo> --json body`
 
@@ -226,7 +258,7 @@ The regions are byte-identical in both, which is what lets one flow read either
 tickets, and `read` returns each one's `status` and `gist` already.)
 
 ```
-python "<ops>" frontier --map <slug>
+python "<ops>" frontier --root "<map root>" --map <slug>
 ```
 
 Present it as prose, in this order:
@@ -353,7 +385,7 @@ Then, the moment the user picks or accepts, **claim it — before any work at
 all**:
 
 ```
-python "<ops>" claim --map <slug> --ticket <key> --user "<purpose>-<HHMM>"
+python "<ops>" claim --root "<map root>" --map <slug> --ticket <key> --user "<purpose>-<HHMM>"
 ```
 
 The pick itself is the approval; this is a lifecycle write, not a create, so it
@@ -381,8 +413,8 @@ if you end the session holding a ticket you did not resolve (the escalation in
 Step 3 is the usual reason), edit:
 
 ```
-local:   docs/decision-map/<slug>/tickets/<key>.md   →   frontmatter `assignee:`
-GitHub:  the ticket issue                            →   unassign yourself
+local:   <map root>/<slug>/tickets/<key>.md   →   frontmatter `assignee:`
+GitHub:  the ticket issue                     →   unassign yourself
 ```
 
 That is a legitimate edit in both: `assignee:` is ordinary frontmatter rather
@@ -436,7 +468,7 @@ it needs `study-design-verify` in its own session, and pick something else or
 stop:
 
 ```
-python "<ops>" comment --map <slug> --ticket <key> --body-file <workdir>/note-<key>.md
+python "<ops>" comment --root "<map root>" --map <slug> --ticket <key> --body-file <workdir>/note-<key>.md
 ```
 
 **Then release the claim** — clear the ticket's `assignee:` frontmatter by hand,
@@ -462,14 +494,23 @@ Those stay **canonical**. The ticket only gists, links and *pictures* them; it
 never restates them:
 
 ```
-python "<ops>" resolve --map <slug> --ticket <key> --gist "<one line>" --link <adr-or-decision-log-path-or-url> --body-file <workdir>/body-<key>.md
+python "<ops>" resolve --root "<map root>" --map <slug> --ticket <key> --gist "<one line>" --link "<adr-or-decision-log-path-or-url>" --body-file <workdir>/body-<key>.md
 ```
+
+**When a local map is in an absolute Map home** (ADR 0446), `--link` names a document in a
+project as `<project folder>: <path in the repository>` (`<project folder>` is the folder
+name of the project's main checkout, not a worktree's: a worktree folder is deleted after use) — `orders-app: docs/adr/0031-event-versions-in-the-type-name.md` —
+and a document in the Map home (a decision-log row in a runbook) by its path from the Map
+home — `ado-contoso-orders/runbook-ado-702-feed.md`. Never a full `C:\…` path: repository
+folders move, and worktrees are deleted after use. The tool writes the text after
+`Detail:` exactly as given. A GitHub map keeps a repo-relative path or a URL, because its
+tickets are issues in the repository the link points into; only its pointer is in the home.
 
 **2. There is no repo doc** — research findings, task facts. Then the
 resolution body **is** the record:
 
 ```
-python "<ops>" resolve --map <slug> --ticket <key> --gist "<one line>" --body-file <workdir>/body-<key>.md
+python "<ops>" resolve --root "<map root>" --map <slug> --ticket <key> --gist "<one line>" --body-file <workdir>/body-<key>.md
 ```
 
 Both shapes pass `--body-file`, and for the same reason: it is the **only** slot
@@ -649,7 +690,7 @@ edge onto a ticket that already exists, that edge in the new ticket's `blocks`:
 **1. Dry run.** `chart` is dry-run by default; `--real` is what writes.
 
 ```
-python "<ops>" chart --input <workdir>/map_input.json
+python "<ops>" chart --root "<map root>" --input <workdir>/map_input.json
 ```
 
 The plan lands twice: JSON on **stdout**, a human rendering on **stderr**. Show
@@ -693,17 +734,20 @@ each resolved the same ticket.
 the plan you just showed — if the input changes at all, re-run the dry run.
 
 **Carry the end-of-session commit offer in this same ask, on both backends.** In
-the same message, ask whether to commit what `--real` will leave in the repo once
-the session ends — on local `docs/decision-map/<slug>/`, on GitHub the **Map
-pointer** `docs/decision-map/<slug>/map.md` (ADR 0173) — and any repo docs this
-session produced, so the session pauses once, here, instead of twice. This does
+the same message, ask whether to commit what `--real` will leave behind once
+the session ends — on local `<map root>/<slug>/`, on GitHub the **Map pointer**
+`<map root>/<slug>/map.md` (ADRs 0173, 0445), in the repository that holds
+`<map root>` — and any repo docs this session produced, each in the repository that holds
+it (a project document in the project's, a document in the Map home with the map);
+on an absolute Map home name the usual two commits separately. The session pauses once,
+here, instead of twice. This does
 not weaken assisted git: a bundled offer is still an explicit offer the user
 answers, and nothing is committed without that yes.
 
 **4. On approval, re-run with `--real`:**
 
 ```
-python "<ops>" chart --input <workdir>/map_input.json --output <workdir>/map.json --real
+python "<ops>" chart --root "<map root>" --input <workdir>/map_input.json --output <workdir>/map.json --real
 ```
 
 **5. Check `divergence` in the result** and report every line. The fix is a
@@ -727,10 +771,10 @@ tickets, edges, fog lines and scope lines; nothing in graduation needs
   all.** That is `block`, a lifecycle write with no gate:
 
 ```
-python "<ops>" block --map <slug> --ticket <blocked-key> --blocked-by <blocker-key>
+python "<ops>" block --root "<map root>" --map <slug> --ticket <blocked-key> --blocked-by <blocker-key>
 ```
 
-Then re-run `frontier --map <slug>` and show the result. A graduated ticket
+Then re-run `frontier --root "<map root>" --map <slug>` and show the result. A graduated ticket
 that blocks an existing one pushes that ticket off the frontier into `blocked`
 — seeing that happen is how you know the edge was actually wired.
 
@@ -768,7 +812,7 @@ name the ticket you are on, you are off the map.
 stands and writes nothing — exit `0` clean, exit `3` with findings:
 
 ```
-python "<ops>" lint --map <slug>
+python "<ops>" lint --root "<map root>" --map <slug>
 ```
 
 It catches what a session most plausibly just broke: the graduated fog line
@@ -789,7 +833,7 @@ Re-run the frontier so the report describes the map as it now stands, not as it
 looked when the session opened:
 
 ```
-python "<ops>" frontier --map <slug>
+python "<ops>" frontier --root "<map root>" --map <slug>
 ```
 
 **And re-read the fog region of the map document** — `frontier` does not carry it, and
@@ -818,7 +862,9 @@ to a list of its own.
 
 Offer to commit any repo docs the resolution produced — an ADR written during a
 grilling ticket is exactly the file that gets orphaned when only the map is
-committed — **plus, on local, `docs/decision-map/<slug>/` itself**. On GitHub the
+committed — **plus, on local, `<map root>/<slug>/` itself**, committed in the repository
+that holds `<map root>` (on an absolute Map home that is `git -C "<home>"`, usually a second
+commit beside the project's; a repo doc goes in the repository that holds it). On GitHub the
 map needs no commit (it is already live in the tracker), but the repo docs still
 do, and that is the half most easily forgotten when the map is not a file.
 Assisted git: offer, never automatic. If the Step 5 gate already carried this
