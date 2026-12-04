@@ -134,11 +134,16 @@ contents, and `git -C <folder> log --all --grep`. Give its path explicitly - it 
 project, so a search of the project never reaches it. A runbook found there is the ticket's
 runbook: this skill's blocks are appended there and committed in that repository (ADR 0441).
 
+**The Task table file.** A file under `<runbook home>/<tracker project>/task-tables/` is the
+ticket's **Task table** (Stage 1, ADR 0455), never its runbook: list it as `task table`, read
+it, and never append a block to it - the tracker gate reads every row of it.
+
 Print the list before reading, grouped by kind:
 
 ```
 Files for #151 (and child #297):
  runbook   documents/runbook-ado-151-overduereport-flow.md
+ task table C:/runbooks/ado-contoso-shop/task-tables/ado-151.md
  why       docs/why/151-loggingstatus-filter.md
  register  docs/why/requirements.md  (R-001)
  snapshot  documents/snapshots/ado-151-before/  (4 files)
@@ -150,7 +155,8 @@ file.
 
 **No runbook found.** Say so in one line. What happens next depends on the stage that step 3 proposes or the call names:
 
-- **briefing or plan** - go on without one. A briefing with no runbook is chat only.
+- **briefing or plan** - go on without one. A briefing with no runbook writes no runbook and
+  no stage block; it still writes the Task table (Stage 1).
 - **do and verify** - for click work `guide-and-verify` creates it (Stage 3). Code work
   gets none there; its check takes the route below.
 - **check** - the work was done with no runbook. Hand off to `guide-and-verify` (load it
@@ -181,8 +187,8 @@ Read the table below from the top. The first row that fits is the proposal:
 | the last `## Resolve check` block says NOT READY and no work is recorded after it | the gap's skill (4.5), else the check again | the block's gap lines |
 | the work record is complete - click work: the runbook has steps and every one has an outcome line; code work: every task of the plan has a `Task <N>: complete` line in the executing skill's ledger (no ledger left after a run: ask the person once whether the run finished). Work of both kinds: both records | check | the count of steps |
 | the work record is started and not complete | do and verify, at the first step with no result (code work: the first task with no complete line) | which steps have a result and which is first without one |
-| the Decision map for this ticket has open Decision tickets | plan | the count of open tickets |
-| the briefing is known to be done - a `## Stage` block in the runbook, or a Decision map with no open ticket | plan when that block counts open points in group 1 or 2 and no map exists; else say "Plan: skipped, nothing to decide" and propose do and verify | the block's date or the map's path |
+| the ticket's Decision map has open Decision tickets whose `Touches` sentence names the ticket | plan | the count of those tickets |
+| the briefing is known to be done - the ticket's Task table file, a `## Stage` block in the runbook, or a Decision map with no open ticket for the ticket | plan when the Task table is not complete (a line with no Task, or a line that waits on a Decision ticket), or when that block counts open points in group 1 or 2 and no map exists; else say "Plan: skipped, nothing to decide" and propose do and verify | the table's path, the block's date or the map's path |
 | none of the above | briefing | "no runbook and no map found" |
 
 **The work record** is what the loaded skill writes, never a file of this skill
@@ -229,6 +235,7 @@ Chat, in this order:
    is still open; a place where the ticket and its parent disagree; a count, a name or a
    rule in the ticket that its own attachments or an approved decision contradict. Print
    them in the shape below, never as one flat list.
+6. **The Task table** - below.
 
 #### The open points - sorted by what they do to the work (ADR 0336)
 
@@ -277,12 +284,16 @@ suggestion: say so in one line, and build nothing.
 #### The Task table (ADRs 0454, 0455, 0461)
 
 After the open points, show the ticket's **Task table**: one line per AC line, logic rule and
-spec item (an optional spec item too), and one per target environment of the project's
+numbered spec item (an optional spec item too), and one per target environment of the project's
 environment chain after the first (ADR 0429). Each line says which Task does it, or which
 Decision ticket it waits on. Write it to
 `<runbook home>/<tracker project>/task-tables/<tracker>-<id>.md` (`ado-12.md`, `gh-12.md`) -
-the runbook home of section 2 - and commit it there. Write it whether or not the ticket has a
-runbook. Keep this shape exactly; the tracker gate reads it:
+the runbook home of section 2 - and commit it there; the commit message names the ticket
+(`AB#<id>` on Azure DevOps, `#<id>` on GitHub). Write it whether or not the ticket has a
+runbook. When no `Runbooks:` line names an absolute folder, stop and ask for one: the gate
+reads the table only there. When the file exists already (a second briefing), read it, keep
+every line that has a Task, add the lines that are new, and change a line only when the
+ticket's text for it changed. Keep this shape exactly; the tracker gate reads it:
 
 ```markdown
 # Task table - ado-12
@@ -297,10 +308,12 @@ runbook. Keep this shape exactly; the tracker gate reads it:
 ```
 
 - **Line**: `AC-n`, `L-n`, `Spec-n` or `Env: <environment>`, with the locator of section
-  "What it asks". **What the ticket asks**: quoted as written, no `|` in it.
+  "What it asks". `Spec-n` is item n of the numbered spec in the ticket's description
+  (locator `#12 description item 3`). **What the ticket asks**: quoted as written, no `|` in it.
 - **Task**: one or more backticked keys - the `key` each Task gets in the create run's input
   - or `not needed`, only on an `Env:` line (a recorded decision).
-- **Waits on**: the backticked key of the Decision ticket that must close first. Every
+- **Waits on**: the backticked key of the Decision ticket that must close first - at the
+  briefing, the key this skill hands `chart-map` (`<child id>-<short name>`, Stage 2). Every
   group 1 and group 2 point is the Waits on of the lines it touches; an `Env:` line nobody
   can decide yet waits on a Decision ticket too.
 - A line is complete when it has a Task and waits on nothing. While any line is not complete,
@@ -318,17 +331,19 @@ last section, and never edit a line above it:
 Ticket #<id> rev <n> (GitHub: updated <timestamp>). Open points: group 1: <count>, group 2: <count>.
 ```
 
-When the ticket has no runbook, write no file: the next call proposes the briefing again,
-which costs nothing (ADR 0341).
+When the ticket has no runbook, write no stage block: the Task table file marks the briefing
+as done for the next call (section 3; ADRs 0341, 0455).
 
 Then propose the next stage in the same turn and wait for the yes: plan when group 1 or 2
-has a point; else say "Plan: skipped, nothing to decide" and propose do and verify.
+has a point or the Task table is not complete; else say "Plan: skipped, nothing to decide"
+and propose do and verify.
 
 ## Stage 2 - the plan
 
 The open points of **group 1** and **group 2** of the briefing are decided on a Decision
-map (ADR 0345). Groups 3 and 4 never become Decision tickets. When both groups are empty,
-say so in one line - "Plan: skipped, nothing to decide" - and propose do and verify.
+map (ADR 0345). Groups 3 and 4 never become Decision tickets. When both groups are empty
+and the Task table is complete, say so in one line - "Plan: skipped, nothing to decide" - and
+propose do and verify.
 
 Offering `chart-map` needs the briefing's open points - their letters, what each touches,
 and the "what depends on what" map. If they are not in this conversation, work them out
@@ -356,8 +371,8 @@ session after charting and `work-map` stops after one decision; this skill ends 
 |---|---|
 | does not exist | offer `chart-map`; on a yes load it through your harness's mechanism; when it stops, end |
 | exists, and a child's briefing has a group 1 or 2 point that is not on it | offer `work-map` for that map and hand it the new points as tickets to add through its own gate; when it stops, end (ADR 0355) |
-| has open Decision tickets | offer `work-map` for that map; on a yes load it; when it stops, end |
-| has no open Decision ticket for the ticket | fill the Task table: each line that waited gets its Task from the decision; a line still with no Task gets one now (the person names it) or a Decision ticket when no one can. Show the table complete, commit it, then propose do and verify |
+| has open Decision tickets for the ticket (their `Touches` sentence names it) | offer `work-map` for that map; on a yes load it; when it stops, end |
+| has no open Decision ticket for the ticket | fill the Task table: each line that waited gets its Task from the decision and its Waits on cell is emptied; a line still with no Task gets one now (the person names it) or a Decision ticket when no one can. Show the table complete, commit it, then propose do and verify |
 
 Say in the offer that the run ends when that skill stops. End the run with one line: the tracker ticket's own open Decision tickets (the ones whose `Touches` sentence names it, as `work-map`'s close report counts them), or the map's open tickets when no tracker ticket was handed (a Feature's URL), and that the next call carries on - "#196: 3 Decision
 tickets are still open on `<the map's folder>`. Call
