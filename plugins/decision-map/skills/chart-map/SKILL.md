@@ -35,7 +35,7 @@ CHART A DECISION MAP — one session, then stop
 ─────────────────────────────────────────────
 
   ① PREFLIGHT — ask which backend
-  │   local docs/decision-map/<slug>/
+  │   local <map root>/<slug>/ (Map home)
   │   or GitHub issues + sub-issues
   │   name it BEFORE any charting
   │   `read` the slug: exists? → skip to ③b
@@ -84,13 +84,39 @@ charting.
 
 | backend | where the map lives | how it is shared | needs |
 |---|---|---|---|
-| **local markdown** (default) | `docs/decision-map/<slug>/` in this repo | by committing the repo | nothing |
-| **GitHub Issues** | an issue per map, a **sub-issue** per ticket, native `blocked-by` dependencies — plus a **Map pointer** at `docs/decision-map/<slug>/map.md` so the repo lists the map (ADR 0173) | the repo's issue tracker — visible to anyone with access | `gh auth status` passing, and a repo you may write issues to |
+| **local markdown** (default) | `<map root>/<slug>/` (the Map home above) | by committing the repository that holds it | nothing |
+| **GitHub Issues** | an issue per map, a **sub-issue** per ticket, native `blocked-by` dependencies — plus a **Map pointer** at `<map root>/<slug>/map.md` so the Map home lists the map (ADRs 0173, 0445) | the repo's issue tracker — visible to anyone with access | `gh auth status` passing, and a repo you may write issues to |
 
 Default to **local** and say so; only use GitHub if the user asks for a board or
 names a repo. Azure DevOps is **not** available (ADR 0059 — its half of the
 marker probe has never been run). If ADO specifically is a hard requirement,
 stop and say decision-map cannot do that yet.
+
+### Where the map lives: the Map home (ADRs 0442-0448)
+
+Before the backend, read the **Map home**: a line `Decision maps: <folder>` in the project's
+CLAUDE.md / AGENTS.md, else in the user's global `~/.claude/CLAUDE.md`; the project's line
+wins. Every command below takes `--root "<map root>"`:
+
+| the line says | `<map root>` | the map's folder | committed in |
+|---|---|---|---|
+| nothing, anywhere | `docs/decision-map` | `docs/decision-map/<slug>/` | the project's repository |
+| a relative folder (`docs/decision-map`) | that folder | `<folder>/<slug>/` | the project's repository |
+| an absolute folder (`D:\maps`) | `<home>/<tracker project>/decision-map` | `<home>/<tracker project>/decision-map/<slug>/` | the Map home's own repository (`git -C "<home>" …`), never the project's |
+
+**The tracker project** is a folder name, lowercase, as the runbook home names it:
+`ado-<org>-<project>` from an Azure DevOps ticket URL, `gh-<owner>-<repo>` from a GitHub
+ticket URL, and for a GitHub-backed map `gh-<owner>-<repo>` from `--repo`. **Never derive it
+from the git remote**: a remote names where the code is hosted, not where the tickets are
+(ADR 0448).
+
+**No ticket URL, absolute Map home.** List the folders that exist in the Map home, add
+`no-tracker-<project folder name, lowercase>`, and recommend one. Run the dry run with the
+recommended folder, and in the gate message name the other folders as the choices: a
+different pick re-runs the dry run with that folder (ADR 0448).
+
+Give `<map root>` as a full path when it is outside the project; a search of the project never
+reaches it. The gate message (Step 3) always shows the full path of the map's folder.
 
 Do **not** offer to install `ado-backlog` or `github-backlog` in either case —
 neither plugin can drive a decision map, so offering them would be a false
@@ -102,10 +128,10 @@ Then fix these two, and use them for every command from Step 1 down:
 | | local | GitHub |
 |---|---|---|
 | **`<ops>`** | `${CLAUDE_PLUGIN_ROOT}/scripts/local_map_ops.py` | `${CLAUDE_PLUGIN_ROOT}/scripts/github_map_ops.py` |
-| **extra flag on every call** | *none* — `--root` defaults to `docs/decision-map` | **`--repo <owner>/<repo>`, always.** It is never inferred from the git remote: this writes issues; `--root` only if the pointer must land somewhere other than `docs/decision-map` |
+| **extra flag on every call** | `--root "<map root>"` | **`--repo <owner>/<repo>`, always.** It is never inferred from the git remote: this writes issues. And `--root "<map root>"`, where the Map pointer lands |
 
-Run `<ops>` with `python`, from the repo root, so a local map lands at its
-ADR-0042 default location. Everything from Step 1 down is backend-neutral — the
+Run `<ops>` with `python`, from the repo root, with `--root "<map root>"`, so the map
+lands in its Map home folder. Everything from Step 1 down is backend-neutral — the
 subcommands, the flags, the JSON shapes and the gate are identical on both
 (ADR 0062); only `<ops>` and that one flag change.
 
@@ -118,15 +144,18 @@ writes anything rather than failing partway.
 `${CLAUDE_PLUGIN_ROOT}/references/data-contracts.md`. Where this skill and the
 contract disagree, the contract wins.
 
-The map is repo docs, so it is committed through **assisted git** — offer the
-commit, never make it automatically.
+The map is committed through **assisted git** — offer the commit, never make it
+automatically — in the repository that holds `<map root>`: the project's, or the Map
+home's own (`git -C "<home>"`).
 
 ### Does the map already exist? — the re-chart entry (ADR 0223)
 
-Before any grilling, probe the slug:
+Before any grilling, probe the slug. On an absolute Map home, first look for
+`<home>/*/decision-map/<slug>/map.md`: a hit names the folder, so use it as `<map root>`.
+Then:
 
 ```
-python "<ops>" read --map <slug>
+python "<ops>" read --root "<map root>" --map <slug>
 ```
 
 Exit `2` (one line on stderr, empty stdout) — no map: continue to Step 1. Exit
@@ -409,9 +438,11 @@ show the new plan.
 
 **Carry the end-of-session commit offer in this same ask, on both backends.** In
 the same message, ask whether to commit what `--real` will leave in the repo once
-the session ends — on local the new `docs/decision-map/<slug>/` folder, on GitHub
-the **Map pointer** `docs/decision-map/<slug>/map.md` (ADR 0173) — alongside any
-repo docs it produced, so the session pauses once, here, instead of twice. This
+the session ends — on local the new `<map root>/<slug>/` folder, on GitHub the
+**Map pointer** `<map root>/<slug>/map.md` (ADRs 0173, 0445), each in the repository
+that holds `<map root>` — alongside any repo docs it produced, which go in the
+project's repository: on an absolute Map home that is two commits, so name both. The
+session pauses once, here, instead of twice. This
 does not weaken assisted git: a bundled offer is still an explicit offer the user
 answers, and nothing is committed without that yes.
 
@@ -546,9 +577,9 @@ Report, in this order:
 One line per bullet, no filler, around ten lines in total -- group rather than
 itemize when a bullet would otherwise run to a list of its own.
 
-Offer to commit (assisted git — offer, never automatic): on **local** the new
-`docs/decision-map/<slug>/` folder; on **GitHub** the Map pointer
-`docs/decision-map/<slug>/map.md` that `--real` just wrote (ADR 0173) — the map
+Offer to commit (assisted git — offer, never automatic), in the repository that holds
+`<map root>`: on **local** the new `<map root>/<slug>/` folder; on **GitHub** the Map
+pointer `<map root>/<slug>/map.md` that `--real` just wrote (ADRs 0173, 0445) — the map
 itself is already live in the tracker, so give the map issue's URL too and say
 that anyone with repo access can see it now. If the Step 3 gate already carried
 this offer and the user approved it there, commit now without asking a second
