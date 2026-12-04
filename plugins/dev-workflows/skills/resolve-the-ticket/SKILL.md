@@ -176,8 +176,14 @@ Read the table below from the top. The first row that fits is the proposal:
 file under `docs/superpowers/plans/`, the executing skill's ledger and `git log --all` (the work may sit on a branch that is not merged yet).
 
 **The Decision map for a ticket** is found like the runbook - by number, matched whole: a
-folder under `docs/decision-map/` whose name carries the Feature's number
-(`ado-193-…`, `gh-12-…`), or the ticket's own number when no Feature is above it.
+map folder whose name carries the Feature's number (`ado-193-…`, `gh-12-…`), or the
+ticket's own number when no Feature is above it. Look in the **Map home** when the
+project's CLAUDE.md / AGENTS.md or the user's global `~/.claude/CLAUDE.md` names one
+(`Decision maps: <folder>`): an absolute folder holds the maps in
+`<folder>/<tracker project>/decision-map/` (the same tracker-project folder as the runbook
+home), and a relative one in that folder of the project. Give the Map home's path explicitly:
+it is outside the project, so a search of the project never reaches it. With no line, look
+under `docs/decision-map/` (ADRs 0442-0443).
 
 Say the proposal in this shape, then wait:
 
