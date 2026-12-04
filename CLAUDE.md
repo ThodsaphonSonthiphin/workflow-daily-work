@@ -112,6 +112,7 @@ and an add-a-skill recipe.
   Existing ADRs are **not** renamed, so every sequence is permanently mixed and the
   minting scan must stay prefix- and width-tolerant. Re-verify the number immediately
   before merging, not only when you create the file.
+- **Decision log:** `docs/decisions.md`. An architecturally significant decision gets an ADR (ADR 0440: structure, a quality attribute, an external dependency or interface, how it is built or deployed, hard to reverse, or the obvious option rejected on purpose); every other decision is a row there, with its rejected options, written the moment it is made.
 - **Every design decision gets its own ADR**, written as it lands, with one `|rejected|`
   branch per alternative that was genuinely on the table — there is no
   hard-to-reverse/surprising/trade-off gate to pass first
