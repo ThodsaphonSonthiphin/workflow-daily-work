@@ -23,6 +23,8 @@
 // Colors and clickable links are emitted only when output is a real terminal (auto-off when piped).
 
 #:property JsonSerializerIsReflectionEnabledByDefault=true
+// Build warnings (IL2026/IL3050 from PublishAot) would land on stdout in front of the --json output.
+#:property PublishAot=false
 
 using System.Diagnostics;
 using System.Globalization;

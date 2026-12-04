@@ -29,11 +29,7 @@ def run(fixture=FIXTURE, as_json=True, env_extra=None):
         cmd.append("--json")
     result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=900)
     assert result.returncode == 0, result.stdout + result.stderr
-    if not as_json:
-        return result.stdout
-    # The first build after a source change prints compiler warnings (IL2026) on stdout before the JSON.
-    out = result.stdout
-    return json.loads(out if out.startswith("{") else out[out.index(chr(10) + "{" + chr(10)) + 1:])
+    return json.loads(result.stdout) if as_json else result.stdout
 
 
 @pytest.fixture(scope="module")
