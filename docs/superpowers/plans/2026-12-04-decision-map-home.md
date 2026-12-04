@@ -761,6 +761,8 @@ git commit -m "feat(work-map): works maps in the Map home - lists every map by f
 
 ### Task 5: resolve-the-ticket, daily, PLAYBOOK
 
+> **Amended in execution (controller rulings R15-R16):** the map paragraph names the search object - the full `<folder>/<tracker project>/decision-map/` path, written in the search command - spells the tracker-project shape and the relative layout `<folder>/<slug>/`; the example end-of-run line shows `<the map's folder>`, so `docs/decision-map/ado-193-creditor-sync/` no longer appears.
+
 **Files:**
 - Modify: `plugins/dev-workflows/skills/resolve-the-ticket/SKILL.md` (the map-finding paragraph)
 - Modify: `plugins/dev-workflows/skills/daily/SKILL.md` (line 131 at 3ce6fde)
