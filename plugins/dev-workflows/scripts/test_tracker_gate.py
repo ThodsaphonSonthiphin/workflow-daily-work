@@ -554,3 +554,61 @@ def test_plan_deny_names_the_plan_remedy(world):
     _ticket(world["tickets"] / "12-api-refresh.md", "open", "Touches #12 Spec-3.")
     out = run_hook(world, _real(_input(world, [_item("t1")])))
     assert "Task table line" in out["permissionDecisionReason"]
+
+
+# ---- Task 4: install --------------------------------------------------------------
+
+def _install(home):
+    env = dict(os.environ, USERPROFILE=str(home), HOME=str(home))
+    p = subprocess.run([sys.executable, "-I", HOOK, "--install"], capture_output=True, env=env)
+    assert p.returncode == 0, p.stderr
+    return json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+
+
+def _gate_entries(settings):
+    return [e for e in settings["hooks"]["PreToolUse"] if tg.is_gate_entry(e)]
+
+
+def test_install_copies_the_script_and_adds_one_entry(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    s = _install(tmp_path)
+    assert (tmp_path / ".claude" / "hooks" / "tracker-gate.py").exists()
+    assert _gate_entries(s) == [tg.user_entry()]
+    hook = tg.user_entry()["hooks"][0]
+    assert tg.user_entry()["matcher"] == "Bash|PowerShell"
+    assert hook["onFailure"] == "block" and hook["shell"] == "powershell"
+
+
+def test_install_twice_keeps_one_entry_and_the_rest(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo hi"}]}
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps(
+        {"permissions": {"defaultMode": "auto"}, "hooks": {"PreToolUse": [other]}}),
+        encoding="utf-8")
+    _install(tmp_path)
+    s = _install(tmp_path)
+    assert s["permissions"] == {"defaultMode": "auto"}
+    assert s["hooks"]["PreToolUse"][0] == other
+    assert len(_gate_entries(s)) == 1
+    assert (tmp_path / ".claude" / "settings.json.bak-tracker-gate").exists()
+
+
+def test_install_replaces_an_old_gate_entry_in_place(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    old = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python old/tracker-gate.py"}]}
+    last = {"matcher": "Edit", "hooks": [{"type": "command", "command": "echo x"}]}
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps(
+        {"hooks": {"PreToolUse": [old, last]}}), encoding="utf-8")
+    s = _install(tmp_path)
+    assert s["hooks"]["PreToolUse"] == [tg.user_entry(), last]
+
+
+def test_plugin_hooks_json_registers_the_gate():
+    path = os.path.join(os.path.dirname(HOOK), "hooks.json")
+    with open(path, encoding="utf-8") as fh:
+        hooks = json.load(fh)["hooks"]
+    entry = hooks["PreToolUse"][0]
+    assert entry["matcher"] == "Bash|PowerShell"
+    assert "tracker-gate.py" in entry["hooks"][0]["command"]
+    assert entry["hooks"][0]["onFailure"] == "block"
+    assert "SessionStart" in hooks

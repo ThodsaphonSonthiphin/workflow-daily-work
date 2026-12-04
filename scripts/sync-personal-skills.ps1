@@ -124,6 +124,13 @@ Write-Host ''
 Write-Host "${tag}skipped $($skipped.Count) personal skill(s) not in this repo (left untouched):"
 ($skipped | Sort-Object) -join ', ' | ForEach-Object { Write-Host "  $_" }
 
+# 3b. The tracker gate hook travels with the skills (ADR 0459)
+if ($DryRun) {
+  Write-Host "${tag}would install the tracker gate (scripts/install-tracker-gate.ps1)"
+} else {
+  & (Join-Path $PSScriptRoot 'install-tracker-gate.ps1')
+}
+
 # 4. Self-check: no unresolved plugin-root pointer should remain in synced skills
 $bad = $synced | ForEach-Object {
   $d = Join-Path $PersonalSkills $_.Skill

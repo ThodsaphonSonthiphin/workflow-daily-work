@@ -388,6 +388,54 @@ def deny(reason):
     }}))
 
 
+HOOK_NAME = "tracker-gate.py"
+
+
+def user_entry():
+    """The PreToolUse entry --install writes to ~/.claude/settings.json (ADR 0459)."""
+    return {"matcher": "Bash|PowerShell", "hooks": [{
+        "type": "command",
+        "shell": "powershell",
+        "command": 'python -I "$env:USERPROFILE\\.claude\\hooks\\tracker-gate.py"',
+        "timeout": 30,
+        "onFailure": "block",
+    }]}
+
+
+def is_gate_entry(entry):
+    return any(HOOK_NAME in str(h.get("command", "")) for h in entry.get("hooks") or [])
+
+
+def install(home):
+    """Copy this file to ~/.claude/hooks/ and register it once in ~/.claude/settings.json."""
+    hooks_dir = os.path.join(home, ".claude", "hooks")
+    os.makedirs(hooks_dir, exist_ok=True)
+    src, dest = os.path.abspath(__file__), os.path.join(hooks_dir, HOOK_NAME)
+    if not (os.path.exists(dest) and os.path.samefile(src, dest)):
+        shutil.copyfile(src, dest)
+
+    path = os.path.join(home, ".claude", "settings.json")
+    settings = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8-sig") as fh:
+            settings = json.load(fh)
+        shutil.copyfile(path, path + ".bak-tracker-gate")
+    pre = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
+    found = [i for i, e in enumerate(pre) if is_gate_entry(e)]
+    if found:
+        pre[found[0]] = user_entry()
+        for i in reversed(found[1:]):
+            del pre[i]
+    else:
+        pre.append(user_entry())
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(settings, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    print(f"tracker gate installed: {dest}; one PreToolUse entry in {path}. "
+          "Restart Claude Code (or review it in /hooks) for it to take effect.")
+    return 0
+
+
 def main(argv):
     home = os.path.expanduser("~")
     if "--install" in argv:
