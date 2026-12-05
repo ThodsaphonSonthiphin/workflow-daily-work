@@ -7,6 +7,7 @@ exactly as the harness does: the payload as UTF-8 bytes on stdin.
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -488,12 +489,14 @@ def test_bad_payload_fails_closed(world):
 
 
 def test_command_tracker_project_beats_input(world):
+    (world["rb"] / "ado-other-orders").mkdir()
     path = _input(world, [_item("t1")])
     out = run_hook(world, '$env:AZDO_ORG = "Other"; ' + _real(path))
     assert "ado-other-orders" in out["permissionDecisionReason"]
 
 
 def test_environment_tracker_project_beats_input(world):
+    (world["rb"] / "ado-other-orders").mkdir()
     path = _input(world, [_item("t1")])
     out = run_hook(world, _real(path), extra_env={"AZDO_ORG": "Other"})
     assert "ado-other-orders" in out["permissionDecisionReason"]
@@ -575,7 +578,9 @@ def test_install_copies_the_script_and_adds_one_entry(tmp_path):
     assert (tmp_path / ".claude" / "hooks" / "tracker-gate.py").exists()
     assert _gate_entries(s) == [tg.user_entry()]
     hook = tg.user_entry()["hooks"][0]
-    assert tg.user_entry()["matcher"] == "Bash|PowerShell"
+    assert tg.user_entry()["matcher"] == (
+        "Bash|PowerShell|mcp__.*__(create_issue|issue_write|wit_create_work_item"
+        "|wit_add_child_work_items)")
     assert hook["onFailure"] == "block" and hook["shell"] == "powershell"
     assert hook["command"] == 'python -I "$env:USERPROFILE\\.claude\\hooks\\tracker-gate.py"'
     assert hook["timeout"] == 30
@@ -632,7 +637,7 @@ def test_plugin_hooks_json_registers_the_gate():
     with open(path, encoding="utf-8") as fh:
         hooks = json.load(fh)["hooks"]
     entry = hooks["PreToolUse"][0]
-    assert entry["matcher"] == "Bash|PowerShell"
+    assert entry["matcher"] == tg.user_entry()["matcher"]
     assert "tracker-gate.py" in entry["hooks"][0]["command"]
     assert entry["hooks"][0]["onFailure"] == "block"
     assert "SessionStart" in hooks
@@ -755,6 +760,8 @@ def test_install_keeps_other_hooks_in_a_mixed_gate_entry(tmp_path):
 
 
 def test_command_org_beats_environment_org(world):
+    (world["rb"] / "ado-cmd-orders").mkdir()
+    (world["rb"] / "ado-env-orders").mkdir()
     path = _input(world, [_item("t1")])
     out = run_hook(world, '$env:AZDO_ORG = "Cmd"; ' + _real(path), extra_env={"AZDO_ORG": "Env"})
     assert "ado-cmd-" in out["permissionDecisionReason"]
@@ -762,7 +769,9 @@ def test_command_org_beats_environment_org(world):
 
 
 def test_github_environment_owner_beats_input_owner(world):
-    plan = {"owner": "Contoso", "repo": "shop", "parent": 12,
+    (world["rb"] / "gh-other-shop").mkdir()
+    (world["rb"] / "gh-contoso-shop").mkdir()
+    plan ={"owner": "Contoso", "repo": "shop", "parent": 12,
             "items": [{"key": "t1", "title": "x"}]}
     path = world["work"] / "gh.json"
     path.write_text(json.dumps(plan), encoding="utf-8")
@@ -793,3 +802,281 @@ def test_task_cells_with_ids_are_complete_and_keyed_by_the_backticks():
     keys = tg.table_keys(rows)[0]
     assert {"t1", "t3"} <= keys
     assert not any("#" in k for k in keys)
+
+
+# ---- Review fix wave (ADR 0462) -----------------------------------------------------
+
+GHS = "C:/s/create_github_issues.py"
+WI = "_apis/wit/" + "workitems/$Task"
+
+
+# 1. a create_github_issues.py command with no --input flag is not a run
+
+@pytest.mark.parametrize("cmd", [
+    f"python -m py_compile {GHS}",
+    f"python -I {GHS} --help",
+    f"uv run ruff check {GHS}",
+    "python -m pytest plugins/github-backlog/scripts/test_create_github_issues.py -q",
+])
+def test_github_script_maintenance_is_not_a_run(cmd):
+    assert tg.classify(cmd) == []
+
+
+@pytest.mark.parametrize("cmd, path", [
+    (f'python "{GHS}" --input=gh.json --output out.json', "gh.json"),
+    (f'python "{GHS}" --inp gh.json --output out.json', "gh.json"),
+    (f'python "{GHS}" --output out.json --input "C:/w/gh.json"', "C:/w/gh.json"),
+])
+def test_github_input_flag_forms_are_runs(cmd, path):
+    assert tg.classify(cmd) == [("gh", path)]
+
+
+# 2. a work item create URL counts only with an HTTP client as a command word
+
+@pytest.mark.parametrize("cmd", [
+    f"cat > notes.md <<'EOF'\nthe gate stops POST {WI}\nsee the pull requests.\nEOF",
+    f'git commit -m "docs: curl to {WI} is denied"',
+    f"echo 'Invoke-RestMethod {WI}'",
+    f"python -m pytest -k {WI}",
+])
+def test_a_create_url_with_no_http_client_command_is_not_a_create(cmd):
+    assert tg.classify(cmd) == []
+
+
+@pytest.mark.parametrize("cmd", [
+    f'$u = "https://dev.azure.com/o/p/{WI}?api-version=7.1"; $r = Invoke-RestMethod -Method Patch -Uri $u',
+    f'curl.exe -X PATCH "https://dev.azure.com/o/p/{WI}"',
+    f'az rest --method patch --url "https://dev.azure.com/o/p/{WI}"',
+    f"python - <<'EOF'\nimport requests\nrequests.patch('https://dev.azure.com/o/p/{WI}')\nEOF",
+])
+def test_a_create_url_with_an_http_client_command_is_direct(cmd):
+    assert tg.classify(cmd) == [("direct", None)]
+
+
+# 5. an assignment inside quoted text is not an assignment
+
+def test_a_quoted_dry_run_text_does_not_hide_a_real_run():
+    cmd = 'echo "use AZDO_DRY_RUN=true first"; ' + ADO
+    assert tg.classify(cmd) == [("ado", "C:/w/in.json")]
+
+
+def test_assigned_ignores_text_in_quotes():
+    assert tg.assigned('echo "AZDO_ORG=x"; $env:AZDO_ORG = "y"', "AZDO_ORG") == "y"
+    assert tg.assigned("echo 'AZDO_ORG=x'", "AZDO_ORG") is None
+
+
+def test_print_patch_is_not_a_real_run():
+    assert tg.classify('$env:AZDO_PRINT_PATCH = "true"; ' + ADO) == []
+
+
+# 6. an empty-marker Waits on cell waits on nothing
+
+@pytest.mark.parametrize("mark", ["-", "\u2014", "\u2013", "none", "None", "n/a", "N/A"])
+def test_an_empty_waits_on_marker_is_empty(mark):
+    t = TABLE + f"| AC-3 | c | `t6` | {mark} |\n"
+    assert tg.table_problems(tg.parse_task_table(t)) == []
+
+
+# 7. a Touches range names every ticket in it
+
+@pytest.mark.parametrize("touches", [
+    "Touches #194-#197.", "Touches #194\u2013#197.", "Touches #194 - #197.", "Touches #194-197.",
+])
+def test_a_touches_range_names_every_ticket_in_it(tmp_path, touches):
+    f = _ticket(tmp_path / "a.md", "open", touches)
+    assert tg.open_decisions([f], 195) == ["a"]
+    assert tg.open_decisions([f], 197) == ["a"]
+    assert tg.open_decisions([f], 198) == []
+    assert tg.open_decisions([f], 19) == []
+
+
+# 8. quotes may span lines; a comment is quiet to the end of its line
+
+@pytest.mark.parametrize("cmd", [
+    'git commit -m "fix(gate): wording\n\ngh issue create is denied now"',
+    "git commit -m 'subject\n\ndotnet run create-backlog.cs -- in.json'",
+    'git commit -m "subject\r\n\r\npython create_github_issues.py --input a.json"',
+    "git status  # then gh issue create --title x",
+    "# gh issue create --title x\ngit status",
+])
+def test_multi_line_quotes_and_comments_are_quiet(cmd):
+    assert tg.classify(cmd) == []
+
+
+@pytest.mark.parametrize("cmd", [
+    "git status # note\ngh issue create --title x",
+    'echo "a\nb"\ngh issue create --title x',
+    "echo a#b; gh issue create --title x",
+    'echo "never closed\ngh issue create --title x',
+])
+def test_creates_after_a_comment_or_a_closed_quote_are_direct(cmd):
+    assert tg.classify(cmd) == [("direct", None)]
+
+
+def test_powershell_backslash_does_not_escape_a_quote():
+    cmd = '$p = "C:\\tmp\\"; gh issue create --title "x"'
+    assert tg.classify(cmd, shell="powershell") == [("direct", None)]
+
+
+# 4. scope: only tracker projects with a folder in the runbook home, or an unknown one
+
+@pytest.mark.parametrize("cmd, targets", [
+    ("gh issue create --repo fabrikam/tools --title t", [("gh", "fabrikam", "tools")]),
+    ("gh issue create --repo=github.com/fabrikam/tools", [("gh", "fabrikam", "tools")]),
+    ("gh issue create -R 'fabrikam/tools' --title t", [("gh", "fabrikam", "tools")]),
+    ("gh issue create --title t", [None]),
+    ("gh issue create --repo $r --title t", [None]),
+    ("az boards work-item create --org https://dev.azure.com/Contoso/ --project Orders",
+     [("ado", "Contoso", "Orders")]),
+    ("az boards work-item create --organization=https://contoso.visualstudio.com -p 'My Project'",
+     [("ado", "contoso", "My Project")]),
+    ("az boards work-item create --project Orders --type Task", [None]),
+    (f"curl -X POST https://dev.azure.com/Contoso/My%20Project/{WI}",
+     [("ado", "Contoso", "My Project")]),
+    (f'curl -X POST "https://contoso.visualstudio.com/Orders/{WI}"', [("ado", "contoso", "Orders")]),
+    (f'curl -X POST "https://dev.azure.com/$org/Orders/{WI}"', [None]),
+    (f'$u = "{WI}"; Invoke-RestMethod -Method Patch -Uri $u', [None]),
+])
+def test_direct_targets(cmd, targets):
+    assert tg.direct_targets(cmd) == targets
+
+
+@pytest.mark.parametrize("cmd", [
+    "gh issue create --help",
+    "gh issue create -h",
+    "az boards work-item create --help",
+])
+def test_help_of_a_create_command_is_not_a_create(cmd):
+    assert tg.classify(cmd) == []
+    assert tg.direct_targets(cmd) == []
+
+
+def test_direct_create_on_a_repo_with_no_runbook_folder_passes(world):
+    assert run_hook(world, "gh issue create --repo fabrikam/tools --title t --body b") is None
+
+
+def test_direct_create_on_a_repo_with_a_runbook_folder_denies(world):
+    (world["rb"] / "gh-contoso-shop").mkdir()
+    reason = run_hook(world, "gh issue create -R Contoso/shop --title t")["permissionDecisionReason"]
+    assert "gh-contoso-shop" in reason and "ADR 0456" in reason
+
+
+def test_direct_create_with_no_target_denies_and_asks_for_one(world):
+    reason = run_hook(world, "gh issue create --title t")["permissionDecisionReason"]
+    assert "--repo" in reason and "ADR 0462" in reason
+
+
+@pytest.mark.parametrize("cmd", [
+    "az boards work-item create --org https://dev.azure.com/Contoso --project Orders --type Task",
+    f'curl -X POST "https://dev.azure.com/Contoso/Orders/{WI}?api-version=7.1"',
+    f'Invoke-RestMethod -Method Patch -Uri "https://contoso.visualstudio.com/Orders/{WI}"',
+])
+def test_ado_direct_creates_in_a_gated_project_deny(world, cmd):
+    assert "ado-contoso-orders" in run_hook(world, cmd)["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("cmd", [
+    'az boards work-item create --org https://dev.azure.com/Fabrikam --project "Other Things"',
+    f'curl -X POST "https://dev.azure.com/Fabrikam/Other%20Things/{WI}"',
+])
+def test_ado_direct_creates_elsewhere_pass(world, cmd):
+    assert run_hook(world, cmd) is None
+
+
+def test_a_project_name_with_spaces_maps_to_its_folder(world):
+    (world["rb"] / "ado-fabrikam-other-things").mkdir()
+    cmd = f'curl -X POST "https://dev.azure.com/Fabrikam/Other%20Things/{WI}"'
+    assert "ado-fabrikam-other-things" in run_hook(world, cmd)["permissionDecisionReason"]
+
+
+def test_one_gated_create_among_others_denies(world):
+    (world["rb"] / "gh-contoso-shop").mkdir()
+    cmd = "gh issue create -R fabrikam/tools --title a; gh issue create -R Contoso/shop --title b"
+    assert "gh-contoso-shop" in run_hook(world, cmd)["permissionDecisionReason"]
+
+
+def test_a_create_run_for_a_project_with_no_runbook_folder_passes(world):
+    path = world["work"] / "fab.json"
+    path.write_text(json.dumps({"org": "Fabrikam", "project": "X", "parent": {"id": 5},
+                                "items": [_item("t9")]}), encoding="utf-8")
+    assert run_hook(world, _real(str(path))) is None
+
+
+def test_a_runbook_home_that_does_not_exist_denies(world):
+    (world["home"] / ".claude" / "CLAUDE.md").write_text(
+        f"Runbooks: {world['rb'] / 'missing'}\n", encoding="utf-8")
+    reason = run_hook(world, "gh issue create -R fabrikam/tools --title t")[
+        "permissionDecisionReason"]
+    assert "does not exist" in reason
+
+
+def test_a_direct_create_with_no_runbooks_line_denies(world):
+    (world["home"] / ".claude" / "CLAUDE.md").write_text("x\n", encoding="utf-8")
+    reason = run_hook(world, "gh issue create -R fabrikam/tools --title t")[
+        "permissionDecisionReason"]
+    assert "Runbooks:" in reason
+
+
+def test_the_shell_of_the_tool_picks_the_escape_rule(world):
+    out = run_hook(world, '$p = "C:\\tmp\\"; gh issue create --title "x"', tool="PowerShell")
+    assert out["permissionDecision"] == "deny"
+
+
+# 3. MCP creates are gated like direct creates
+
+def _mcp(world, tool, tool_input):
+    return run_hook(world, "", raw=json.dumps(
+        {"tool_name": tool, "tool_input": tool_input, "cwd": str(world["work"])}))
+
+
+@pytest.mark.parametrize("tool, tool_input", [
+    ("mcp__plugin_github_github__issue_write",
+     {"method": "create", "owner": "Contoso", "repo": "shop", "title": "t"}),
+    ("mcp__plugin_github_github__issue_write", {"owner": "Contoso", "repo": "shop", "title": "t"}),
+    ("mcp__github__create_issue", {"owner": "Contoso", "repo": "shop", "title": "t"}),
+])
+def test_mcp_github_create_in_a_gated_repo_denies(world, tool, tool_input):
+    (world["rb"] / "gh-contoso-shop").mkdir()
+    reason = _mcp(world, tool, tool_input)["permissionDecisionReason"]
+    assert "gh-contoso-shop" in reason and "ADR 0456" in reason
+
+
+def test_mcp_github_update_passes(world):
+    (world["rb"] / "gh-contoso-shop").mkdir()
+    assert _mcp(world, "mcp__plugin_github_github__issue_write",
+                {"method": "update", "owner": "Contoso", "repo": "shop", "issue_number": 3}) is None
+
+
+def test_mcp_github_create_elsewhere_passes(world):
+    assert _mcp(world, "mcp__github__create_issue",
+                {"owner": "fabrikam", "repo": "tools", "title": "t"}) is None
+
+
+@pytest.mark.parametrize("tool", ["mcp__ado__wit_create_work_item",
+                                  "mcp__ado__wit_add_child_work_items"])
+def test_mcp_ado_create_in_a_gated_project_denies(world, tool):
+    out = _mcp(world, tool, {"project": "Orders", "workItemType": "Task"})
+    assert "ado-contoso-orders" in out["permissionDecisionReason"]
+
+
+def test_mcp_ado_create_elsewhere_passes(world):
+    assert _mcp(world, "mcp__ado__wit_create_work_item",
+                {"project": "Other", "workItemType": "Task"}) is None
+
+
+@pytest.mark.parametrize("tool_input", [{}, None, {"workItemType": "Task"}])
+def test_mcp_create_with_no_target_denies(world, tool_input):
+    out = _mcp(world, "mcp__ado__wit_create_work_item", tool_input)
+    assert out["permissionDecision"] == "deny"
+
+
+def test_another_mcp_tool_passes(world):
+    assert _mcp(world, "mcp__github__get_issue", {"owner": "Contoso", "repo": "shop"}) is None
+
+
+@pytest.mark.parametrize("name", [
+    "Bash", "PowerShell", "mcp__plugin_github_github__issue_write", "mcp__github__create_issue",
+    "mcp__ado__wit_create_work_item", "mcp__ado__wit_add_child_work_items",
+])
+def test_the_matcher_covers_the_gated_tools(name):
+    assert re.fullmatch(tg.user_entry()["matcher"], name)

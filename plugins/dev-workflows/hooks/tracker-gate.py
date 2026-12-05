@@ -1,15 +1,18 @@
 #!/usr/bin/env python
 """
-tracker-gate.py - dev-workflows PreToolUse hook (ADRs 0454-0461).
+tracker-gate.py - dev-workflows PreToolUse hook (ADRs 0454-0462).
 
 Stops a tracker create run until the ticket's plan is complete:
-  - a direct create command (REST POST/PATCH to _apis/wit/workitems/$<type>,
-    az boards work-item create, gh issue create) is denied: items are created
-    only through create-backlog.cs / create_github_issues.py (ADR 0456);
+  - a direct create (REST POST/PATCH to _apis/wit/workitems/$<type> by an HTTP
+    client command, az boards work-item create, gh issue create, or an MCP create
+    tool) is denied: items are created only through create-backlog.cs /
+    create_github_issues.py (ADR 0456);
   - a real create-backlog.cs / create_github_issues.py run is checked (ADR 0457):
     1. the Task table of each ticket exists and every line is complete,
     2. no open or claimed Decision ticket names the ticket,
     3. every item key is named in the table.
+Only tracker projects with a folder in the runbook home are guarded; a create whose
+tracker project cannot be told is denied (ADR 0462).
 Any failed check denies with the reason; any error denies too (fail closed,
 ADR 0458). A command that is none of these exits 0 with no output, so the
 normal permission flow runs (the hook never answers "allow").
@@ -28,6 +31,7 @@ import os
 import re
 import shutil
 import sys
+from urllib.parse import unquote
 
 # One shell argument: double-quoted, single-quoted, or bare.
 ARG = r"""(?:"([^"]+)"|'([^']+)'|([^\s"'`;|]+))"""
@@ -50,9 +54,22 @@ DIRECT_CREATE = [
     re.compile(CMD_START + AT + r"gh(?:\.exe)?\s+issue\s+create\b", re.I),
 ]
 WORKITEM_CREATE_URL = re.compile(r"_apis/wit/workitems/`?(?:\$|%24)[A-Za-z]", re.I)
+# The same URL with its organization and project (dev.azure.com or visualstudio.com).
+ADO_URL = re.compile(
+    r"(?:dev\.azure\.com/(?P<org>[^/\s\"'`]+)|(?P<org2>[^./\s\"'`]+)\.visualstudio\.com)"
+    r"/(?P<proj>[^/\s\"'`]+)/_apis/wit/workitems/`?(?:\$|%24)[A-Za-z]", re.I)
+# An HTTP client counts only as a command word (ADR 0462); in PowerShell it also
+# starts after "=" ($r = Invoke-RestMethod ...).
 HTTP_CLIENT = re.compile(
-    r"\b(?:curl|Invoke-RestMethod|Invoke-WebRequest|irm|iwr|az\s+rest|requests\.|urllib|httpx)",
+    r"(?:^|[;&|(){}\n=]|\b(?:do|then|else|elif)\b|\bcmd(?:\.exe)?\s+/c)\s*" + AT
+    + ENV_PREFIX + LAUNCH_PREFIX
+    + r"(?:curl(?:\.exe)?|Invoke-RestMethod|Invoke-WebRequest|irm|iwr|az(?:\.exe)?\s+rest)\b",
     re.I)
+# A Python command that sends the request itself (python - <<EOF ... requests.patch(...)).
+PY_LAUNCH = re.compile(
+    CMD_START + AT + ENV_PREFIX + LAUNCH_PREFIX + r"(?:python[\w.]*|py(?:\.exe)?)[\"']?(?=\s)",
+    re.I)
+PY_HTTP = re.compile(r"\b(?:requests|httpx|urllib)\b")
 
 ADO_RUN = re.compile(
     CMD_START + AT + ENV_PREFIX + LAUNCH_PREFIX + r"dotnet(?:\.exe)?[\"']?\s+run\b"
@@ -62,7 +79,15 @@ GH_RUN = re.compile(
     + r"(?:python[\w.]*|py(?:\.exe)?|uv\s+run)[\"']?(?=\s)"
     + SEGMENT + r"create_github_issues\.py", re.I)
 ADO_INPUT = re.compile(r"create-backlog\.cs[\"']?\s+(?:--\s+)?" + ARG, re.I)
-GH_INPUT = re.compile(r"--input\s+" + ARG)
+# --input, --input=<path>, or an argparse abbreviation (--i, --in, --inp, --inpu).
+GH_INPUT = re.compile(r"--i(?:n(?:p(?:u(?:t)?)?)?)?(?:=|\s+)" + ARG)
+# The target of a direct create (ADR 0462).
+GH_REPO_FLAG = re.compile(r"(?:^|\s)(?:--repo|-R)(?:=|\s+)" + ARG)
+AZ_ORG_FLAG = re.compile(r"(?:^|\s)--org(?:anization)?(?:=|\s+)" + ARG)
+AZ_PROJECT_FLAG = re.compile(r"(?:^|\s)(?:--project|-p)(?:=|\s+)" + ARG)
+HELP_FLAG = re.compile(r"(?:^|\s)(?:--help|-h)(?=\s|$)")
+ORG_URL = re.compile(
+    r"^(?:https?://)?(?:dev\.azure\.com/([^/\s]+)|([^./\s]+)\.visualstudio\.com)", re.I)
 # The end of the current shell segment: a separator, or a newline (LF or CRLF) not
 # continued by a backtick.
 SEGMENT_END = re.compile(r"[;&|]|(?<!`)(?<!`\r)\n")
@@ -80,22 +105,34 @@ def first_group(match):
     return next(g for g in match.groups() if g is not None)
 
 
-def assigned(command, name, before=None):
-    """Last value the command assigns to env var `name` (bash or PowerShell), or None."""
+def assigned(command, name, before=None, shell=None):
+    """Last value the command assigns to env var `name` (bash or PowerShell), or None.
+
+    An assignment that starts in quoted text, a comment or a heredoc body is only named
+    there (echo "AZDO_DRY_RUN=true"), so it does not count.
+    """
     text = command if before is None else command[:before]
+    spans = quiet_spans(command, shell)
     rx = re.compile(r"\b" + re.escape(name) + r"\s*=\s*" + ARG)
-    values = [first_group(m) for m in rx.finditer(text)]
+    values = [first_group(m) for m in rx.finditer(text) if not _quiet(spans, m.start())]
     return values[-1] if values else None
 
 
-def quiet_spans(command):
+# The escape character inside double quotes, by shell; None (unknown) takes both.
+ESCAPES = {"bash": "\\", "powershell": "`"}
+# Where a word starts, so a "#" there starts a comment (not a#b, ${#a}, $#).
+WORD_BREAK = " \t\r\n;&|"
+
+
+def quiet_spans(command, shell=None):
     """(start, end) spans of the command where a command cannot start.
 
-    Heredoc and here-string bodies, and the inside of each quoted string that opens and
-    closes on one line. The quote scan runs on a copy with the here-strings (their
-    delimiters too) and heredoc bodies blanked, so their quote characters pair with
-    nothing. In single quotes nothing is escaped; in double quotes a backslash (bash)
-    or a backtick (PowerShell) escapes the next character.
+    Heredoc and here-string bodies, the inside of each quoted string (it may span lines),
+    and each comment: a "#" at the start of a word, to the end of its line. The scan runs
+    on a copy with the here-strings (their delimiters too) and heredoc bodies blanked, so
+    their quote characters pair with nothing. In single quotes nothing is escaped; in
+    double quotes the shell's escape character (bash: backslash, PowerShell: backtick,
+    unknown: both) escapes the next character. A quote that never closes is not quiet.
     """
     spans, chars = [], list(command)
     for m in HEREDOC.finditer(command):
@@ -104,21 +141,40 @@ def quiet_spans(command):
     for m in HERESTRING.finditer(command):
         spans.append((m.start(2), m.end(2)))
         chars[m.start():m.end()] = [c if c == "\n" else " " for c in command[m.start():m.end()]]
-    pos = 0
-    for line in "".join(chars).split("\n"):
-        i = 0
-        while i < len(line):
-            q = line[i]
-            if q in "\"'":
-                j = i + 1
-                while j < len(line) and line[j] != q:
-                    j += 2 if q == '"' and line[j] in "\\`" else 1
-                if j < len(line):
-                    spans.append((pos + i + 1, pos + j))
-                    i = j
-            i += 1
-        pos += len(line) + 1
+    text, esc = "".join(chars), ESCAPES.get(shell, "\\`")
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if c == '"' and text[j] in esc else 1
+            if j < n:
+                spans.append((i + 1, j))
+                i = j
+        elif c == "#" and (i == 0 or text[i - 1] in WORD_BREAK):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            spans.append((i, j))
+            i = j - 1
+        i += 1
     return spans
+
+
+def _quiet(spans, pos):
+    return any(a <= pos < b for a, b in spans)
+
+
+def _segment_end(command, start, spans):
+    """Where the shell segment that goes on at `start` ends (a separator outside quotes)."""
+    pos = start
+    while True:
+        m = SEGMENT_END.search(command, pos)
+        if not m:
+            return len(command)
+        if not _quiet(spans, m.start()):
+            return m.start()
+        pos = m.end()
 
 
 def _loud(rx, command, spans):
@@ -135,43 +191,111 @@ def _loud(rx, command, spans):
         pos = m.end()
 
 
-def classify(command):
+def _rest_create(command, spans):
+    """A work item create URL sent by an HTTP client command (the URL may be anywhere,
+    quoted or in a variable), or by a Python command that names an HTTP library."""
+    if not WORKITEM_CREATE_URL.search(command):
+        return False
+    return bool(_loud(HTTP_CLIENT, command, spans)
+                or (_loud(PY_LAUNCH, command, spans) and PY_HTTP.search(command)))
+
+
+def classify(command, shell=None):
     """List the tracker create runs in a command.
 
     [] - not a create; [("direct", None)] - a direct create command;
     else one ("ado", input_path) / ("gh", input_path) per real run.
+    A create or run whose command word lies in quoted text, a comment or a heredoc /
+    here-string body only names it (quiet_spans). `shell` is "bash", "powershell" or
+    None (unknown): it picks the escape character inside double quotes.
+    """
+    if direct_targets(command, shell):
+        return [("direct", None)]
+    return create_runs(command, shell)
+
+
+def create_runs(command, shell=None, spans=None):
+    """One ("ado", input_path) / ("gh", input_path) per real create run in the command.
+
     create-backlog.cs dry-runs unless AZDO_DRY_RUN is "false"; the variable can come
     from outside the command, so without an explicit "true" set in the same command
-    before the run, the run may be real and is checked.
-    A create or run whose command word lies in quoted text or a heredoc / here-string
-    body only names it (quiet_spans); a work item create URL with an HTTP client is
-    direct wherever it is quoted.
+    before the run, the run may be real and is checked. AZDO_PRINT_PATCH "true" prints
+    and exits with no network call. create_github_issues.py requires --input
+    (argparse), so a command with no --input flag (--help, py_compile, a linter) creates
+    nothing and is not a run (ADR 0462).
     """
-    spans = quiet_spans(command)
-    if any(_loud(rx, command, spans) for rx in DIRECT_CREATE) or (
-            WORKITEM_CREATE_URL.search(command) and HTTP_CLIENT.search(command)):
-        return [("direct", None)]
+    if spans is None:
+        spans = quiet_spans(command, shell)
     runs = []
     for m in _loud(ADO_RUN, command, spans):
         # The script name starts the last len("create-backlog.cs") characters of the match.
         script = m.end() - len("create-backlog.cs")
-        dry = assigned(command, "AZDO_DRY_RUN", before=script)
-        if dry is not None and dry.lower() == "true":
+        if any((assigned(command, v, before=script, shell=shell) or "").lower() == "true"
+               for v in ("AZDO_DRY_RUN", "AZDO_PRINT_PATCH")):
             continue
         im = ADO_INPUT.match(command, script)
         runs.append(("ado", first_group(im) if im else None))
     for m in _loud(GH_RUN, command, spans):
         # Search for --input only up to the end of the same shell segment.
-        end = SEGMENT_END.search(command, m.end())
-        rest = command[m.end():end.start()] if end else command[m.end():]
-        im = GH_INPUT.search(rest)
-        runs.append(("gh", first_group(im) if im else None))
+        im = GH_INPUT.search(command[m.end():_segment_end(command, m.end(), spans)])
+        if im:
+            runs.append(("gh", first_group(im)))
     return runs
+
+
+def _known(value):
+    """A literal name: a non-empty string with no shell variable or expression in it."""
+    return isinstance(value, str) and value.strip() != "" and not any(c in value for c in "$({`")
+
+
+def _gh_target(segment):
+    m = GH_REPO_FLAG.search(segment)
+    value = first_group(m) if m else None
+    if not _known(value):
+        return None
+    parts = [p for p in value.strip("/").split("/") if p]
+    return ("gh", parts[-2], parts[-1]) if len(parts) >= 2 else None
+
+
+def _az_target(segment):
+    org_m, proj_m = AZ_ORG_FLAG.search(segment), AZ_PROJECT_FLAG.search(segment)
+    if not org_m or not proj_m:
+        return None
+    url = ORG_URL.match(first_group(org_m))
+    org = (url.group(1) or url.group(2)) if url else None
+    proj = first_group(proj_m)
+    return ("ado", org, proj) if _known(org) and _known(proj) else None
+
+
+def direct_targets(command, shell=None):
+    """The tracker project of each direct create in the command, in command order:
+    ("ado", org, project) / ("gh", owner, repo), or None when it cannot be told."""
+    spans = quiet_spans(command, shell)
+    found = []
+    for kind, rx in (("ado", DIRECT_CREATE[0]), ("gh", DIRECT_CREATE[1])):
+        for m in _loud(rx, command, spans):
+            segment = command[m.end():_segment_end(command, m.end(), spans)]
+            if HELP_FLAG.search(segment):
+                continue  # prints the command's help, creates nothing
+            found.append((m.start("at"), _gh_target(segment) if kind == "gh"
+                          else _az_target(segment)))
+    if _rest_create(command, spans):
+        urls = {u.end(): u for u in ADO_URL.finditer(command)}
+        for m in WORKITEM_CREATE_URL.finditer(command):
+            u, target = urls.get(m.end()), None
+            if u:
+                org, proj = unquote(u.group("org") or u.group("org2")), unquote(u.group("proj"))
+                target = ("ado", org, proj) if _known(org) and _known(proj) else None
+            found.append((m.start(), target))
+    return [t for _, t in sorted(found, key=lambda f: f[0])]
 
 
 KEY = re.compile(r"`([^`]+)`")
 TOUCHES = re.compile(r"\bTouches\b(.*?)(?=\n[ \t]*\n|\Z)", re.S)
-TICKET_NUM = re.compile(r"#(\d+)(?!\d)")
+# "#12", or a range "#194-#197" / "#194–#197" / "#194 - #197" / "#194-197".
+TICKET_NUM = re.compile(r"#(\d+)(?:\s*[-–]\s*#?(\d+))?(?!\d)")
+# A Waits on cell that waits on nothing.
+EMPTY_WAITS = {"-", "—", "–", "none", "n/a"}
 STATUS = re.compile(r"^status:[ \t]*[\"']?(\w+)", re.M)
 MALFORMED = "malformed row:"
 
@@ -235,7 +359,7 @@ def table_problems(rows):
         return ["the Task table has no lines"]
     out = []
     for line, task, waits in rows:
-        if waits.strip():
+        if waits.strip() and waits.strip().lower() not in EMPTY_WAITS:
             if waits.startswith(MALFORMED):
                 named = waits.strip()
             else:
@@ -262,6 +386,15 @@ def table_keys(rows):
     return all_keys, env_keys
 
 
+def _names(match, n):
+    """A TICKET_NUM match names ticket n: the number itself, or a range that holds it."""
+    a, b = int(match.group(1)), match.group(2)
+    if b is None:
+        return n == a
+    b = int(b)
+    return a <= n <= b if a <= b else n in (a, b)
+
+
 def open_decisions(ticket_files, n):
     """Keys of Decision tickets not closed whose Touches paragraph names #n.
 
@@ -275,7 +408,7 @@ def open_decisions(ticket_files, n):
         if m and m.group(1).lower() == "closed":
             continue
         for t in TOUCHES.finditer(text):
-            if str(n) in TICKET_NUM.findall(t.group(1)):
+            if any(_names(m, n) for m in TICKET_NUM.finditer(t.group(1))):
                 out.append(os.path.splitext(os.path.basename(path))[0])
                 break
     return out
@@ -322,10 +455,39 @@ def tracker_folder(kind, owner, name):
     """ado-<org>-<project> / gh-<owner>-<repo>, lowercase, spaces made '-'."""
     if kind not in ("ado", "gh"):
         raise ValueError(f"unknown tracker kind: {kind!r}")
+    return f"{kind}-{_slug(owner)}-{_slug(name)}"
 
-    def slug(s):
-        return re.sub(r"\s+", "-", str(s).strip()).lower()
-    return f"{kind}-{slug(owner)}-{slug(name)}"
+
+def _slug(s):
+    return re.sub(r"\s+", "-", str(s).strip()).lower()
+
+
+NO_RUNBOOKS = ("no 'Runbooks:' line names an absolute folder, so the gate cannot find the "
+               "Task table or tell which tracker projects it guards")
+
+
+def runbook_home(cwd, home):
+    """(the runbook home, None), or (None, why it cannot be used)."""
+    runbooks, _ = config_line("Runbooks", cwd, home)
+    if not runbooks or not os.path.isabs(runbooks):
+        return None, NO_RUNBOOKS
+    if not os.path.isdir(runbooks):
+        return None, f"the runbook home {runbooks} (the 'Runbooks:' line) does not exist"
+    return runbooks, None
+
+
+def gated(runbooks, kind, owner, name):
+    """The tracker project's folder when the runbook home holds it, else None (ADR 0462).
+
+    owner None (an Azure DevOps MCP create names only the project) matches the
+    project's folder under any organization.
+    """
+    if owner is None:
+        pattern = os.path.join(glob.escape(runbooks), f"{kind}-*-{glob.escape(_slug(name))}")
+        hits = sorted(p for p in glob.glob(pattern) if os.path.isdir(p))
+        return os.path.basename(hits[0]) if hits else None
+    folder = tracker_folder(kind, owner, name)
+    return folder if os.path.isdir(os.path.join(runbooks, folder)) else None
 
 
 NO_TICKET = ("the run names no ticket: give parent.id (GitHub: parent) or a source "
@@ -372,6 +534,11 @@ def check_run(kind, input_path, command, cwd, home):
         return ["cannot tell the tracker project: set org and project "
                 "(GitHub: owner and repo) in the input file"]
     folder = tracker_folder(kind, owner, name)
+    runbooks, problem = runbook_home(cwd, home)
+    if problem:
+        return [problem]
+    if gated(runbooks, kind, owner, name) is None:
+        return []  # the runbook home does not guard this tracker project (ADR 0462)
 
     tickets = {}  # ticket number -> [(key, type, has_source)]
     for it in plan.get("items") or []:
@@ -387,9 +554,6 @@ def check_run(kind, input_path, command, cwd, home):
     if not tickets:
         return ["the run has no items"]
 
-    runbooks, _ = config_line("Runbooks", cwd, home)
-    if not runbooks or not os.path.isabs(runbooks):
-        return ["no 'Runbooks:' line names an absolute folder, so the Task table cannot be found"]
     maps, maps_base = config_line("Decision maps", cwd, home)
     files = ticket_files(maps, maps_base, cwd, folder)
 
@@ -419,23 +583,71 @@ def check_run(kind, input_path, command, cwd, home):
     return reasons
 
 
+SHELLS = {"Bash": "bash", "PowerShell": "powershell"}
+# MCP tools that create tracker items: GitHub (create_issue, issue_write with method
+# create) and Azure DevOps (wit_create_work_item, wit_add_child_work_items).
+MCP_OPS = "create_issue|issue_write|wit_create_work_item|wit_add_child_work_items"
+MCP_CREATE = re.compile(r"mcp__.+__(" + MCP_OPS + r")")
+MATCHER = "Bash|PowerShell|mcp__.*__(" + MCP_OPS + ")"
+DIRECT_HEAD = ("Tracker gate (ADR 0456, ADR 0462): tracker items are created only through "
+               "ado-create-work-items or github-create-issues (create-backlog.cs / "
+               "create_github_issues.py), so the plan can be checked first - ")
+UNKNOWN_TARGET = ("the gate cannot tell which tracker project the create writes to: name it "
+                  "(gh: --repo <owner>/<repo>; az: --org <url> and --project <name>; REST: the "
+                  "full https://dev.azure.com/<org>/<project>/ URL; MCP: owner and repo, or "
+                  "project), so it can be checked against the runbook home")
+
+
+def mcp_target(op, tool_input):
+    """The tracker project of an MCP create: ("gh", owner, repo) / ("ado", None, project),
+    None when it cannot be told, False when the call creates nothing (issue_write update)."""
+    if not isinstance(tool_input, dict):
+        return None
+    if op == "issue_write" and str(tool_input.get("method") or "create").lower() != "create":
+        return False
+    if op in ("create_issue", "issue_write"):
+        owner, repo = tool_input.get("owner"), tool_input.get("repo")
+        return ("gh", owner, repo) if _known(owner) and _known(repo) else None
+    project = tool_input.get("project")
+    return ("ado", None, project) if _known(project) else None
+
+
+def direct_reason(targets, cwd, home):
+    """The deny reason for direct creates, or None when none of them is guarded."""
+    runbooks, problem = runbook_home(cwd, home)
+    if problem:
+        return DIRECT_HEAD + problem + "."
+    folders = sorted({f for f in (gated(runbooks, *t) for t in targets if t) if f})
+    parts = [f"it writes to {', '.join(folders)}, which the runbook home guards"] if folders else []
+    if any(t is None for t in targets):
+        parts.append(UNKNOWN_TARGET)
+    return DIRECT_HEAD + "; ".join(parts) + "." if parts else None
+
+
 def gate(payload, home):
     """The deny reason for one PreToolUse payload, or None to let it go on."""
-    if payload.get("tool_name") not in ("Bash", "PowerShell"):
+    tool = payload.get("tool_name")
+    cwd = payload.get("cwd") or os.getcwd()
+    mcp = MCP_CREATE.fullmatch(tool) if isinstance(tool, str) else None
+    if mcp:
+        target = mcp_target(mcp.group(1), payload.get("tool_input"))
+        return None if target is False else direct_reason([target], cwd, home)
+    if tool not in SHELLS:
         return None
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if not isinstance(command, str):
         # a Bash / PowerShell payload with no command is a broken delivery (ADR 0458)
         raise ValueError("the payload has no tool_input.command")
-    cwd = payload.get("cwd") or os.getcwd()
-    runs = classify(command)
+    shell = SHELLS[tool]
+    targets = direct_targets(command, shell)
+    if targets:
+        reason = direct_reason(targets, cwd, home)
+        if reason:
+            return reason
+    runs = create_runs(command, shell)
     if not runs:
         return None
-    if runs[0][0] == "direct":
-        return ("Tracker gate (ADR 0456): tracker items are created only through "
-                "ado-create-work-items or github-create-issues (create-backlog.cs / "
-                "create_github_issues.py), so the plan can be checked first.")
     reasons = []
     for kind, input_path in runs:
         reasons += check_run(kind, input_path, command, cwd, home)
@@ -461,7 +673,7 @@ HOOK_NAME = "tracker-gate.py"
 
 def user_entry():
     """The PreToolUse entry --install writes to ~/.claude/settings.json (ADR 0459)."""
-    return {"matcher": "Bash|PowerShell", "hooks": [{
+    return {"matcher": MATCHER, "hooks": [{
         "type": "command",
         "shell": "powershell",
         "command": 'python -I "$env:USERPROFILE\\.claude\\hooks\\tracker-gate.py"',
