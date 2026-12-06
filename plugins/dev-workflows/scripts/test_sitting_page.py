@@ -447,3 +447,41 @@ def test_another_uml_kind_only_warns(tmp_path):
     b["pictures"][0]["here"] = [1]
     errors, warnings = cs.check_text(page(flow="stateDiagram-v2\n  [*] --> A\n", block=b), home=make_home(tmp_path))
     assert errors == [] and has(warnings, "not checked shape by shape")
+
+
+# ---- Task 3: the template ------------------------------------------------------
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def test_the_template_passes_the_check_as_shipped(tmp_path):
+    errors, warnings = cs.check_text(read(TEMPLATE), home=make_home(tmp_path))
+    assert errors == [] and warnings == []
+
+
+def test_the_template_pins_mermaid_and_svg_pan_zoom_on_jsdelivr():
+    t = read(TEMPLATE)
+    assert "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js" in t
+    assert "https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js" in t
+
+
+def test_the_template_waits_for_the_thai_font_and_starts_at_the_left_edge():
+    t = read(TEMPLATE)
+    assert "document.fonts.load('16px \"IBM Plex Sans Thai\"'" in t and "document.fonts.ready" in t
+    assert "zoomAtPoint(14 / 16 / s.realZoom" in t and "panBy({ x: 12 - left" in t
+    assert "mouseWheelZoomEnabled: false" in t and "e.ctrlKey" in t
+
+
+def test_the_template_is_made_up_not_client_data():
+    t = read(TEMPLATE).lower()
+    for word in (r"mg-ai", r"\bips\b", r"\bliam\b", r"remuneration", r"#197", r"mackay"):
+        assert not re.search(word, t), word
+
+
+def test_the_template_writes_no_style_lines_in_its_pictures():
+    sources = re.findall(r'<script type="text/plain" id="(m-[\w-]+)">(.*?)</script>', read(TEMPLATE), re.S)
+    assert [name for name, _ in sources] == ["m-f1", "m-c1"]
+    for name, src in sources:
+        assert not any(cs.STYLED.match(line) for line in src.splitlines()), name
