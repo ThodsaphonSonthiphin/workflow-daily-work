@@ -1,6 +1,6 @@
 ---
 name: learn-the-business
-description: "Shows the business flow as it is now around the part of a program the user is touching - who does what and hands the work to whom, every line with its source - then asks ONE business question at a time that the picture gives the facts for but not the answer, and walks backward to the business origin. The part is a table, field, flow, rule, role, report or integration. After each answer it reveals the business reason first, then the technical choice it leads to, then the ADR text, then a named thinking trick, every line marked cited / told / general knowledge / assumed. Keeps a note of what was asked outside git. Use when the user says \"ถามเรื่อง business\", \"ถามธุรกิจของงานนี้\", \"ทำไมธุรกิจต้องการแบบนี้ ถามผมหน่อย\", \"learn the business\", \"ask me about the business behind this\", \"quiz me on why the business needs this\"; when someone can build a part but cannot say why the business needs it; when onboarding onto a program's domain. Not for the mechanism of an artifact (asking-to-understand), not for explaining on request (feynman-explain), not for tracing one value to its source with a verdict (why-this-logic)."
+description: "Shows the business flow as it is now around the part of a program the user is touching - who does what and hands the work to whom, every line with its source - then asks ONE business question at a time that the picture gives the facts for but not the answer, and walks backward to the business origin. The part is a table, field, flow, rule, role, report or integration. After each answer it reveals the business reason first, then the technical choice it leads to, then the ADR text, then a named thinking trick, every line marked cited / told / general knowledge / assumed. Keeps a note of what was asked outside git. Where the harness can publish a page, the sitting is shown on a private Sitting page - UML pictures with every fact numbered and marked, checked by a bundled script before each publish - and the person still answers in the chat. Use when the user says \"ถามเรื่อง business\", \"ถามธุรกิจของงานนี้\", \"ทำไมธุรกิจต้องการแบบนี้ ถามผมหน่อย\", \"learn the business\", \"ask me about the business behind this\", \"quiz me on why the business needs this\"; when someone can build a part but cannot say why the business needs it; when onboarding onto a program's domain. Not for the mechanism of an artifact (asking-to-understand), not for explaining on request (feynman-explain), not for tracing one value to its source with a verdict (why-this-logic)."
 effort: max
 ---
 
@@ -17,8 +17,8 @@ they can only guess at; an explanation that starts at the code ("this flow filte
 field") and never reaches a person, money or a rule; and a tidy business reason no document
 states, which the developer then repeats to the client.
 
-Design decisions are ADRs 0368-0377 and 0389-0391 at the marketplace repo root. This file is
-the procedure.
+Design decisions are ADRs 0368-0377, 0389-0391, 0410 and 0463-0473 at the marketplace repo root.
+This file is the procedure.
 
 ## Never do these
 
@@ -27,8 +27,14 @@ the procedure.
 - **Never** ask two questions in one turn.
 - **Never** write a guess without the mark *assumed* - on the card or on the Business flow.
 - **Never** write a reason on the Business flow. It says what happens; the card says why.
-- **Never** write to the project's repo, a tracker or a live system. The only file this
-  skill writes is the Business note.
+- **Never** write to the project's repo, a tracker or a live system. The only files this
+  skill writes are under `~/.claude/learn-the-business/`: the Business note, the Sitting page
+  file and the saved sources.
+- **Never** publish a Sitting page that `scripts/check-sitting-page.py` has not passed, and
+  never work around a failed check or a denied publish.
+- **Never** change a published Sitting page with a partial edit (`edit_version` in Claude
+  Code): change the page file and republish the whole page.
+- **Never** share a Sitting page. It stays private to the person.
 - **Never** refuse to run because the note is missing or unreadable. Start from nothing.
 
 ## The session
@@ -36,10 +42,12 @@ the procedure.
 ```
   ⓪ START     argument, or what the person is touching - say what you picked
   ① GROUND    search the sources + read the Business note   (no question before this)
-  ② SHOW      the Business flow as it is now, the part marked "you are here"
+  ② SHOW      the Business flow as it is now, the part marked "you are here" -
+              on the Sitting page where there is one: build, check, publish
   ③ ASK       one question the flow gives the facts for, then stop
   ④ RECEIVE   class of the answer picks the move; a system answer is pushed once
-  ⑤ REVEAL    the card: business, technical, ADR, thinking trick - every line marked
+  ⑤ REVEAL    the card: business, technical, ADR, thinking trick - every line marked;
+              with a page, the card goes on it and the chat gets one verdict line
   ⑥ NOTE      one row to the Business note, right away
   ⑦ BACK      one step backward, to ③ - until a Business origin or five questions
   ⑧ CLOSE     the fixed closing block
@@ -127,13 +135,101 @@ flow ธุรกิจตอนนี้ - <the work this is, in one line>
   close a gap with a tidy step.
 - **What happens, never why.** No reason, no cost, no "so that" on any line. Those are the
   card's, and the person must reach them by thinking.
-- **Plain text lines**, as above - not a diagram language. The flow is read in the chat, and
-  it must look the same in every harness.
+- **With no page, plain text lines**, as above - not a diagram language. The flow is read in
+  the chat, and it must look the same in every harness. **With a page**, the flow is a UML
+  picture on it instead (*The Sitting page*, below), and every other rule of this list still
+  holds: a person per partition, what happens and never why, a mark on every fact, `?` for a
+  step no source states (ADR 0390 as amended, ADR 0467).
 - **Once per sitting.** A later question repeats only the one line it is about, with `▶`.
   When the Backward chain steps to a part that is not on the flow, add its line and show the
   flow again.
 - Fewer than three lines have a source: show the lines there are, say
   `เอกสารบอก flow ได้แค่นี้`, and still ask.
+
+## The Sitting page
+
+Where your harness can publish a page (in Claude Code: the `claude-artifacts` server's
+`publish_version`), the sitting is shown on one **Sitting page**: its Business flow, then each
+question and card in order, republished to the same page as the sitting goes on. The person
+answers in the chat. Where your harness cannot publish, skip this section: the chat carries
+everything, as the steps describe (ADRs 0463-0465).
+
+### Before the first publish of a sitting - the gate must be installed (Claude Code)
+
+```powershell
+python -I -c "import json,os,sys; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=json.dumps(s.get('hooks',{})); p=[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]=='dev-workflows']; sys.exit(0 if ('sitting-page-gate.py' in h or p) and not s.get('disableAllHooks') else 1)"
+```
+
+Exit 0: go on. Any other exit: say "The Sitting page gate is not installed: run
+`scripts/install-sitting-page-gate.ps1` from the workflow-daily-work repository, then restart
+Claude Code. This sitting runs in the chat." - and run the sitting with no page.
+
+### Build it
+
+1. Copy `references/sitting-page.html` to
+   `~/.claude/learn-the-business/pages/<project>-<yyyy-mm-dd>-<part>.html`. "continue" opens
+   the same file.
+2. Replace the example: the header; the flow's Mermaid source (`m-f1`); the `sitting` block;
+   the question (`q1`). Delete the example card until the first answer.
+3. The picture (ADR 0467): an activity diagram - `flowchart LR`, one `subgraph` per person - or
+   a sequence diagram - `sequenceDiagram`, one participant per person. Another UML diagram only
+   when neither carries the fact, with one line on the page saying why. At most seven
+   partitions or participants; three to seven steps, as the plain flow.
+4. Write the Mermaid in the template's forms, one per line: a node `s1("① action")`, the start
+   `st((" ")):::start`, the end `en(((" "))):::stop`, an edge `a --> b` or
+   `a -- "⑧ thing handed over" --> b`; in a sequence, `A->>B: ① message`. Every node and every
+   message starts with its number; an arrow gets a number when it carries a fact of its own
+   (ADR 0469). Never write `classDef`, `class`, `style`, `linkStyle` or `rect`: the page draws
+   the mark styles, "you are here" and the card's highlight from the block.
+5. The block: one item per number - `node`, `edge` (`"a->b"`) or `message` (`"A->B"`) - and its
+   marks:
+   - *cited*: `place`, and `evidence`: `path` (relative to the block's `repo`, or `~/...`),
+     `lines` (`12` or `12-18`) and `quote` - a few words copied exactly from those lines;
+   - *told*: `who`, `date`, `text`;
+   - *general knowledge*: `text`;
+   - *assumed*: `text` and `client_question` - the same words as its line under *Questions for
+     the client or BA* in the note. Write that line first.
+   `here` lists the number of the part asked about. The page draws the source list from the
+   block.
+6. A source not on disk - a ticket read through an API, a comment, what a person said - is
+   saved first as text under `~/.claude/learn-the-business/sources/<project>/`, and the cited
+   mark's `evidence` points at the saved copy; `place` keeps its own name (`#151 comment 3`).
+
+### Check, then publish
+
+```
+python scripts/check-sitting-page.py <page file>
+```
+
+`scripts/` is this skill's folder. Fix every `FAIL`: read the source again, or lower the mark
+to *assumed*. Read every `WARN`, and fix it or leave it for a reason you can say. Run it again
+until there is no `FAIL`. Then publish the page file's whole text: the first publish makes the
+page, and every later one republishes the same page, with the version you got back last as its
+base. Never a partial edit.
+
+In Claude Code a hook runs the same check on the publish call and denies a page that fails,
+with no override. A denial is fixed like a `FAIL`, never worked around.
+
+A publish that fails for any other reason: say so in one line. The sitting goes on in the chat,
+and that row's `page` is `-`.
+
+### After each answer
+
+Add the card (`card<k>`, the template's example card) with its picture `c<k>`: the flow's
+Mermaid source again, and in the block `"role": "card"`, `"items_from": "f1"` and `"hl"`: the
+numbers on the reason's path (ADR 0468). Then the next question (`q<k+1>`). Check, publish,
+then write the note row with the page.
+
+### In the chat, with a page (ADR 0464)
+
+```
+<the page's link>
+
+**คำถาม: <the question>**
+```
+
+After the answer, one verdict line (and the push, when the answer describes the system), then
+the next question the same way. The flow, the card and the source list are on the page only.
 
 ## ③ Ask - one business question
 
@@ -180,6 +276,8 @@ no document behind the part, the person cannot know, and a second push is a trap
 
 When the card's business line is *assumed*, the answer gets **no verdict**: write the result
 as `not judged`.
+
+With a page, the chat carries the verdict in one line; the card goes on the page.
 
 ## ⑤ Reveal - the card
 
@@ -241,8 +339,8 @@ inside a repo. Write nothing to any harness memory index.
 # Business note - <project>
 
 ## Asked
-| date | part | kind | result | trick | answer (one line) | mark |
-|---|---|---|---|---|---|---|
+| date | part | kind | result | trick | answer (one line) | mark | page |
+|---|---|---|---|---|---|---|---|
 
 ## Not yet asked
 - <part> - reached from <part>, <date>
@@ -252,6 +350,10 @@ inside a repo. Write nothing to any harness memory index.
 ```
 
 `result` is one of `right`, `half`, `system`, `wrong`, `did not know`, `not judged`.
+
+`page` is the Sitting page's link and then its slug (`https://claude.ai/artifact/<id> <slug>`),
+or `-` when there was no page. An older note gets the column, and `-` on its old rows, when its
+next row is written (ADR 0466).
 
 **Write the row right after the card**, not at the end of the sitting - a sitting the person
 walks out of still leaves its rows. Say the file's full path every time you write.
@@ -336,6 +438,14 @@ flow ธุรกิจตอนนี้ - เจ้าหนี้ (คนท�
 **คำถาม: ถ้าขั้น 4 หยุดทำงานหนึ่งเดือน ขั้นไหนใน flow นี้พังก่อน และคนในขั้นนั้นเสียอะไร?**
 ```
 
+With a page, the chat shows only this, and the flow above is the picture on the page:
+
+```
+https://claude.ai/artifact/<id>
+
+**คำถาม: ถ้าขั้น ④ หยุดทำงานหนึ่งเดือน ขั้นไหนใน flow นี้พังก่อน (บอกเลข) และคนในขั้นนั้นเสียอะไร?**
+```
+
 Answer: *"รายงานจะไม่ถูกส่ง"* - class **describes the system** - push once:
 
 ```
@@ -379,6 +489,10 @@ was shown; the *assumed* line about 7 days goes there with the card.
 - A paraphrased ADR on line ③
 - A row written only at the end of the sitting, or a note path inside a repo
 - A question about a part the platform made
+- A Sitting page published without a passing check, or a denied publish worked around
+- A cited mark with no evidence where the source could be saved
+- A style line (`classDef`, `linkStyle`, `rect`) written into a picture
+- A Sitting page shared, or changed with a partial edit
 
 ## Handoffs
 

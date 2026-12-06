@@ -606,3 +606,28 @@ def test_sequence_bands_cover_told_gk_assumed_and_here_hl(tmp_path):
     assert around("③ gk") == ["rect rgba(138,147,166,0.38)"]
     assert around("④ ? assumed") == ["rect rgba(232,69,44,0.18)"]
     assert around("⑤ here") == ["rect rgba(79,120,220,0.18)", "rect rgba(247,228,99,0.45)"]
+
+
+# ---- Task 6: the skill text ----------------------------------------------------
+
+def skill_text():
+    return read(os.path.join(SKILL, "SKILL.md"))
+
+
+def test_skill_names_the_page_the_check_and_the_gate():
+    s = " ".join(skill_text().split())
+    assert "## The Sitting page" in skill_text()
+    assert "python scripts/check-sitting-page.py <page file>" in s
+    assert "references/sitting-page.html" in s
+    assert "'sitting-page-gate.py' in h" in s and "install-sitting-page-gate.ps1" in s
+    assert "Never** publish a Sitting page that `scripts/check-sitting-page.py` has not passed" in s
+    assert "Never** change a published Sitting page with a partial edit" in s
+    assert "| date | part | kind | result | trick | answer (one line) | mark | page |" in s
+
+
+def test_skill_keeps_its_frontmatter_and_skill_relative_paths():
+    text = skill_text()
+    lines = text.splitlines()
+    assert lines[0] == "---" and lines[1] == "name: learn-the-business"
+    assert "Sitting page" in lines[2]
+    assert "${CLAUDE_PLUGIN_ROOT}" not in text
