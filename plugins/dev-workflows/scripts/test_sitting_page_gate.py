@@ -200,3 +200,12 @@ def test_the_install_script_and_the_sync_step_exist():
     with open(os.path.join(root, "scripts", "sync-personal-skills.ps1"), encoding="utf-8") as fh:
         sync = fh.read()
     assert "install-sitting-page-gate.ps1" in sync
+
+
+def test_a_sitting_id_in_any_attribute_order_or_quotes_reaches_the_check(tmp_path):
+    home = make_home(tmp_path)
+    for tag in ('<script id="sitting" type="application/json">{}</script>',
+                "<script type='application/json' id='sitting'>{}</script>"):
+        p = {"tool_name": TOOL + "publish_version", "tool_input": {"content": "<!DOCTYPE html>" + tag}}
+        reason = run_gate(p, home)
+        assert reason and "no sitting block" in reason
