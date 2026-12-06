@@ -26,6 +26,7 @@ h2{font:700 24px/1.2 "IBM Plex Sans Thai",sans-serif;margin:0 0 14px}
 .fig{position:relative;height:clamp(360px,58vh,560px);background:var(--paper);border-radius:14px;overflow:hidden;color:var(--ink)}
 .fig .stage{position:absolute;inset:0}.fig svg{width:100%;height:100%;display:block}
 .fig pre{margin:0;padding:16px;white-space:pre-wrap;font-size:13px;height:100%;overflow:auto}
+.fig .unchecked{margin:16px;padding:12px 16px;border:2px dashed var(--red);border-radius:10px;background:#ffe2dc;color:#9b2410;font-weight:700}
 .tools{position:absolute;top:10px;right:10px;display:flex;gap:6px;z-index:2}
 .tools button{min-width:44px;height:44px;border:1px solid #c5cbe0;border-radius:10px;background:#fff;color:var(--ink);font:600 18px/1 "Red Hat Text",sans-serif;cursor:pointer}
 .tools button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
@@ -222,12 +223,13 @@ const marksBy = p => Object.fromEntries(itemsOf(p).map(it => [it.n, weakest(it)]
 function styleFlow(src, pic) {
   const mark = marksBy(pic), card = pic.role === 'card';
   const hl = new Set(pic.hl || []), here = new Set(pic.here || []);
-  const lines = src.split('\n'), lit = new Set(), out = [...CLASSDEFS];
+  const lines = src.split('\n'), lit = new Set(), nodeNum = {}, out = [...CLASSDEFS];
   for (const line of lines) {
     const m = NODE.exec(line);
     if (!m || m[3]) continue;
     const n = numOf(m[2]);
     if (!n || !mark[n]) continue;
+    nodeNum[m[1]] = n;
     const state = card ? (hl.has(n) ? 'hl' : 'fade') : (here.has(n) ? 'here' : '');
     if (state !== 'fade') lit.add(m[1]);
     out.push(`class ${m[1]} ${state ? state + cap(CLS[mark[n]]) : CLS[mark[n]]}`);
@@ -236,7 +238,8 @@ function styleFlow(src, pic) {
   for (const line of lines) {
     const m = EDGE.exec(line);
     if (!m) continue;
-    const n = m[2] ? numOf(m[2]) : undefined, k = n && mark[n] ? CLS[mark[n]] : 'cited', d = DASH[k] || '';
+    // ADR 0469: an arrow with no number takes its fact from the number of the node it leaves
+    const n = (m[2] && numOf(m[2])) || nodeNum[m[1]], k = n && mark[n] ? CLS[mark[n]] : 'cited', d = DASH[k] || '';
     let st = null;
     if (card) st = (lit.has(m[1]) && lit.has(m[3]) ? (k === 'gk' ? 'stroke:#8a93a6,stroke-width:4px' : 'stroke:#e8452c,stroke-width:4px' + d) : 'stroke:#c5cbe0,stroke-width:1.5px' + d);
     else if (k === 'gk') st = 'stroke:#8a93a6,stroke-width:2px';
@@ -335,16 +338,23 @@ async function draw(fig, src, id) {
   } catch (err) { plain(fig, src); }
 }
 
-const figs = [...document.querySelectorAll('.fig[data-src]')];
-const srcOf = fig => document.getElementById(fig.dataset.src).textContent.trim();
+const srcOf = id => ((document.getElementById(id) || {}).textContent || '').trim();
 const firstLine = s => s.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('%%')) || '';
-const styled = fig => {
-  const pic = pics[fig.id], s = srcOf(fig), first = firstLine(s);
-  if (!pic) return s;
+const styled = pic => {
+  const s = srcOf(pic.mermaid), first = firstLine(s);
   return /^sequenceDiagram\b/.test(first) ? styleSeq(s, pic) : /^(flowchart|graph)\b/.test(first) ? styleFlow(s, pic) : s;
 };
+// draw what the check reads (ADR 0473): each picture of the block, into the fig with its id, from the source it names
+const jobs = block.pictures.map(pic => ({ fig: document.getElementById(pic.id), pic })).filter(j => j.fig);
+const reached = new Set(jobs.map(j => j.fig));
+const unchecked = fig => {
+  const box = document.createElement('p');
+  box.className = 'unchecked'; box.textContent = 'not in the sitting block - not checked';
+  (fig.querySelector('.stage') || fig).replaceChildren(box);
+};
+[...document.querySelectorAll('.fig[data-src]')].filter(f => !reached.has(f)).forEach(unchecked);
 document.querySelectorAll('ol.src[data-for]').forEach(ol => pics[ol.dataset.for] && sources(ol, pics[ol.dataset.for]));
-const allPlain = () => figs.forEach(f => plain(f, srcOf(f)));
+const allPlain = () => jobs.forEach(j => plain(j.fig, srcOf(j.pic.mermaid)));
 const timer = setTimeout(() => { if (!window.mermaid) allPlain(); }, 10000);
 Promise.all([
   load('https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js'),
@@ -356,7 +366,7 @@ Promise.all([
     themeVariables: { fontFamily: '"IBM Plex Sans Thai","Red Hat Text",sans-serif', fontSize: '16px', lineColor: '#0b1433', clusterBkg: '#f4f6fb', clusterBorder: '#c5cbe0', primaryTextColor: '#0b1433', edgeLabelBackground: '#ffffff' },
     flowchart: { useMaxWidth: false, htmlLabels: true, curve: 'basis', nodeSpacing: 40, rankSpacing: 56 } });
   let k = 0;
-  for (const f of figs) await draw(f, styled(f), 'pic' + (k++));
+  for (const j of jobs) await draw(j.fig, styled(j.pic), 'pic' + (k++));
 }).catch(() => { clearTimeout(timer); allPlain(); });
 }
 </script>

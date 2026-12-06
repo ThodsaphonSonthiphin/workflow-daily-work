@@ -391,7 +391,8 @@ def test_a_card_reuses_the_flow_items(tmp_path):
         b["pictures"].append({"id": "c1", "role": "card", "kind": "activity", "mermaid": "m-c1",
                               "legend": "legend-c1", "items_from": "f1", "hl": [1, 2, 3]})
     p = with_block(page(), add_card)
-    p = p.replace("</body>", '<div class="legend" id="legend-c1"><span>thick red = the reason</span></div>'
+    p = p.replace("</body>", '<div class="fig" id="c1" data-src="m-c1"></div>'
+                  '<div class="legend" id="legend-c1"><span>thick red = the reason</span></div>'
                   '<script type="text/plain" id="m-c1">\n' + FLOW + '</script></body>')
     assert errors_of(p, make_home(tmp_path)) == []
 
@@ -487,6 +488,71 @@ def test_the_template_writes_no_style_lines_in_its_pictures():
         assert not any(cs.STYLED.match(line) for line in src.splitlines()), name
 
 
+# ---- Final fix wave: the check and the page look at the same pictures ------------
+
+SITTING_TAG = '<script type="application/json" id="sitting">'
+
+
+def test_a_fig_not_in_the_block_fails_probe_a(tmp_path):
+    extra = ('<div class="fig" id="c2" data-src="m-c2"></div>\n'
+             '<script type="text/plain" id="m-c2">\nflowchart LR\n  a("a step because of a reason")\n'
+             '  b("another step")\n  a --> b\n</script>\n')
+    bad = swap(read(TEMPLATE), SITTING_TAG, extra + SITTING_TAG)
+    errors, warnings = cs.check_text(bad, home=make_home(tmp_path))
+    assert has(errors, "c2", "drawn", "not in the sitting block")
+    assert has(warnings, "m-c2")
+
+
+def test_a_fig_whose_data_src_is_not_its_pictures_source_fails_probe_b(tmp_path):
+    t = swap(read(TEMPLATE), 'id="f1" data-src="m-f1"', 'id="f1" data-src="m-x"')
+    bad = swap(t, SITTING_TAG, '<script type="text/plain" id="m-x">\nflowchart LR\n'
+                               '  z("① anything at all")\n</script>\n' + SITTING_TAG)
+    assert has(errors_of(bad, make_home(tmp_path)), "f1", "m-x", "m-f1")
+
+
+def test_a_card_left_on_the_page_but_not_in_the_block_fails_probe_c(tmp_path):
+    bad = with_block(read(TEMPLATE), lambda b: b.update(pictures=b["pictures"][:1]))
+    errors, warnings = cs.check_text(bad, home=make_home(tmp_path))
+    assert has(errors, "c1", "drawn", "not in the sitting block")
+    assert has(warnings, "m-c1")
+
+
+def test_a_commented_out_old_source_does_not_shadow_the_real_one_probe_d(tmp_path):
+    t = read(TEMPLATE)
+    old = re.search(r'<script type="text/plain" id="m-f1">.*?</script>', t, re.S).group(0)
+    new = swap(old, "⑤ ? ทำอะไรกับรายการนี้", "⑤ ทำอะไรกับรายการนี้")
+    bad = swap(t, old, "<!--\n" + old + "\n-->\n" + new)
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ⑤", "keeps a '?'")
+
+
+def test_a_commented_out_block_does_not_shadow_the_real_one(tmp_path):
+    t = read(TEMPLATE)
+    old = re.search(r'<script type="application/json" id="sitting">.*?</script>', t, re.S).group(0)
+    bad = swap(t, old, "<!--\n" + old + "\n-->\n" + SITTING_TAG + '{"schema": 2}</script>')
+    assert has(errors_of(bad, make_home(tmp_path)), "schema must be 1")
+
+
+def test_a_block_picture_with_no_fig_fails(tmp_path):
+    bad = swap(page(), '<div class="fig" id="f1" data-src="m-f1"></div>', "")
+    assert has(errors_of(bad, make_home(tmp_path)), "f1", "no fig")
+
+
+def test_a_source_no_picture_names_only_warns(tmp_path):
+    p = page().replace("</body>", '<script type="text/plain" id="m-old">\nflowchart LR\n  a("x")\n</script></body>')
+    errors, warnings = cs.check_text(p, home=make_home(tmp_path))
+    assert errors == [] and has(warnings, "m-old", "not in the sitting block")
+
+
+def test_a_cited_quote_of_only_spaces_fails(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 2)["marks"][0]["evidence"].update(quote="  \n "))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ②", "needs path, lines and quote")
+
+
+def test_an_assumed_client_question_of_only_spaces_fails(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 3)["marks"][0].update(client_question="   "))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ③", "no client_question")
+
+
 # ---- Task 3 fix round: the style logic, run in Node -----------------------------
 
 import shutil
@@ -502,28 +568,61 @@ const document = {
 };
 const api = new Function('document', code + '\\nreturn { styled };')(document);
 const out = {};
-for (const id of Object.keys(input.pictures)) out[id] = api.styled({ id, dataset: { src: input.pictures[id] } });
+for (const id of Object.keys(input.pictures)) {
+  const pic = input.block.pictures.find(p => p.id === id);
+  out[id] = api.styled(Object.assign({}, pic, { mermaid: input.pictures[id] }));
+}
 process.stdout.write(JSON.stringify(out));
 """
+
+# The page's drawing step, with fake figs: which figs it draws from the block, and what
+# the figs it does not reach show.
+DRAW_HARNESS = """
+const fs = require('fs');
+const input = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const figs = input.figs.map(f => ({ id: f.id, dataset: { src: f.src }, shown: null,
+  querySelector() { const fig = this; return { replaceChildren: c => { fig.shown = c.textContent; } }; } }));
+const document = {
+  getElementById: id => id === 'sitting' ? { textContent: JSON.stringify(input.block) }
+    : figs.find(f => f.id === id) || (id in input.sources ? { textContent: input.sources[id] } : null),
+  querySelectorAll: sel => sel === '.fig[data-src]' ? figs : [],
+  createElement: () => ({}),
+};
+const api = new Function('document', code + '\\nreturn { jobs, styled };')(document);
+process.stdout.write(JSON.stringify({
+  drawn: api.jobs.map(j => [j.fig.id, j.pic.mermaid]),
+  shown: Object.fromEntries(figs.filter(f => f.shown !== null).map(f => [f.id, f.shown])),
+}));
+"""
+
+
+def style_js(tmp_path):
+    """The template's inline script up to the drawing step: the style functions, then from
+    srcOf to the source lists (the browser-only helpers in between are left out)."""
+    if not shutil.which("node"):
+        pytest.skip("node is not on PATH")
+    body = re.findall(r"<script>\n\{\n(.*?)\n\}\n</script>", read(TEMPLATE), re.S)[-1]
+    head = body[: body.index("const plain")]
+    figs = body[body.index("const srcOf"): body.index("document.querySelectorAll('ol.src")]
+    path = tmp_path / "style.js"
+    path.write_text(head + "\n" + figs, encoding="utf-8")
+    return path
+
+
+def run_node(tmp_path, harness, data):
+    code = style_js(tmp_path)
+    (tmp_path / "harness.js").write_text(harness, encoding="utf-8")
+    (tmp_path / "input.json").write_text(json.dumps(data), encoding="utf-8")
+    res = subprocess.run(["node", str(tmp_path / "harness.js"), str(code), str(tmp_path / "input.json")],
+                         capture_output=True, text=True, encoding="utf-8")
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout)
 
 
 def run_style(tmp_path, block, sources, pictures):
     """Run the template's inline style functions in Node; return {picture id: styled Mermaid source}."""
-    if not shutil.which("node"):
-        pytest.skip("node is not on PATH")
-    t = read(TEMPLATE)
-    body = re.findall(r"<script>\n\{\n(.*?)\n\}\n</script>", t, re.S)[-1]
-    head = body[: body.index("const plain")]
-    figs = body[body.index("const figs"): body.index("document.querySelectorAll('ol.src")]
-    (tmp_path / "style.js").write_text(head + "\n" + figs, encoding="utf-8")
-    (tmp_path / "harness.js").write_text(HARNESS, encoding="utf-8")
-    (tmp_path / "input.json").write_text(
-        json.dumps({"block": block, "sources": sources, "pictures": pictures}), encoding="utf-8")
-    res = subprocess.run(
-        ["node", str(tmp_path / "harness.js"), str(tmp_path / "style.js"), str(tmp_path / "input.json")],
-        capture_output=True, text=True, encoding="utf-8")
-    assert res.returncode == 0, res.stderr
-    return json.loads(res.stdout)
+    return run_node(tmp_path, HARNESS, {"block": block, "sources": sources, "pictures": pictures})
 
 
 def template_parts():
@@ -606,6 +705,27 @@ def test_sequence_bands_cover_told_gk_assumed_and_here_hl(tmp_path):
     assert around("③ gk") == ["rect rgba(138,147,166,0.38)"]
     assert around("④ ? assumed") == ["rect rgba(232,69,44,0.18)"]
     assert around("⑤ here") == ["rect rgba(79,120,220,0.18)", "rect rgba(247,228,99,0.45)"]
+
+
+def test_an_unnumbered_edge_takes_the_mark_of_the_node_it_leaves(tmp_path):
+    # ADR 0469: an arrow with no number takes its fact from the number of the node it leaves
+    block, sources = template_parts()
+    f1 = lines_of(run_style(tmp_path, block, sources, {"f1": "m-f1"})["f1"])
+    styles = {l.split()[1]: l for l in f1 if l.startswith("linkStyle")}
+    # edges in order: st->s1, s1->s2, s2->s3 (6), s2->s4, s4->s5 (7), s3->en, s5->en
+    assert "6" in styles and "stroke:#e8452c" in styles["6"] and "stroke-dasharray:7 5" in styles["6"]  # s5 --> en: assumed ⑤
+    assert "5" in styles and "stroke:#0b1433" in styles["5"] and "stroke-dasharray:2 4" in styles["5"]  # s3 --> en: told ③
+    for i in ("0", "1", "3"):   # leaving the start node or a cited node: the plain line
+        assert i not in styles, styles.get(i)
+
+
+def test_the_page_draws_from_the_block_and_marks_a_fig_it_does_not_reach(tmp_path):
+    block, sources = template_parts()
+    figs = [{"id": "f1", "src": "m-x"}, {"id": "c1", "src": "m-c1"}, {"id": "c2", "src": "m-c2"}]
+    sources["m-c2"] = "flowchart LR\n  a(\"x\")"
+    out = run_node(tmp_path, DRAW_HARNESS, {"block": block, "sources": sources, "figs": figs})
+    assert out["drawn"] == [["f1", "m-f1"], ["c1", "m-c1"]]   # the source the block names, not data-src
+    assert out["shown"] == {"c2": "not in the sitting block - not checked"}
 
 
 # ---- Task 6: the skill text ----------------------------------------------------
