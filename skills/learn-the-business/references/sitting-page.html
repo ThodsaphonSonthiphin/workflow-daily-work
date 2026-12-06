@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>รอบเรียนธุรกิจ: flow รายงานสายค้าง</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&family=Red+Hat+Display:wght@800&family=Red+Hat+Text:wght@400;600&display=swap" rel="stylesheet">
+<!--
+  learn-the-business Sitting page (ADRs 0463-0473). The look is the mockup confirmed on
+  2026-12-06 (ADR 0472). Replace the example: the header, each picture's Mermaid source, the
+  sitting block, the questions and the cards. Write each Mermaid node, edge or message on its
+  own line, numbered. Never write classDef, class, style, linkStyle or rect: the script at the
+  end draws the mark styles, "you are here", the card's highlight and the source list from the
+  block. Run scripts/check-sitting-page.py on the file before every publish.
+-->
+<style>
+:root{color-scheme:light dark;--bg:#0b1433;--band:#111c45;--paper:light-dark(#ffffff,#f3f5fa);--ink:#0b1433;--on:#eef1fb;--mute:#aab3d1;
+--red:#e8452c;--yel:#f7e463;--teal:#4fc1c6;--grey:#8a93a6;--line:#2a3666}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--on);font:16px/1.6 "Red Hat Text","IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font:800 clamp(30px,4.4vw,48px)/1.08 "Red Hat Display","IBM Plex Sans Thai",sans-serif;margin:0 0 10px;text-wrap:balance}
+h2{font:700 24px/1.2 "IBM Plex Sans Thai",sans-serif;margin:0 0 14px}
+.meta{color:var(--mute);font-size:15px}.meta b{color:var(--on);font-weight:600}
+.fig{position:relative;height:clamp(360px,58vh,560px);background:var(--paper);border-radius:14px;overflow:hidden;color:var(--ink)}
+.fig .stage{position:absolute;inset:0}.fig svg{width:100%;height:100%;display:block}
+.fig pre{margin:0;padding:16px;white-space:pre-wrap;font-size:13px;height:100%;overflow:auto}
+.tools{position:absolute;top:10px;right:10px;display:flex;gap:6px;z-index:2}
+.tools button{min-width:44px;height:44px;border:1px solid #c5cbe0;border-radius:10px;background:#fff;color:var(--ink);font:600 18px/1 "Red Hat Text",sans-serif;cursor:pointer}
+.tools button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:#4a5372;background:#ffffffd9;padding:2px 8px;border-radius:6px}
+.fig.full{position:fixed;inset:0;height:auto;z-index:50;border-radius:0}
+.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;margin-top:22px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+ol.src{margin:0;padding:0;list-style:none}ol.src li{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:4px 8px;padding:9px 0;border-top:1px solid var(--line)}
+.n{font-weight:700;color:var(--yel)}.tag{display:inline-block;font-size:13px;font-weight:600;padding:0 8px;border-radius:6px;margin-right:6px;white-space:nowrap}
+.t-c{background:#e6eaf7;color:var(--ink)}.t-t{background:#e6eaf7;color:var(--ink);outline:2px dotted var(--ink);outline-offset:-2px}.t-g{background:#c9cfdc;color:#2c3448}.t-a{background:#ffe2dc;color:#9b2410;outline:2px dashed var(--red);outline-offset:-2px}
+code{font-size:14px;color:var(--teal);overflow-wrap:anywhere}
+details{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}summary{cursor:pointer;font-weight:600}
+.legend{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center;font-size:15px;margin-top:10px}
+.card .legend{color:var(--ink)}
+.sw{width:46px;height:22px;border-radius:6px;background:#fff;border:2px solid var(--ink)}.sw.d{border-style:dotted}.sw.g{background:#e9ecf2;border-color:var(--grey)}.sw.a{border:2px dashed var(--red)}.sw.h{background:var(--yel)}
+.sw.hl{background:#fff3b0;border:3px solid var(--red)}.sw.f{border-color:#c5cbe0}
+.sw.bt{border:0;background:rgba(79,120,220,0.18)}.sw.bg{border:0;background:rgba(138,147,166,0.38)}.sw.ba{border:0;background:rgba(232,69,44,0.18)}
+.q{margin-top:26px;background:var(--band);border-left:6px solid var(--yel);border-radius:12px;padding:20px 22px}
+.q p{margin:0;font:700 clamp(19px,2.4vw,23px)/1.45 "IBM Plex Sans Thai",sans-serif}
+.card{background:var(--paper);color:var(--ink);border-radius:14px;padding:20px 22px;margin-top:18px}
+.card h3{margin:0 0 6px;font:700 19px/1.3 "IBM Plex Sans Thai",sans-serif}
+.row{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:4px 14px;padding:12px 0;border-top:1px solid #dde2ee}
+.row>b{color:#3a4256}.row .tag{margin-top:4px}.card .fig{height:clamp(320px,48vh,480px);border:1px solid #dde2ee;margin:8px 0}
+.verdict{font-weight:700;color:#3a4256;margin:0 0 6px}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr)}.tools button{min-width:40px;height:40px}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>รอบเรียนธุรกิจ: flow รายงานสายค้าง</h1>
+  <div class="meta"><b>6 ธ.ค. 2026</b> · โปรแกรม example-overdue-callbacks · Business part: flow รายงานสายค้าง (process) - จากไฟล์ที่แก้ค้างอยู่ · ตอบในแชท</div>
+</header>
+
+<main class="band" style="padding-top:0">
+  <h2>flow ธุรกิจตอนนี้ - เจ้าหนี้ (คนที่บริษัทติดเงิน) โทรมาถามเรื่องคดี</h2>
+  <div class="fig" id="f1" data-src="m-f1"><div class="tools"><button data-z="in" aria-label="ซูมเข้า">＋</button><button data-z="out" aria-label="ซูมออก">−</button><button data-z="fit" aria-label="พอดีจอ">⤢</button><button data-z="full" aria-label="เต็มจอ">⛶</button></div><div class="stage"></div><div class="hint">ลากเพื่อเลื่อน · Ctrl + ล้อเมาส์ หรือถ่างสองนิ้ว เพื่อซูม</div></div>
+
+  <div class="cols">
+    <div>
+      <h2>ที่มาของแต่ละเลข</h2>
+      <ol class="src" data-for="f1"></ol>
+    </div>
+    <div>
+      <h2>อ่านภาพนี้อย่างไร</h2>
+      <!-- activity diagram legend; for a sequence diagram use the band legend at the end of this file -->
+      <div class="legend" id="legend-f1"><span class="sw"></span><span>cited - มีเอกสารหรือโค้ดบอก</span><span class="sw d"></span><span>told - มีคนบอก (ชื่อ, วันที่)</span><span class="sw g"></span><span>general knowledge - ธรรมเนียมของวงการ ไม่ใช่ข้อเท็จจริงของโปรเจกต์</span><span class="sw a"></span><span>assumed - เดา มี ? กลายเป็นคำถามสำหรับลูกค้า</span><span class="sw h"></span><span>▶ คุณอยู่ตรงนี้ - ส่วนที่กำลังถาม</span></div>
+      <details><summary>UML ในภาพนี้</summary><p>Activity diagram: ● เริ่ม, ◉ จบ, กล่องมุมมน = การกระทำ, ลูกศร = งานไหลไปขั้นถัดไป, กรอบหนึ่งกรอบ = partition ของหนึ่งคน <b>ต่างจาก UML:</b> partition วาดเป็นกรอบ ไม่ใช่เลนเต็มความกว้าง; ลูกศรที่ไม่มีเลข ข้อเท็จจริงอยู่ในเลขของกล่องต้นทาง</p></details>
+    </div>
+  </div>
+
+  <section class="q" id="q1"><p>คำถามข้อ 1: ถ้าขั้น ④ หยุดทำงานหนึ่งเดือน ขั้นไหนใน flow นี้พังก่อน (บอกเลข) และคนในขั้นนั้นเสียอะไร?</p></section>
+
+  <!-- one card per answered question, added after the answer (ADR 0468) -->
+  <section class="card" id="card1">
+    <h3>การ์ดข้อ 1 - flow รายงานสายค้าง</h3>
+    <p class="verdict">ถูกครึ่งหนึ่ง: คนที่เดือดร้อนคือผู้รับผิดชอบคดี ที่ขาดคือสิ่งที่เขาเสีย</p>
+    <div class="row"><b>① ธุรกิจ</b><div>เจ้าหนี้โทรมาถาม แล้วไม่มีใครโทรกลับ ผู้รับผิดชอบคดีต้องรู้ก่อนที่เจ้าหนี้จะร้องเรียน<br><span class="tag t-c">cited</span>#151 description
+      <div class="fig" id="c1" data-src="m-c1"><div class="tools"><button data-z="in" aria-label="ซูมเข้า">＋</button><button data-z="out" aria-label="ซูมออก">−</button><button data-z="fit" aria-label="พอดีจอ">⤢</button><button data-z="full" aria-label="เต็มจอ">⛶</button></div><div class="stage"></div><div class="hint">เส้นแดงหนา = เส้นทางของเหตุผล</div></div>
+      <div class="legend" id="legend-c1"><span class="sw hl"></span><span>ส่วนของเหตุผล - เส้นหนาคือทางที่เหตุผลเดิน: แดง = เส้นทาง, เทา = general knowledge</span><span class="sw f"></span><span>จาง - ไม่อยู่ในเหตุผลนี้</span><span class="sw a"></span><span>เส้นประและจุดบอกที่มาเหมือนภาพแรก</span></div></div></div>
+    <div class="row"><b>② เทคนิค</b><div>flow จึงรันทุกเช้าวันทำงาน และส่งถึงผู้รับผิดชอบคดี ไม่ใช่ admin <code>flows/overduereport.json:3</code> <span class="tag t-c">cited</span><br>เลข 7 วัน: ไม่มีเอกสารบอกว่าใครกำหนด <span class="tag t-a">assumed</span></div></div>
+    <div class="row"><b>③ ADR</b><div>ไม่มี ADR พูดถึงส่วนนี้</div></div>
+    <div class="row"><b>④ วิธีคิด</b><div>💡 ทริก "หายไปหนึ่งเดือน" - 1. ลบขั้น ④ ออกจาก flow ในหัว 2. ใครรู้ตัวก่อน: ผู้รับผิดชอบคดีที่ ⑤ 3. เขาเสียอะไร: เจ้าหนี้ที่ ① ร้องเรียนก่อนที่เขาจะรู้<br>👉 คำตอบของคุณถึงขั้น 2 ยังไม่ถึงขั้น 3<br>📌 ใช้อีกเมื่อ: เจอรายงานหรืออีเมลอัตโนมัติที่ไม่รู้ว่ามีไว้ให้ใคร</div></div>
+    <div class="row"><b>📝</b><div>จดแล้ว: flow รายงานสายค้าง → <code>~/.claude/learn-the-business/example-overdue-callbacks.md</code></div></div>
+  </section>
+</main>
+
+<!-- the band legend for a sequence diagram (copy into the picture's legend div when it is one):
+<span class="sw"></span><span>cited - ไม่มีแถบ</span><span class="sw bt"></span><span>told - แถบน้ำเงินจาง</span><span class="sw bg"></span><span>general knowledge - แถบเทา</span><span class="sw ba"></span><span>assumed - แถบแดงจาง มี ?</span><span class="sw h"></span><span>▶ คุณอยู่ตรงนี้</span>
+-->
+
+<script type="text/plain" id="m-f1">
+flowchart LR
+  st((" ")):::start
+  subgraph P1["เจ้าหนี้"]
+    s1("① โทรเข้าสำนักงาน<br/>ถามเรื่องคดี")
+  end
+  subgraph P2["พนักงานรับสาย"]
+    s2("② จดสายลงระบบ")
+  end
+  subgraph P3["ระบบ"]
+    s4("④ ส่งรายการสายที่ยังไม่โทรกลับเกิน 7 วัน<br/>ทุกเช้าวันทำงาน<br/>▶ คุณอยู่ตรงนี้")
+  end
+  subgraph P4["ผู้รับผิดชอบคดี"]
+    s3("③ โทรกลับ<br/>แล้วติ๊ก โทรกลับแล้ว")
+    s5("⑤ ? ทำอะไรกับรายการนี้")
+  end
+  en(((" "))):::stop
+  st --> s1
+  s1 --> s2
+  s2 -- "⑥ สายที่จดไว้" --> s3
+  s2 --> s4
+  s4 -- "⑦ ? ส่งถึงทางไหน" --> s5
+  s3 --> en
+  s5 --> en
+</script>
+
+<script type="text/plain" id="m-c1">
+flowchart LR
+  st((" ")):::start
+  subgraph P1["เจ้าหนี้"]
+    s1("① โทรเข้าสำนักงาน<br/>ถามเรื่องคดี")
+  end
+  subgraph P2["พนักงานรับสาย"]
+    s2("② จดสายลงระบบ")
+  end
+  subgraph P3["ระบบ"]
+    s4("④ ส่งรายการสายที่ยังไม่โทรกลับเกิน 7 วัน<br/>ทุกเช้าวันทำงาน")
+  end
+  subgraph P4["ผู้รับผิดชอบคดี"]
+    s3("③ โทรกลับ<br/>แล้วติ๊ก โทรกลับแล้ว")
+    s5("⑤ ? ทำอะไรกับรายการนี้")
+  end
+  en(((" "))):::stop
+  st --> s1
+  s1 --> s2
+  s2 -- "⑥ สายที่จดไว้" --> s3
+  s2 --> s4
+  s4 -- "⑦ ? ส่งถึงทางไหน" --> s5
+  s3 --> en
+  s5 --> en
+</script>
+
+<script type="application/json" id="sitting">
+{
+ "schema": 1,
+ "project": "example-overdue-callbacks",
+ "repo": "~/.claude/learn-the-business/example-repo",
+ "note": "~/.claude/learn-the-business/example-overdue-callbacks.md",
+ "pictures": [
+  {"id": "f1", "role": "flow", "kind": "activity", "mermaid": "m-f1", "legend": "legend-f1", "here": [4],
+   "items": [
+    {"n": 1, "node": "s1", "marks": [{"mark": "cited", "place": "#151 description",
+      "evidence": {"path": "~/.claude/learn-the-business/sources/example-overdue-callbacks/151-description.txt", "lines": "1", "quote": "Creditors phone the office"}}]},
+    {"n": 2, "node": "s2", "marks": [{"mark": "cited", "place": "flows/intake.json:8",
+      "evidence": {"path": "flows/intake.json", "lines": "8", "quote": "assignTo: caseOwner"}}]},
+    {"n": 3, "node": "s3", "marks": [{"mark": "told", "who": "Pat (case owner)", "date": "2026-11-20", "text": "ticks Called back after each call"}]},
+    {"n": 4, "node": "s4", "marks": [{"mark": "cited", "place": "flows/overduereport.json:3-4",
+      "evidence": {"path": "flows/overduereport.json", "lines": "3-4", "quote": "\"olderThanDays\": 7"}}]},
+    {"n": 5, "node": "s5", "marks": [{"mark": "assumed", "text": "the case owner calls each creditor back the same day",
+      "client_question": "what does the case owner do with the overdue list"}]},
+    {"n": 6, "edge": "s2->s3", "marks": [{"mark": "general knowledge", "text": "a logged call goes to the person who owns the case"}]},
+    {"n": 7, "edge": "s4->s5", "marks": [{"mark": "assumed", "text": "the list arrives by email",
+      "client_question": "how does the overdue list reach the case owner - email or Teams"}]}
+   ]},
+  {"id": "c1", "role": "card", "kind": "activity", "mermaid": "m-c1", "legend": "legend-c1", "items_from": "f1", "hl": [1, 2, 4, 5]}
+ ]
+}
+</script>
+
+<script>
+{
+const NUM = {};
+for (let n = 1; n <= 50; n++) NUM[String.fromCodePoint(n <= 20 ? 0x2460 + n - 1 : n <= 35 ? 0x3251 + n - 21 : 0x32B1 + n - 36)] = n;
+const circ = n => Object.keys(NUM).find(k => NUM[k] === n) || '#' + n;
+const numOf = s => NUM[[...(s || '').trim()][0]];
+const RANK = { 'cited': 0, 'told': 1, 'general knowledge': 2, 'assumed': 3 };
+const CLS = { 'cited': 'cited', 'told': 'told', 'general knowledge': 'gk', 'assumed': 'assumed' };
+const TAGC = { 'cited': 't-c', 'told': 't-t', 'general knowledge': 't-g', 'assumed': 't-a' };
+const weakest = it => (it.marks || []).map(m => m.mark).reduce((a, b) => RANK[b] > RANK[a] ? b : a, 'cited');
+const NODE = /^\s*([A-Za-z]\w*)\s*[(\[{>]+\s*"(.*?)"\s*[)\]}]+\s*(?::::(start|stop))?\s*$/;
+const EDGE = /^\s*([A-Za-z]\w*)\s+(?:-->|--\s+"([^"]*)"\s+-->)\s+([A-Za-z]\w*)\s*$/;
+const MSG = /^\s*(\w+)\s*(?:->>|-->>|-\)|--\)|-x|--x)\s*[+-]?(\w+)\s*:\s*(.*)$/;
+const DASH = { told: ',stroke-dasharray:2 4', assumed: ',stroke-dasharray:7 5' };
+const BAND = { told: 'rgba(79,120,220,0.18)', gk: 'rgba(138,147,166,0.38)', assumed: 'rgba(232,69,44,0.18)' };
+const HL_BAND = 'rgba(247,228,99,0.45)';
+const cap = s => s[0].toUpperCase() + s.slice(1);
+// one class per state and mark (ADR 0469: the line style says the mark; ADR 0468: the card's highlight)
+const CLASSDEFS = [
+  'classDef cited fill:#ffffff,stroke:#0b1433,stroke-width:2px,color:#0b1433',
+  'classDef told fill:#ffffff,stroke:#0b1433,stroke-width:2px,stroke-dasharray:2 4,color:#0b1433',
+  'classDef gk fill:#e9ecf2,stroke:#8a93a6,stroke-width:2px,color:#2c3448',
+  'classDef assumed fill:#ffffff,stroke:#e8452c,stroke-width:2px,stroke-dasharray:7 5,color:#0b1433',
+  'classDef hereCited fill:#f7e463,stroke:#0b1433,stroke-width:3px,color:#0b1433',
+  'classDef hereTold fill:#f7e463,stroke:#0b1433,stroke-width:3px,stroke-dasharray:2 4,color:#0b1433',
+  'classDef hereGk fill:#f7e463,stroke:#8a93a6,stroke-width:3px,color:#2c3448',
+  'classDef hereAssumed fill:#f7e463,stroke:#e8452c,stroke-width:3px,stroke-dasharray:7 5,color:#0b1433',
+  'classDef hlCited fill:#fff3b0,stroke:#e8452c,stroke-width:3px,color:#0b1433',
+  'classDef hlTold fill:#fff3b0,stroke:#e8452c,stroke-width:3px,stroke-dasharray:2 4,color:#0b1433',
+  'classDef hlGk fill:#e9ecf2,stroke:#e8452c,stroke-width:3px,color:#2c3448',
+  'classDef hlAssumed fill:#fff3b0,stroke:#e8452c,stroke-width:3px,stroke-dasharray:7 5,color:#0b1433',
+  'classDef fadeCited fill:#ffffff,stroke:#c5cbe0,color:#9aa2b8',
+  'classDef fadeTold fill:#ffffff,stroke:#c5cbe0,stroke-dasharray:2 4,color:#9aa2b8',
+  'classDef fadeGk fill:#e9ecf2,stroke:#c5cbe0,color:#9aa2b8',
+  'classDef fadeAssumed fill:#ffffff,stroke:#e8a99c,stroke-dasharray:7 5,color:#9aa2b8',
+  'classDef start fill:#0b1433,stroke:#0b1433',
+  'classDef stop fill:#0b1433,stroke:#0b1433'
+];
+
+const block = JSON.parse(document.getElementById('sitting').textContent);
+const pics = Object.fromEntries(block.pictures.map(p => [p.id, p]));
+const itemsOf = p => (p.items_from ? pics[p.items_from].items : p.items) || [];
+const marksBy = p => Object.fromEntries(itemsOf(p).map(it => [it.n, weakest(it)]));
+
+function styleFlow(src, pic) {
+  const mark = marksBy(pic), card = pic.role === 'card';
+  const hl = new Set(pic.hl || []), here = new Set(pic.here || []);
+  const lines = src.split('\n'), lit = new Set(), out = [...CLASSDEFS];
+  for (const line of lines) {
+    const m = NODE.exec(line);
+    if (!m || m[3]) continue;
+    const n = numOf(m[2]);
+    if (!n || !mark[n]) continue;
+    const state = card ? (hl.has(n) ? 'hl' : 'fade') : (here.has(n) ? 'here' : '');
+    if (state !== 'fade') lit.add(m[1]);
+    out.push(`class ${m[1]} ${state ? state + cap(CLS[mark[n]]) : CLS[mark[n]]}`);
+  }
+  let i = 0;
+  for (const line of lines) {
+    const m = EDGE.exec(line);
+    if (!m) continue;
+    const n = m[2] ? numOf(m[2]) : undefined, k = n && mark[n] ? CLS[mark[n]] : 'cited', d = DASH[k] || '';
+    let st = null;
+    if (card) st = (lit.has(m[1]) && lit.has(m[3]) ? (k === 'gk' ? 'stroke:#8a93a6,stroke-width:4px' : 'stroke:#e8452c,stroke-width:4px' + d) : 'stroke:#c5cbe0,stroke-width:1.5px' + d);
+    else if (k === 'gk') st = 'stroke:#8a93a6,stroke-width:2px';
+    else if (k === 'assumed') st = 'stroke:#e8452c,stroke-width:2px' + d;
+    else if (k === 'told') st = 'stroke:#0b1433,stroke-width:2px' + d;
+    if (st) out.push(`linkStyle ${i} ${st}`);
+    i++;
+  }
+  return src.trimEnd() + '\n  ' + out.join('\n  ');
+}
+
+function styleSeq(src, pic) {
+  const mark = marksBy(pic), hl = new Set(pic.role === 'card' ? pic.hl || [] : pic.here || []), out = [];
+  for (const line of src.split('\n')) {
+    const m = MSG.exec(line), n = m ? numOf(m[3]) : undefined;
+    if (!n || !mark[n]) { out.push(line); continue; }
+    const wraps = [];
+    if (hl.has(n)) wraps.push(HL_BAND);
+    if (BAND[CLS[mark[n]]]) wraps.push(BAND[CLS[mark[n]]]);
+    wraps.forEach(c => out.push('  rect ' + c));
+    out.push(line);
+    wraps.forEach(() => out.push('  end'));
+  }
+  return out.join('\n');
+}
+
+function sources(ol, pic) {
+  for (const it of [...itemsOf(pic)].sort((a, b) => a.n - b.n)) {
+    const li = document.createElement('li'), n = document.createElement('span'), body = document.createElement('span');
+    n.className = 'n'; n.textContent = circ(it.n);
+    for (const m of it.marks || []) {
+      const t = document.createElement('span');
+      t.className = 'tag ' + (TAGC[m.mark] || ''); t.textContent = m.mark;
+      const where = m.mark === 'cited' ? m.place : m.mark === 'told' ? `${m.who}, ${m.date}` + (m.text ? ' - ' + m.text : '') : m.text;
+      body.append(t, document.createTextNode((where || '') + ' '));
+      if (m.mark === 'assumed') body.append(document.createTextNode('→ คำถามสำหรับลูกค้า '));
+    }
+    li.append(n, body); ol.append(li);
+  }
+}
+
+const plain = (fig, src) => { const pre = document.createElement('pre'); pre.textContent = src; fig.querySelector('.stage').replaceChildren(pre); };
+const load = url => new Promise((ok, no) => { const s = document.createElement('script'); s.src = url; s.onload = ok; s.onerror = no; document.body.appendChild(s); });
+
+function zoomable(fig, svg) {
+  svg.removeAttribute('style'); svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%');
+  const pz = svgPanZoom(svg, { zoomEnabled: true, mouseWheelZoomEnabled: false, dblClickZoomEnabled: true, controlIconsEnabled: false, fit: true, center: true, minZoom: 0.3, maxZoom: 8 });
+  const start = () => {
+    pz.resize(); pz.fit(); pz.center();
+    const s = pz.getSizes();
+    if (16 * s.realZoom < 14) {                       // Mermaid draws 16px text; never start below 14px (ADR 0471)
+      const left = (s.width - s.viewBox.width * s.realZoom) / 2;
+      pz.zoomAtPoint(14 / 16 / s.realZoom * pz.getZoom(), { x: left, y: s.height / 2 });
+      pz.panBy({ x: 12 - left, y: 0 });
+    }
+  };
+  start();
+  fig.addEventListener('wheel', e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const r = svg.getBoundingClientRect();
+    pz.zoomAtPointBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, { x: e.clientX - r.left, y: e.clientY - r.top });
+  }, { passive: false });
+  let pinch = 0;
+  fig.addEventListener('touchmove', e => {
+    if (e.touches.length !== 2) { pinch = 0; return; }
+    e.preventDefault();
+    const [a, b] = e.touches, d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    const r = svg.getBoundingClientRect();
+    if (pinch) pz.zoomAtPointBy(d / pinch, { x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top });
+    pinch = d;
+  }, { passive: false });
+  fig.addEventListener('touchend', () => { pinch = 0; });
+  fig.querySelector('.tools').addEventListener('click', e => {
+    const z = e.target.closest('button')?.dataset.z;
+    if (z === 'in') pz.zoomBy(1.25);
+    if (z === 'out') pz.zoomBy(0.8);
+    if (z === 'fit') { pz.resize(); pz.fit(); pz.center(); }
+    if (z === 'full') {
+      const after = () => setTimeout(start, 60);
+      if (document.fullscreenElement) { document.exitFullscreen().then(after, after); return; }
+      const req = fig.requestFullscreen ? fig.requestFullscreen() : Promise.reject();
+      req.then(after, () => { fig.classList.toggle('full'); after(); });
+    }
+  });
+  document.addEventListener('fullscreenchange', () => setTimeout(start, 60));
+  new ResizeObserver(() => { pz.resize(); }).observe(fig);
+}
+
+async function draw(fig, src, id) {
+  try {
+    const { svg } = await mermaid.render(id, src);
+    const stage = fig.querySelector('.stage');
+    stage.innerHTML = svg;
+    zoomable(fig, stage.querySelector('svg'));
+  } catch (err) { plain(fig, src); }
+}
+
+const figs = [...document.querySelectorAll('.fig[data-src]')];
+const srcOf = fig => document.getElementById(fig.dataset.src).textContent.trim();
+const firstLine = s => s.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('%%')) || '';
+const styled = fig => {
+  const pic = pics[fig.id], s = srcOf(fig), first = firstLine(s);
+  if (!pic) return s;
+  return /^sequenceDiagram\b/.test(first) ? styleSeq(s, pic) : /^(flowchart|graph)\b/.test(first) ? styleFlow(s, pic) : s;
+};
+document.querySelectorAll('ol.src[data-for]').forEach(ol => pics[ol.dataset.for] && sources(ol, pics[ol.dataset.for]));
+const allPlain = () => figs.forEach(f => plain(f, srcOf(f)));
+const timer = setTimeout(() => { if (!window.mermaid) allPlain(); }, 10000);
+Promise.all([
+  load('https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js'),
+  load('https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js')
+]).then(async () => {
+  clearTimeout(timer);
+  try { await document.fonts.load('16px "IBM Plex Sans Thai"', 'ก'); await document.fonts.ready; } catch (e) {}
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base',
+    themeVariables: { fontFamily: '"IBM Plex Sans Thai","Red Hat Text",sans-serif', fontSize: '16px', lineColor: '#0b1433', clusterBkg: '#f4f6fb', clusterBorder: '#c5cbe0', primaryTextColor: '#0b1433', edgeLabelBackground: '#ffffff' },
+    flowchart: { useMaxWidth: false, htmlLabels: true, curve: 'basis', nodeSpacing: 40, rankSpacing: 56 } });
+  let k = 0;
+  for (const f of figs) await draw(f, styled(f), 'pic' + (k++));
+}).catch(() => { clearTimeout(timer); allPlain(); });
+}
+</script>
+</body>
+</html>
