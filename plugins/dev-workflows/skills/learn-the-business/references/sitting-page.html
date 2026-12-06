@@ -42,7 +42,7 @@ details{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}summary
 .card .legend{color:var(--ink)}
 .sw{width:46px;height:22px;border-radius:6px;background:#fff;border:2px solid var(--ink)}.sw.d{border-style:dotted}.sw.g{background:#e9ecf2;border-color:var(--grey)}.sw.a{border:2px dashed var(--red)}.sw.h{background:var(--yel)}
 .sw.hl{background:#fff3b0;border:3px solid var(--red)}.sw.f{border-color:#c5cbe0}
-.sw.bt{border:0;background:rgba(11,20,51,0.07)}.sw.bg{border:0;background:rgba(138,147,166,0.22)}.sw.ba{border:0;background:rgba(232,69,44,0.14)}
+.sw.bt{border:0;background:rgba(79,120,220,0.18)}.sw.bg{border:0;background:rgba(138,147,166,0.38)}.sw.ba{border:0;background:rgba(232,69,44,0.18)}
 .q{margin-top:26px;background:var(--band);border-left:6px solid var(--yel);border-radius:12px;padding:20px 22px}
 .q p{margin:0;font:700 clamp(19px,2.4vw,23px)/1.45 "IBM Plex Sans Thai",sans-serif}
 .card{background:var(--paper);color:var(--ink);border-radius:14px;padding:20px 22px;margin-top:18px}
@@ -84,7 +84,7 @@ details{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}summary
     <p class="verdict">ถูกครึ่งหนึ่ง: คนที่เดือดร้อนคือผู้รับผิดชอบคดี ที่ขาดคือสิ่งที่เขาเสีย</p>
     <div class="row"><b>① ธุรกิจ</b><div>เจ้าหนี้โทรมาถาม แล้วไม่มีใครโทรกลับ ผู้รับผิดชอบคดีต้องรู้ก่อนที่เจ้าหนี้จะร้องเรียน<br><span class="tag t-c">cited</span>#151 description
       <div class="fig" id="c1" data-src="m-c1"><div class="tools"><button data-z="in" aria-label="ซูมเข้า">＋</button><button data-z="out" aria-label="ซูมออก">−</button><button data-z="fit" aria-label="พอดีจอ">⤢</button><button data-z="full" aria-label="เต็มจอ">⛶</button></div><div class="stage"></div><div class="hint">เส้นแดงหนา = เส้นทางของเหตุผล</div></div>
-      <div class="legend" id="legend-c1"><span class="sw hl"></span><span>ส่วนของเหตุผล - เส้นแดงหนาคือทางที่เหตุผลเดิน</span><span class="sw f"></span><span>จาง - ไม่อยู่ในเหตุผลนี้</span><span class="sw a"></span><span>เส้นประ จุด และสีเทา ยังบอกที่มาเหมือนภาพแรก</span></div></div></div>
+      <div class="legend" id="legend-c1"><span class="sw hl"></span><span>ส่วนของเหตุผล - เส้นหนาคือทางที่เหตุผลเดิน: แดง = เส้นทาง, เทา = general knowledge</span><span class="sw f"></span><span>จาง - ไม่อยู่ในเหตุผลนี้</span><span class="sw a"></span><span>เส้นประและจุดบอกที่มาเหมือนภาพแรก</span></div></div></div>
     <div class="row"><b>② เทคนิค</b><div>flow จึงรันทุกเช้าวันทำงาน และส่งถึงผู้รับผิดชอบคดี ไม่ใช่ admin <code>flows/overduereport.json:3</code> <span class="tag t-c">cited</span><br>เลข 7 วัน: ไม่มีเอกสารบอกว่าใครกำหนด <span class="tag t-a">assumed</span></div></div>
     <div class="row"><b>③ ADR</b><div>ไม่มี ADR พูดถึงส่วนนี้</div></div>
     <div class="row"><b>④ วิธีคิด</b><div>💡 ทริก "หายไปหนึ่งเดือน" - 1. ลบขั้น ④ ออกจาก flow ในหัว 2. ใครรู้ตัวก่อน: ผู้รับผิดชอบคดีที่ ⑤ 3. เขาเสียอะไร: เจ้าหนี้ที่ ① ร้องเรียนก่อนที่เขาจะรู้<br>👉 คำตอบของคุณถึงขั้น 2 ยังไม่ถึงขั้น 3<br>📌 ใช้อีกเมื่อ: เจอรายงานหรืออีเมลอัตโนมัติที่ไม่รู้ว่ามีไว้ให้ใคร</div></div>
@@ -93,7 +93,7 @@ details{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}summary
 </main>
 
 <!-- the band legend for a sequence diagram (copy into the picture's legend div when it is one):
-<span class="sw bt"></span><span>told - แถบน้ำเงินจาง</span><span class="sw bg"></span><span>general knowledge - แถบเทา</span><span class="sw ba"></span><span>assumed - แถบแดงจาง มี ?</span><span class="sw h"></span><span>▶ คุณอยู่ตรงนี้</span>
+<span class="sw"></span><span>cited - ไม่มีแถบ</span><span class="sw bt"></span><span>told - แถบน้ำเงินจาง</span><span class="sw bg"></span><span>general knowledge - แถบเทา</span><span class="sw ba"></span><span>assumed - แถบแดงจาง มี ?</span><span class="sw h"></span><span>▶ คุณอยู่ตรงนี้</span>
 -->
 
 <script type="text/plain" id="m-f1">
@@ -189,7 +189,7 @@ const NODE = /^\s*([A-Za-z]\w*)\s*[(\[{>]+\s*"(.*?)"\s*[)\]}]+\s*(?::::(start|st
 const EDGE = /^\s*([A-Za-z]\w*)\s+(?:-->|--\s+"([^"]*)"\s+-->)\s+([A-Za-z]\w*)\s*$/;
 const MSG = /^\s*(\w+)\s*(?:->>|-->>|-\)|--\)|-x|--x)\s*[+-]?(\w+)\s*:\s*(.*)$/;
 const DASH = { told: ',stroke-dasharray:2 4', assumed: ',stroke-dasharray:7 5' };
-const BAND = { told: 'rgba(11,20,51,0.07)', gk: 'rgba(138,147,166,0.22)', assumed: 'rgba(232,69,44,0.14)' };
+const BAND = { told: 'rgba(79,120,220,0.18)', gk: 'rgba(138,147,166,0.38)', assumed: 'rgba(232,69,44,0.18)' };
 const HL_BAND = 'rgba(247,228,99,0.45)';
 const cap = s => s[0].toUpperCase() + s.slice(1);
 // one class per state and mark (ADR 0469: the line style says the mark; ADR 0468: the card's highlight)
@@ -208,7 +208,7 @@ const CLASSDEFS = [
   'classDef hlAssumed fill:#fff3b0,stroke:#e8452c,stroke-width:3px,stroke-dasharray:7 5,color:#0b1433',
   'classDef fadeCited fill:#ffffff,stroke:#c5cbe0,color:#9aa2b8',
   'classDef fadeTold fill:#ffffff,stroke:#c5cbe0,stroke-dasharray:2 4,color:#9aa2b8',
-  'classDef fadeGk fill:#f4f6fb,stroke:#c5cbe0,color:#9aa2b8',
+  'classDef fadeGk fill:#e9ecf2,stroke:#c5cbe0,color:#9aa2b8',
   'classDef fadeAssumed fill:#ffffff,stroke:#e8a99c,stroke-dasharray:7 5,color:#9aa2b8',
   'classDef start fill:#0b1433,stroke:#0b1433',
   'classDef stop fill:#0b1433,stroke:#0b1433'
@@ -238,7 +238,7 @@ function styleFlow(src, pic) {
     if (!m) continue;
     const n = m[2] ? numOf(m[2]) : undefined, k = n && mark[n] ? CLS[mark[n]] : 'cited', d = DASH[k] || '';
     let st = null;
-    if (card) st = (lit.has(m[1]) && lit.has(m[3]) ? 'stroke:#e8452c,stroke-width:4px' : 'stroke:#c5cbe0,stroke-width:1.5px') + d;
+    if (card) st = (lit.has(m[1]) && lit.has(m[3]) ? (k === 'gk' ? 'stroke:#8a93a6,stroke-width:4px' : 'stroke:#e8452c,stroke-width:4px' + d) : 'stroke:#c5cbe0,stroke-width:1.5px' + d);
     else if (k === 'gk') st = 'stroke:#8a93a6,stroke-width:2px';
     else if (k === 'assumed') st = 'stroke:#e8452c,stroke-width:2px' + d;
     else if (k === 'told') st = 'stroke:#0b1433,stroke-width:2px' + d;
@@ -337,10 +337,11 @@ async function draw(fig, src, id) {
 
 const figs = [...document.querySelectorAll('.fig[data-src]')];
 const srcOf = fig => document.getElementById(fig.dataset.src).textContent.trim();
+const firstLine = s => s.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('%%')) || '';
 const styled = fig => {
-  const pic = pics[fig.id], s = srcOf(fig);
+  const pic = pics[fig.id], s = srcOf(fig), first = firstLine(s);
   if (!pic) return s;
-  return /^sequenceDiagram/.test(s) ? styleSeq(s, pic) : /^(flowchart|graph)\b/.test(s) ? styleFlow(s, pic) : s;
+  return /^sequenceDiagram\b/.test(first) ? styleSeq(s, pic) : /^(flowchart|graph)\b/.test(first) ? styleFlow(s, pic) : s;
 };
 document.querySelectorAll('ol.src[data-for]').forEach(ol => pics[ol.dataset.for] && sources(ol, pics[ol.dataset.for]));
 const allPlain = () => figs.forEach(f => plain(f, srcOf(f)));

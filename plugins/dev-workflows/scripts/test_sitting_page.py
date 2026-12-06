@@ -485,3 +485,124 @@ def test_the_template_writes_no_style_lines_in_its_pictures():
     assert [name for name, _ in sources] == ["m-f1", "m-c1"]
     for name, src in sources:
         assert not any(cs.STYLED.match(line) for line in src.splitlines()), name
+
+
+# ---- Task 3 fix round: the style logic, run in Node -----------------------------
+
+import shutil
+import pytest
+
+HARNESS = """
+const fs = require('fs');
+const input = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const code = fs.readFileSync(process.argv[2], 'utf8');
+const document = {
+  getElementById: id => ({ textContent: id === 'sitting' ? JSON.stringify(input.block) : input.sources[id] }),
+  querySelectorAll: () => [],
+};
+const api = new Function('document', code + '\\nreturn { styled };')(document);
+const out = {};
+for (const id of Object.keys(input.pictures)) out[id] = api.styled({ id, dataset: { src: input.pictures[id] } });
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def run_style(tmp_path, block, sources, pictures):
+    """Run the template's inline style functions in Node; return {picture id: styled Mermaid source}."""
+    if not shutil.which("node"):
+        pytest.skip("node is not on PATH")
+    t = read(TEMPLATE)
+    body = re.findall(r"<script>\n\{\n(.*?)\n\}\n</script>", t, re.S)[-1]
+    head = body[: body.index("const plain")]
+    figs = body[body.index("const figs"): body.index("document.querySelectorAll('ol.src")]
+    (tmp_path / "style.js").write_text(head + "\n" + figs, encoding="utf-8")
+    (tmp_path / "harness.js").write_text(HARNESS, encoding="utf-8")
+    (tmp_path / "input.json").write_text(
+        json.dumps({"block": block, "sources": sources, "pictures": pictures}), encoding="utf-8")
+    res = subprocess.run(
+        ["node", str(tmp_path / "harness.js"), str(tmp_path / "style.js"), str(tmp_path / "input.json")],
+        capture_output=True, text=True, encoding="utf-8")
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout)
+
+
+def template_parts():
+    t = read(TEMPLATE)
+    block = json.loads(re.search(r'<script type="application/json" id="sitting">(.*?)</script>', t, re.S).group(1))
+    sources = dict(re.findall(r'<script type="text/plain" id="(m-[\w-]+)">(.*?)</script>', t, re.S))
+    return block, {k: v.strip() for k, v in sources.items()}
+
+
+def lines_of(styled):
+    return [l.strip() for l in styled.splitlines()]
+
+
+def test_style_logic_on_the_templates_own_flow_and_card(tmp_path):
+    block, sources = template_parts()
+    out = run_style(tmp_path, block, sources, {"f1": "m-f1", "c1": "m-c1"})
+    f1 = lines_of(out["f1"])
+    for want in ("class s4 hereCited", "class s3 told", "class s5 assumed", "class s1 cited", "class s2 cited"):
+        assert want in f1, want
+    # edges in order: st->s1, s1->s2, s2->s3 (6), s2->s4, s4->s5 (7), s3->en, s5->en
+    assert any(l.startswith("linkStyle 2 stroke:#8a93a6") for l in f1)
+    assert any(l.startswith("linkStyle 4 stroke:#e8452c") and "stroke-dasharray:7 5" in l for l in f1)
+    c1 = lines_of(out["c1"])
+    for want in ("class s1 hlCited", "class s2 hlCited", "class s4 hlCited", "class s5 hlAssumed", "class s3 fadeTold"):
+        assert want in c1, want
+    thick = {l.split()[1]: l for l in c1 if l.startswith("linkStyle")}
+    for i in ("1", "3"):   # s1->s2, s2->s4 on the path
+        assert "stroke:#e8452c,stroke-width:4px" in thick[i]
+    assert "stroke:#e8452c,stroke-width:4px" in thick["4"] and "stroke-dasharray:7 5" in thick["4"]
+    for i in ("0", "2", "5", "6"):   # off the path: pale
+        assert "stroke:#c5cbe0" in thick[i], i
+
+
+def test_a_general_knowledge_edge_on_a_cards_path_is_thick_grey(tmp_path):
+    src = "flowchart LR\n  a(\"① x\")\n  b(\"② y\")\n  c(\"③ z\")\n  a -- \"④ gk\" --> b\n  b --> c"
+    items = [
+        {"n": 1, "node": "a", "marks": [{"mark": "cited"}]},
+        {"n": 2, "node": "b", "marks": [{"mark": "cited"}]},
+        {"n": 3, "node": "c", "marks": [{"mark": "cited"}]},
+        {"n": 4, "edge": "a->b", "marks": [{"mark": "general knowledge"}]},
+    ]
+    block = {"pictures": [{"id": "x", "items": items},
+                          {"id": "k", "role": "card", "items_from": "x", "hl": [1, 2]}]}
+    out = lines_of(run_style(tmp_path, block, {"m-k": src}, {"k": "m-k"})["k"])
+    assert "linkStyle 0 stroke:#8a93a6,stroke-width:4px" in out
+    assert any(l.startswith("linkStyle 1 stroke:#c5cbe0") for l in out)   # b->c leaves the path
+    # off the path, a gk edge stays pale
+    block["pictures"][1]["hl"] = [1]
+    out = lines_of(run_style(tmp_path, block, {"m-k": src}, {"k": "m-k"})["k"])
+    assert any(l.startswith("linkStyle 0 stroke:#c5cbe0") for l in out)
+
+
+def test_a_picture_that_starts_with_a_comment_line_is_still_styled(tmp_path):
+    block, sources = template_parts()
+    sources["m-f1"] = "%% a note before the keyword\n\n" + sources["m-f1"]
+    out = lines_of(run_style(tmp_path, block, sources, {"f1": "m-f1"})["f1"])
+    assert "class s4 hereCited" in out and any(l.startswith("linkStyle 4") for l in out)
+
+
+def test_sequence_bands_cover_told_gk_assumed_and_here_hl(tmp_path):
+    src = ("sequenceDiagram\n  A->>B: ① cited message\n  B->>A: ② told message\n"
+           "  A->>B: ③ gk message\n  B->>A: ④ ? assumed message\n  A->>B: ⑤ here and told")
+    items = [
+        {"n": 1, "marks": [{"mark": "cited"}]}, {"n": 2, "marks": [{"mark": "told"}]},
+        {"n": 3, "marks": [{"mark": "general knowledge"}]}, {"n": 4, "marks": [{"mark": "assumed"}]},
+        {"n": 5, "marks": [{"mark": "told"}]},
+    ]
+    block = {"pictures": [{"id": "s", "role": "flow", "items": items, "here": [5]}]}
+    out = lines_of(run_style(tmp_path, block, {"m-s": src}, {"s": "m-s"})["s"])
+    assert sum(l.startswith("rect ") for l in out) == sum(l == "end" for l in out) == 5
+    def around(msg):
+        i = next(k for k, l in enumerate(out) if msg in l)
+        before = []
+        k = i - 1
+        while k >= 0 and out[k].startswith("rect "):
+            before.append(out[k]); k -= 1
+        return before
+    assert around("① cited") == []
+    assert around("② told") == ["rect rgba(79,120,220,0.18)"]
+    assert around("③ gk") == ["rect rgba(138,147,166,0.38)"]
+    assert around("④ ? assumed") == ["rect rgba(232,69,44,0.18)"]
+    assert around("⑤ here") == ["rect rgba(79,120,220,0.18)", "rect rgba(247,228,99,0.45)"]
