@@ -220,14 +220,88 @@ def test_here_names_a_number_with_no_item(tmp_path):
     assert has(errors_of(bad, make_home(tmp_path)), "'here' names ⑨")
 
 
-def test_cli_exit_codes(tmp_path):
-    good = tmp_path / "good.html"
-    good.write_text("<html></html>", encoding="utf-8")
+def run_cli(*args):
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    r = subprocess.run([sys.executable, "-I", CHECK, str(good)], capture_output=True, text=True, encoding="utf-8", env=env)
+    return subprocess.run([sys.executable, "-I", CHECK, *map(str, args)], capture_output=True, text=True,
+                          encoding="utf-8", env=env)
+
+
+def gk_block(role_text="x"):
+    """A block that needs no ~ path and no note: general-knowledge marks only."""
+    b = json.loads(json.dumps(BLOCK))
+    b.pop("repo")
+    b.pop("note")
+    b["pictures"][0]["items"] = [
+        {"n": i, "node": f"s{i}", "marks": [{"mark": "general knowledge", "text": role_text}]} for i in (1, 2, 3)]
+    b["pictures"][0]["items"].append(
+        {"n": 4, "edge": "s2->s3", "marks": [{"mark": "general knowledge", "text": role_text}]})
+    return b
+
+
+def test_cli_exit_codes(tmp_path):
+    no_block = tmp_path / "no_block.html"
+    no_block.write_text("<html></html>", encoding="utf-8")
+    r = run_cli(no_block)
     assert r.returncode == 1 and "FAIL" in r.stdout
-    r = subprocess.run([sys.executable, "-I", CHECK, str(tmp_path / "missing.html")], capture_output=True, text=True, encoding="utf-8", env=env)
-    assert r.returncode == 2
+    assert run_cli(tmp_path / "missing.html").returncode == 2
+    assert run_cli().returncode == 2
+    assert run_cli(no_block, no_block).returncode == 2
+
+
+def test_cli_passing_page_exits_0(tmp_path):
+    ok = tmp_path / "ok.html"
+    ok.write_text(page(block=gk_block()), encoding="utf-8")
+    r = run_cli(ok)
+    assert r.returncode == 0 and "no issues" in r.stdout
+
+
+def test_cli_warnings_only_exits_0(tmp_path):
+    warn = tmp_path / "warn.html"
+    warn.write_text(page(flow=FLOW.replace("② ส่งรายการสายค้าง", "② ส่งรายการสายค้าง เพื่อให้โทรกลับ"),
+                         block=gk_block()), encoding="utf-8")
+    r = run_cli(warn)
+    assert r.returncode == 0 and "WARN" in r.stdout and "FAIL" not in r.stdout
+
+
+def test_cli_page_not_utf8_exits_2(tmp_path):
+    bad = tmp_path / "latin.html"
+    bad.write_bytes(b"<html>\xff\xfe caf\xe9</html>")
+    r = run_cli(bad)
+    assert r.returncode == 2 and "cannot read" in r.stdout
+
+
+def test_here_not_a_list_fails(tmp_path):
+    bad = with_block(page(), lambda b: b["pictures"][0].update(here=2))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1", "'here' must be a list of numbers")
+
+
+def test_marks_a_string_fails(tmp_path):
+    bad = with_block(page(), lambda b: b["pictures"][0]["items"][0].update(marks="assumed"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 \u2460", "'marks' must be a list")
+
+
+def test_a_picture_that_is_a_string_fails(tmp_path):
+    bad = with_block(page(), lambda b: b.update(pictures=["f1"]))
+    assert has(errors_of(bad, make_home(tmp_path)), "must be an object")
+
+
+def test_items_not_a_list_fails(tmp_path):
+    bad = with_block(page(), lambda b: b["pictures"][0].update(items="none"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1", "'items' must be a list")
+
+
+def test_evidence_not_an_object_fails(tmp_path):
+    bad = with_block(page(), lambda b: b["pictures"][0]["items"][1]["marks"][0].update(evidence="x"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 \u2461", "'evidence' must be an object")
+
+
+def test_a_note_that_is_not_utf8_fails_naming_the_note(tmp_path):
+    home = make_home(tmp_path)
+    note = tmp_path / ".claude" / "learn-the-business" / "example-overdue-callbacks.md"
+    note.write_bytes(b"# Note \xff\xfe\n## Questions for the client or BA\n- caf\xe9\n")
+    errs = errors_of(page(), home)
+    assert has(errs, "f1", "example-overdue-callbacks.md", "is not UTF-8")
+
 
 # ---- Task 2: marks, quotes, questions, legend, warnings, sequence ------------
 

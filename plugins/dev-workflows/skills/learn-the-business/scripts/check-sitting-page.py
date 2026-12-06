@@ -171,7 +171,7 @@ def drawn_numbers(src, pid, errors, warnings):
 
 class Note:
     def __init__(self, path):
-        self.path, self._text = path, None
+        self.path, self._text, self.undecodable = path, None, False
 
     def questions(self):
         if self._text is None:
@@ -180,6 +180,8 @@ class Note:
                     self._text = fh.read()
             except OSError:
                 self._text = ""
+            except UnicodeDecodeError:
+                self._text, self.undecodable = "", True
         i = self._text.find(QUESTIONS)
         if i < 0:
             return None
@@ -243,7 +245,9 @@ def check_marks(pid, it, base, home, note, errors, warnings):
                 errors.append(f"{pid} {c(n)}: assumed with no client_question - every guess becomes a question for the client")
                 continue
             found = note.questions() if note else None
-            if found is None:
+            if note and note.undecodable:
+                errors.append(f"{pid} {c(n)}: the note {note.path} is not UTF-8 - save it as UTF-8")
+            elif found is None:
                 errors.append(f"{pid} {c(n)}: the note has no '{QUESTIONS}' section"
                               + (f" ({note.path})" if note else " (the block names no note)"))
             elif collapse(q) not in found:
@@ -298,6 +302,42 @@ def check_picture(pic, items, page, errors, warnings):
             errors.append(f"{pid}: numbers skip {', '.join(c(n) for n in missing)} - number them 1, 2, 3 without gaps")
 
 
+def shape_errors(pictures):
+    """Wrong types in the block, as FAIL lines - so the checks below never crash on them."""
+    errors = []
+    for k, pic in enumerate(pictures, 1):
+        if not isinstance(pic, dict):
+            errors.append(f"picture {k} of the block must be an object - copy the template's form")
+            continue
+        pid = pic.get("id")
+        if not isinstance(pid, str) or not pid:
+            errors.append(f"picture {k} of the block needs an id (a string) - copy the template's form")
+            pid = f"picture {k}"
+        if "items_from" in pic and not isinstance(pic["items_from"], str):
+            errors.append(f"{pid}: 'items_from' must be a picture id - copy the template's form")
+        for key in ("here", "hl"):
+            v = pic.get(key)
+            if v is not None and not (isinstance(v, list) and all(isinstance(x, int) and not isinstance(x, bool) for x in v)):
+                errors.append(f"{pid}: '{key}' must be a list of numbers - copy the template's form")
+        items = pic.get("items")
+        if items is None:
+            continue
+        if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+            errors.append(f"{pid}: 'items' must be a list of objects - copy the template's form")
+            continue
+        for it in items:
+            marks = it.get("marks")
+            if marks is None:
+                continue
+            if not isinstance(marks, list) or not all(isinstance(m, dict) for m in marks):
+                errors.append(f"{pid} {c(it.get('n'))}: 'marks' must be a list of objects - copy the template's form")
+                continue
+            for m in marks:
+                if "evidence" in m and not isinstance(m["evidence"], dict):
+                    errors.append(f"{pid} {c(it.get('n'))}: 'evidence' must be an object with path, lines and quote")
+    return errors
+
+
 def check_text(page, home=None):
     """(errors, warnings) for one Sitting page's HTML text."""
     home = home or os.path.expanduser("~")
@@ -314,6 +354,11 @@ def check_text(page, home=None):
     pictures = block.get("pictures") or []
     if not pictures:
         return ["the sitting block has no pictures"], []
+    if not isinstance(pictures, list):
+        return ["the sitting block's 'pictures' must be a list - copy the template's form"], []
+    bad = shape_errors(pictures)
+    if bad:
+        return bad, []
     base = resolve(block["repo"], "", home) if block.get("repo") else None
     note = Note(resolve(block["note"], "", home)) if block.get("note") else None
     by_id = {p.get("id"): p for p in pictures if isinstance(p, dict)}
@@ -341,7 +386,7 @@ def main(argv):
     try:
         with open(argv[0], encoding="utf-8") as fh:
             page = fh.read()
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         print(f"cannot read {argv[0]}: {e}")
         return 2
     errors, warnings = check_text(page)
