@@ -152,3 +152,16 @@ if ($PersonalSkills -ne $defaultPersonal) {
     Write-Host "WARNING: the tracker gate was not installed: $($_.Exception.Message). Run scripts/install-tracker-gate.ps1." -ForegroundColor Yellow
   }
 }
+
+# 6. The Sitting page gate travels with learn-the-business (ADR 0473), installed the same way.
+if ($PersonalSkills -ne $defaultPersonal) {
+  Write-Host "${tag}skipped the Sitting page gate (custom -PersonalSkills: $PersonalSkills)"
+} elseif ($DryRun) {
+  Write-Host "${tag}would install the Sitting page gate (scripts/install-sitting-page-gate.ps1)"
+} else {
+  try {
+    & (Join-Path $PSScriptRoot 'install-sitting-page-gate.ps1')
+  } catch {
+    Write-Host "WARNING: the Sitting page gate was not installed: $($_.Exception.Message). Run scripts/install-sitting-page-gate.ps1." -ForegroundColor Yellow
+  }
+}

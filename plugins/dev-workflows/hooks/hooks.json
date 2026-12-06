@@ -22,6 +22,17 @@
             "onFailure": "block"
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*__(publish_version|publish_files|edit_version)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/sitting-page-gate.py\" 2>/dev/null || python -I \"${CLAUDE_PLUGIN_ROOT}/hooks/sitting-page-gate.py\"",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
       }
     ]
   }

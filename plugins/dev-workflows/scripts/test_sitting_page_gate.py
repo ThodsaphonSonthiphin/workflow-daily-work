@@ -134,3 +134,69 @@ def test_the_hook_is_silent_on_a_good_page(tmp_path):
 def test_the_hook_fails_closed_on_no_payload(tmp_path):
     code, out = hook(b"", make_home(tmp_path))
     assert code == 0 and json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+# ---- Task 5: install --------------------------------------------------------------
+
+def _install(home):
+    env = dict(os.environ, USERPROFILE=str(home), HOME=str(home), PYTHONIOENCODING="utf-8")
+    r = subprocess.run([sys.executable, "-I", HOOK, "--install"], capture_output=True, text=True, encoding="utf-8", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+
+
+def _entries(settings):
+    return [e for e in settings["hooks"]["PreToolUse"] if gate_mod.is_gate_entry(e)]
+
+
+def test_install_copies_the_hook_and_the_check_and_adds_one_entry(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    s = _install(tmp_path)
+    assert (tmp_path / ".claude" / "hooks" / "sitting-page-gate.py").exists()
+    assert (tmp_path / ".claude" / "hooks" / "check-sitting-page.py").exists()
+    assert _entries(s) == [gate_mod.user_entry()]
+    hook = gate_mod.user_entry()["hooks"][0]
+    assert gate_mod.user_entry()["matcher"] == "mcp__.*__(publish_version|publish_files|edit_version)"
+    assert hook["command"] == 'python -I "$env:USERPROFILE\\.claude\\hooks\\sitting-page-gate.py"'
+    assert hook["onFailure"] == "block" and hook["shell"] == "powershell" and hook["timeout"] == 30
+
+
+def test_install_twice_keeps_one_entry_and_the_tracker_gate(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    tracker = {"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": "python -I tracker-gate.py"}]}
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps(
+        {"permissions": {"defaultMode": "auto"}, "hooks": {"PreToolUse": [tracker]}}), encoding="utf-8")
+    _install(tmp_path)
+    s = _install(tmp_path)
+    assert s["permissions"] == {"defaultMode": "auto"}
+    assert s["hooks"]["PreToolUse"][0] == tracker
+    assert len(_entries(s)) == 1
+    assert (tmp_path / ".claude" / "settings.json.bak-sitting-page-gate").exists()
+
+
+def test_the_installed_copy_finds_its_check(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    _install(tmp_path)
+    installed = tmp_path / ".claude" / "hooks"
+    assert gate_mod.find_check(str(installed)) == os.path.normpath(str(installed / "check-sitting-page.py"))
+
+
+def test_plugin_hooks_json_registers_both_gates():
+    with open(os.path.join(HOOKS, "hooks.json"), encoding="utf-8") as fh:
+        pre = json.load(fh)["hooks"]["PreToolUse"]
+    assert pre[0]["matcher"] == "Bash|PowerShell"
+    entry = next(e for e in pre if e["matcher"] == gate_mod.MATCHER)
+    h = entry["hooks"][0]
+    assert h["command"] == ('python3 -I "${CLAUDE_PLUGIN_ROOT}/hooks/sitting-page-gate.py" 2>/dev/null || '
+                            'python -I "${CLAUDE_PLUGIN_ROOT}/hooks/sitting-page-gate.py"')
+    assert h["onFailure"] == "block" and h["timeout"] == 30
+
+
+def test_the_install_script_and_the_sync_step_exist():
+    root = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+    with open(os.path.join(root, "scripts", "install-sitting-page-gate.ps1"), encoding="utf-8") as fh:
+        ps1 = fh.read()
+    assert "sitting-page-gate.py" in ps1 and "--install" in ps1
+    with open(os.path.join(root, "scripts", "sync-personal-skills.ps1"), encoding="utf-8") as fh:
+        sync = fh.read()
+    assert "install-sitting-page-gate.ps1" in sync
