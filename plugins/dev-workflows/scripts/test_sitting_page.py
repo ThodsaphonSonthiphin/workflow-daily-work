@@ -228,3 +228,148 @@ def test_cli_exit_codes(tmp_path):
     assert r.returncode == 1 and "FAIL" in r.stdout
     r = subprocess.run([sys.executable, "-I", CHECK, str(tmp_path / "missing.html")], capture_output=True, text=True, encoding="utf-8", env=env)
     assert r.returncode == 2
+
+# ---- Task 2: marks, quotes, questions, legend, warnings, sequence ------------
+
+def item(b, n):
+    return next(i for i in b["pictures"][0]["items"] if i["n"] == n)
+
+
+def test_a_wrong_quote_fails(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 2)["marks"][0]["evidence"].update(quote="olderThanWeeks"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ②", "is not in flows/overduereport.json lines 3-4")
+
+
+def test_lines_past_the_end_fail(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 2)["marks"][0]["evidence"].update(lines="30-40"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ②", "past the end")
+
+
+def test_a_missing_cited_file_fails(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 2)["marks"][0]["evidence"].update(path="flows/nope.json"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ②", "does not exist")
+
+
+def test_bad_lines_text_fails(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 2)["marks"][0]["evidence"].update(lines="3 to 4"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ②", "write one line")
+
+
+def test_a_saved_source_under_home_is_read(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 1)["marks"][0]["evidence"].update(quote="Debtors phone"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ①", "is not in")
+
+
+def test_cited_with_no_evidence_only_warns(tmp_path):
+    p = with_block(page(), lambda b: item(b, 2)["marks"][0].pop("evidence"))
+    errors, warnings = cs.check_text(p, home=make_home(tmp_path))
+    assert errors == [] and has(warnings, "f1 ②", "has no evidence")
+
+
+def test_an_assumed_question_not_in_the_note_fails(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 3)["marks"][0].update(client_question="who reads the list"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ③", "is not under")
+
+
+def test_assumed_with_no_client_question_fails(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 3)["marks"][0].pop("client_question"))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ③", "no client_question")
+
+
+def test_a_note_with_no_questions_section_fails(tmp_path):
+    home = make_home(tmp_path)
+    (tmp_path / ".claude" / "learn-the-business" / "example-overdue-callbacks.md").write_text("# Business note\n", encoding="utf-8")
+    assert has(errors_of(page(), home), "has no '## Questions for the client or BA' section")
+
+
+def test_all_assumed_without_a_question_mark_fails(tmp_path):
+    bad = page(flow=FLOW.replace('s3("③ ? ทำอะไรกับรายการ")', 's3("③ ทำอะไรกับรายการ")'))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ③", "keeps a '?'")
+
+
+def test_told_needs_who_and_date(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 1).update(marks=[{"mark": "told", "text": "x"}]))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ①", "told needs who and date")
+
+
+def test_an_unknown_mark_fails(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 1).update(marks=[{"mark": "guessed"}]))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ①", "is not one of")
+
+
+def test_an_item_with_no_marks_fails(tmp_path):
+    bad = with_block(page(), lambda b: item(b, 1).update(marks=[]))
+    assert has(errors_of(bad, make_home(tmp_path)), "f1 ①", "no mark")
+
+
+def test_an_empty_legend_fails(tmp_path):
+    assert has(errors_of(page(legend="  "), make_home(tmp_path)), "f1", "no legend")
+
+
+def test_a_reason_word_on_the_flow_only_warns(tmp_path):
+    p = page(flow=FLOW.replace("② ส่งรายการสายค้าง", "② ส่งรายการสายค้าง เพื่อให้โทรกลับ"))
+    errors, warnings = cs.check_text(p, home=make_home(tmp_path))
+    assert errors == [] and has(warnings, "f1 ②", "reads like a reason")
+
+
+def test_a_card_reuses_the_flow_items(tmp_path):
+    def add_card(b):
+        b["pictures"].append({"id": "c1", "role": "card", "kind": "activity", "mermaid": "m-c1",
+                              "legend": "legend-c1", "items_from": "f1", "hl": [1, 2, 3]})
+    p = with_block(page(), add_card)
+    p = p.replace("</body>", '<div class="legend" id="legend-c1"><span>thick red = the reason</span></div>'
+                  '<script type="text/plain" id="m-c1">\n' + FLOW + '</script></body>')
+    assert errors_of(p, make_home(tmp_path)) == []
+
+
+def test_a_card_with_a_bad_items_from_fails(tmp_path):
+    def add_card(b):
+        b["pictures"].append({"id": "c1", "role": "card", "mermaid": "m-c1", "legend": "legend-c1", "items_from": "f9"})
+    assert has(errors_of(with_block(page(), add_card), make_home(tmp_path)), "c1", "names no picture")
+
+
+SEQ = """sequenceDiagram
+  participant C as เจ้าหนี้
+  participant S as ระบบ
+  participant O as ผู้รับผิดชอบคดี
+  C->>S: ① โทรเข้า แล้วพนักงานจดสาย
+  S->>O: ② ส่งรายการสายค้างทุกเช้า
+  O-->>C: ③ ? โทรกลับ
+"""
+
+
+def seq_block():
+    b = json.loads(json.dumps(BLOCK))
+    pic = b["pictures"][0]
+    pic["kind"] = "sequence"
+    pic["items"] = [
+        {"n": 1, "message": "C->S", "marks": [{"mark": "general knowledge", "text": "calls are logged"}]},
+        {"n": 2, "message": "S->O", "marks": [{"mark": "cited", "place": "flows/overduereport.json:3-4",
+            "evidence": {"path": "flows/overduereport.json", "lines": "3-4", "quote": "olderThanDays"}}]},
+        {"n": 3, "message": "O->C", "marks": [{"mark": "assumed", "text": "same day",
+            "client_question": "what does the case owner do with the overdue list"}]},
+    ]
+    pic["here"] = [2]
+    return b
+
+
+def test_a_sequence_page_passes(tmp_path):
+    assert errors_of(page(flow=SEQ, block=seq_block()), make_home(tmp_path)) == []
+
+
+def test_a_sequence_message_with_no_number_fails(tmp_path):
+    bad = page(flow=SEQ.replace("① โทรเข้า", "โทรเข้า"), block=seq_block())
+    assert has(errors_of(bad, make_home(tmp_path)), "message C->S has no number")
+
+
+def test_a_rect_in_a_sequence_fails(tmp_path):
+    bad = page(flow=SEQ + "  rect rgba(0,0,0,0.1)\n  end\n", block=seq_block())
+    assert has(errors_of(bad, make_home(tmp_path)), "draws styles")
+
+
+def test_another_uml_kind_only_warns(tmp_path):
+    b = json.loads(json.dumps(BLOCK))
+    b["pictures"][0]["items"] = [{"n": 1, "node": "x", "marks": [{"mark": "general knowledge", "text": "x"}]}]
+    b["pictures"][0]["here"] = [1]
+    errors, warnings = cs.check_text(page(flow="stateDiagram-v2\n  [*] --> A\n", block=b), home=make_home(tmp_path))
+    assert errors == [] and has(warnings, "not checked shape by shape")
