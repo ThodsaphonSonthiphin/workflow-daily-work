@@ -1,5 +1,9 @@
 # Brief — learn-the-business: add the UML diagrams that fit each Business part
 
+> **Settled 2026-12-06** by ADRs 0467-0473 and
+> [the Sitting page spec](2026-12-06-learn-the-business-sitting-page-design.md). Kept as the
+> input it was.
+
 > Input for a `grill-then-plan` session. This is a brief, not a spec: it says what was asked,
 > what stands in the way today, and which questions the grill has to settle. Nothing here is
 > decided yet. The spec, the ADRs and the plan come out of the grill.

@@ -7,7 +7,8 @@ flowchart TD
     Q -->|rejected| C["only in the Business note, growing each sitting -<br/>nothing changes in the sitting, where the<br/>learning happens"]
 ```
 
-Ruled 2026-11-30 by the user ("เลือก A ตามที่แนะนำ"), on Claude's recommendation.
+Ruled 2026-11-30 by the user ("เลือก A ตามที่แนะนำ"), on Claude's recommendation. Status:
+accepted; carried out by ADRs 0467-0473 (2026-12-06), on the Sitting page.
 
 The Business flow's plain lines (ADR 0390) carry one shape of fact: a person, an action, a
 handoff. Most parts asked so far are not of that shape - in the user's Business note for one

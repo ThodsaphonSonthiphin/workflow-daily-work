@@ -18,3 +18,8 @@ marks and the place (`path:line`, ADR, ticket and comment, or who told it and wh
 facts carry several marks takes the line style of the weakest: assumed, then general knowledge,
 then told, then cited. A step no source states keeps ADR 0390's `?` inside the shape. The same
 rule holds in the card's redrawn picture (ADR 0468).
+
+**Amended 2026-12-06 (the implementation plan of ADR 0473).** The page draws every mark style from
+the sitting's JSON block; the agent writes no style, so a wrong one cannot be written. A sequence
+diagram cannot style one message's line, so there a message's mark is a band behind it - light
+navy for *told*, grey for *general knowledge*, light red for *assumed* - and the legend says so.

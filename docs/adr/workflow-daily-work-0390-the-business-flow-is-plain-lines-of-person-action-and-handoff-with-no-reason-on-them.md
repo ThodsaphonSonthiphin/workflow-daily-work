@@ -21,3 +21,9 @@ for the client when the flow is shown (ADR 0373 already sends every *assumed* li
 The person is a role in the client's business; `ระบบ` is written only where the program acts
 with nobody behind it. A table name or an expression never stands in for a person - a
 `path:line` appears only inside the mark.
+
+**Amended 2026-12-06 by ADRs [0463](workflow-daily-work-0463-learn-the-business-shows-the-sitting-on-a-page-and-the-person-answers-in-the-chat.md)
+and [0467](workflow-daily-work-0467-the-sitting-page-draws-uml-activity-and-sequence-diagrams-others-only-when-needed.md).**
+Plain lines read in the chat hold only where no Sitting page is published. With a page, the flow
+is a UML picture on it; the rules on content - a person, an action and a handoff, three to seven
+steps, a mark on every fact, `?` for a step no source states, no reason - hold on the picture.

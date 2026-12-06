@@ -10,3 +10,6 @@ flowchart TD
 Ruled 2026-11-21 by the user. The file has two more lists, from ADRs 0372 and 0373: branches
 not yet asked, and questions for the client or BA. It is Markdown, the person may edit it,
 and their edit wins. The 3 days rest on no evidence.
+
+**Amended 2026-12-06 by [ADR 0466](workflow-daily-work-0466-the-business-note-asked-table-gets-a-page-column.md).**
+The *Asked* table gains a last column, `page`: the Sitting page's link and slug, or `-`.

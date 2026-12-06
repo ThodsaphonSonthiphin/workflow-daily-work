@@ -15,3 +15,7 @@ with no page (a harness that cannot publish, or a publish that failed) writes `-
 before this change keeps its old rows: when the skill next writes a row to such a note, it adds the
 `page` column to the header and gives each old row `-`, and changes nothing else. The person's own
 edits to the note still win (ADR 0375).
+
+**Amended 2026-12-06 (the implementation plan of ADR 0473).** The cell holds the link and then
+the slug (`https://claude.ai/artifact/<id> <slug>`): a partial edit names the slug, and the
+publish hook knows a Sitting page by it.
