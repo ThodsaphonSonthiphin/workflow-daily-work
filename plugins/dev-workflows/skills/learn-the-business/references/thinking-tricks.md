@@ -46,3 +46,19 @@ Use it again when: a threshold, a limit or a default has no comment beside it.
 3. The part protects one of them.
 
 Use it again when: a rule is stricter than the code seems to need.
+
+## who hears it too early
+
+1. Take the gate away and let the hidden data reach the person on the other side.
+2. Name that person and what they do as soon as they know.
+3. Name what the owner of the data loses because of that - the loss is why the gate exists.
+
+Use it again when: a filter, a flag or a status hides data from some readers and not from others.
+
+## which mistake can be undone
+
+1. Name the two ways the rule can be wrong (it hides what it should show, or shows what it should hide).
+2. For each one, ask who notices it, who fixes it, and whether the harm can be taken back.
+3. The rule leans toward the mistake a person can catch and fix - that is why it is built that way.
+
+Use it again when: a check has a default for unclear input (unknown, conflicting, missing) and you cannot say why it picks that side.
