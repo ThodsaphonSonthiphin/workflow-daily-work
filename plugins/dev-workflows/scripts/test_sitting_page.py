@@ -751,3 +751,25 @@ def test_skill_keeps_its_frontmatter_and_skill_relative_paths():
     assert lines[0] == "---" and lines[1] == "name: learn-the-business"
     assert "Sitting page" in lines[2]
     assert "${CLAUDE_PLUGIN_ROOT}" not in text
+
+
+def test_skill_ask_template_names_the_page_link_and_once_per_sitting_is_without_a_page():
+    s = " ".join(skill_text().split())
+    assert "with a page: the page's link" in s
+    assert "**Once per sitting (no page).**" in s
+    assert "every other content rule of this list still holds" in s
+
+
+def test_skill_says_a_chain_off_the_flow_adds_a_new_flow_picture():
+    s = " ".join(skill_text().split())
+    assert '"items_from": "f2"' in s
+    assert "Never add an item to `f1` after a card was built from it" in s
+
+
+def test_skill_says_where_to_run_the_check_and_what_a_gate_denial_means():
+    s = " ".join(skill_text().split())
+    assert "Run it from this skill's folder (`scripts/` is inside it)." in s
+    assert "`scripts/` is this skill's folder" not in s
+    assert "is not a page problem" in s
+    for field in ("`project`", "`repo`", "`note`"):
+        assert field in s, field
