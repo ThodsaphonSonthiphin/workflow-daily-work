@@ -30,6 +30,10 @@ BLOCK = re.compile(r'<script\s+type="application/json"\s+id="sitting"\s*>(.*?)</
 SOURCE = r'<script\s+type="text/plain"\s+id="%s"\s*>(.*?)</script>'
 LEGEND = r'<div\s+class="legend"\s+id="%s"\s*>(.*?)</div>'
 TAG = re.compile(r"<[^>]+>")
+COMMENT_OR_SCRIPT = re.compile(r"(<script\b.*?</script\s*>)|<!--.*?-->", re.S | re.I)
+SCRIPT_BODY = re.compile(r"(<script\b[^>]*>).*?(</script\s*>)", re.S | re.I)
+OPEN_TAG = re.compile(r"<([A-Za-z][\w-]*)(\s[^>]*)?>")
+ATTR = re.compile(r'([\w-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))')
 
 NODE = re.compile(r'^\s*([A-Za-z]\w*)\s*[(\[{>]+\s*"(.*?)"\s*[)\]}]+\s*(?::::(start|stop))?\s*$')
 EDGE = re.compile(r'^\s*([A-Za-z]\w*)\s+(?:-->|--\s+"([^"]*)"\s+-->)\s+([A-Za-z]\w*)\s*$')
@@ -74,6 +78,21 @@ def plain(label):
 
 def collapse(s):
     return " ".join(str(s).split())
+
+
+def strip_comments(page):
+    """The page with each HTML comment outside a script made blank, so a commented-out copy
+    never shadows the real element. A comment keeps its newlines, so line numbers stay right."""
+    return COMMENT_OR_SCRIPT.sub(lambda m: m.group(1) or "\n" * m.group(0).count("\n"), page)
+
+
+def tags(page):
+    """(name, {attribute: value}) for each opening tag outside a script's text."""
+    for m in OPEN_TAG.finditer(SCRIPT_BODY.sub(r"\1\2", page)):
+        attrs = {}
+        for a in ATTR.finditer(m.group(2) or ""):
+            attrs[a.group(1).lower()] = next(v for v in a.group(2, 3, 4) if v is not None)
+        yield m.group(1).lower(), attrs
 
 
 def resolve(path, base, home):
@@ -192,7 +211,7 @@ class Note:
 
 def check_evidence(pid, n, mark, base, home, errors):
     ev = mark["evidence"]
-    if not isinstance(ev, dict) or not ev.get("path") or not ev.get("lines") or not ev.get("quote"):
+    if not isinstance(ev, dict) or not ev.get("path") or not ev.get("lines") or not collapse(ev.get("quote") or ""):
         errors.append(f"{pid} {c(n)}: cited evidence needs path, lines and quote")
         return
     m = LINES.match(str(ev["lines"]))
@@ -241,7 +260,7 @@ def check_marks(pid, it, base, home, note, errors, warnings):
                 errors.append(f"{pid} {c(n)}: general knowledge needs its text")
         else:
             q = mark.get("client_question")
-            if not q:
+            if not collapse(q or ""):
                 errors.append(f"{pid} {c(n)}: assumed with no client_question - every guess becomes a question for the client")
                 continue
             found = note.questions() if note else None
@@ -302,6 +321,39 @@ def check_picture(pic, items, page, errors, warnings):
             errors.append(f"{pid}: numbers skip {', '.join(c(n) for n in missing)} - number them 1, 2, 3 without gaps")
 
 
+def check_figs(page, pictures, errors, warnings):
+    """The page draws the pictures the block names, each into the fig with the picture's id
+    from the source its 'mermaid' names; a fig or a source the block does not name is not
+    checked, so the page must not carry it."""
+    by_id = {p.get("id"): p for p in pictures}
+    figs, sources = {}, []
+    for name, attrs in tags(page):
+        if "fig" in attrs.get("class", "").split():
+            fid = attrs.get("id")
+            if fid not in by_id:
+                errors.append(f"fig {fid or '(no id)'}: drawn on the page but not in the sitting block - "
+                              f"add its picture to the block, or remove the fig")
+            elif fid in figs:
+                errors.append(f"{fid}: two figs have this id - keep one")
+            else:
+                figs[fid] = attrs
+        if name == "script" and attrs.get("type", "").lower() == "text/plain":
+            sources.append(attrs.get("id") or "(no id)")
+    for pid, pic in by_id.items():
+        fig = figs.get(pid)
+        if fig is None:
+            errors.append(f"{pid}: no fig <div class=\"fig\" id=\"{pid}\" data-src=\"{pic.get('mermaid')}\"> - "
+                          f"the page has nowhere to draw it")
+        elif fig.get("data-src") != pic.get("mermaid"):
+            errors.append(f"{pid}: the fig's data-src is \"{fig.get('data-src') or ''}\" but the block's mermaid is "
+                          f"\"{pic.get('mermaid')}\" - make them the same")
+    named = {pic.get("mermaid") for pic in pictures}
+    for sid in sources:
+        if sid not in named:
+            warnings.append(f"source {sid}: not in the sitting block - no picture names it, so it is not drawn "
+                            f"or checked; remove it")
+
+
 def shape_errors(pictures):
     """Wrong types in the block, as FAIL lines - so the checks below never crash on them."""
     errors = []
@@ -342,7 +394,8 @@ def check_text(page, home=None):
     """(errors, warnings) for one Sitting page's HTML text."""
     home = home or os.path.expanduser("~")
     errors, warnings = [], []
-    m = BLOCK.search(page or "")
+    page = strip_comments(page or "")
+    m = BLOCK.search(page)
     if not m:
         return ['no sitting block: <script type="application/json" id="sitting">'], []
     try:
@@ -362,6 +415,7 @@ def check_text(page, home=None):
     base = resolve(block["repo"], "", home) if block.get("repo") else None
     note = Note(resolve(block["note"], "", home)) if block.get("note") else None
     by_id = {p.get("id"): p for p in pictures if isinstance(p, dict)}
+    check_figs(page, pictures, errors, warnings)
     for pic in pictures:
         own = "items_from" not in pic
         if own:

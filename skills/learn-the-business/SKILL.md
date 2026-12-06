@@ -138,10 +138,10 @@ flow ธุรกิจตอนนี้ - <the work this is, in one line>
   card's, and the person must reach them by thinking.
 - **With no page, plain text lines**, as above - not a diagram language. The flow is read in
   the chat, and it must look the same in every harness. **With a page**, the flow is a UML
-  picture on it instead (*The Sitting page*, below), and every other rule of this list still
-  holds: a person per partition, what happens and never why, a mark on every fact, `?` for a
+  picture on it instead (*The Sitting page*, below), and every other content rule of this list
+  still holds: a person per partition, what happens and never why, a mark on every fact, `?` for a
   step no source states (ADR 0390 as amended, ADR 0467).
-- **Once per sitting.** A later question repeats only the one line it is about, with `▶`.
+- **Once per sitting (no page).** A later question repeats only the one line it is about, with `▶`.
   When the Backward chain steps to a part that is not on the flow, add its line and show the
   flow again.
 - Fewer than three lines have a source: show the lines there are, say
@@ -171,7 +171,9 @@ Claude Code. This sitting runs in the chat." - and run the sitting with no page.
    `~/.claude/learn-the-business/pages/<project>-<yyyy-mm-dd>-<part>.html`. "continue" opens
    the same file.
 2. Replace the example: the header; the flow's Mermaid source (`m-f1`); the `sitting` block;
-   the question (`q1`). Delete the example card until the first answer.
+   the question (`q1`). Delete the example card until the first answer: its section, its
+   picture `c1` in the block and its source `m-c1` (the check fails a picture the block does
+   not name).
 3. The picture (ADR 0467): an activity diagram - `flowchart LR`, one `subgraph` per person - or
    a sequence diagram - `sequenceDiagram`, one participant per person. Another UML diagram only
    when neither carries the fact, with one line on the page saying why. At most seven
@@ -182,8 +184,11 @@ Claude Code. This sitting runs in the chat." - and run the sitting with no page.
    message starts with its number; an arrow gets a number when it carries a fact of its own
    (ADR 0469). Never write `classDef`, `class`, `style`, `linkStyle` or `rect`: the page draws
    the mark styles, "you are here" and the card's highlight from the block.
-5. The block: one item per number - `node`, `edge` (`"a->b"`) or `message` (`"A->B"`) - and its
-   marks:
+5. The block. Its header: `project` - the project's name, as in the note's file name (the check
+   does not read it); `repo` - the folder of the program's code, which a cited `path` that is
+   not `~/...` is read from; `note` - the full path of the Business note, whose *Questions for
+   the client or BA* every assumed mark's `client_question` is checked against. Then one item
+   per number - `node`, `edge` (`"a->b"`) or `message` (`"A->B"`) - and its marks:
    - *cited*: `place`, and `evidence`: `path` (relative to the block's `repo`, or `~/...`),
      `lines` (`12` or `12-18`) and `quote` - a few words copied exactly from those lines;
    - *told*: `who`, `date`, `text`;
@@ -202,14 +207,16 @@ Claude Code. This sitting runs in the chat." - and run the sitting with no page.
 python scripts/check-sitting-page.py <page file>
 ```
 
-`scripts/` is this skill's folder. Fix every `FAIL`: read the source again, or lower the mark
+Run it from this skill's folder (`scripts/` is inside it). Fix every `FAIL`: read the source again, or lower the mark
 to *assumed*. Read every `WARN`, and fix it or leave it for a reason you can say. Run it again
 until there is no `FAIL`. Then publish the page file's whole text: the first publish makes the
 page, and every later one republishes the same page, with the version you got back last as its
 base. Never a partial edit.
 
 In Claude Code a hook runs the same check on the publish call and denies a page that fails,
-with no override. A denial is fixed like a `FAIL`, never worked around.
+with no override. A denial is fixed like a `FAIL`, never worked around. A denial that says the
+gate failed or names the install command is not a page problem: say so in one line; the sitting
+goes on in the chat, and that row's `page` is `-`.
 
 A publish that fails for any other reason: say so in one line. The sitting goes on in the chat,
 and that row's `page` is `-`.
@@ -220,6 +227,11 @@ Add the card (`card<k>`, the template's example card) with its picture `c<k>`: t
 Mermaid source again, and in the block `"role": "card"`, `"items_from": "f1"` and `"hl"`: the
 numbers on the reason's path (ADR 0468). Then the next question (`q<k+1>`). Check, publish,
 then write the note row with the page.
+
+When the Backward chain steps to a part that is not on the flow, add a new flow picture `f2`:
+the flow shown again with the new line, its own items, source list and legend. Later cards use
+`"items_from": "f2"`; earlier cards keep `"f1"`. Never add an item to `f1` after a card was built
+from it: every earlier card would fail "an item in the block is not drawn".
 
 ### In the chat, with a page (ADR 0464)
 
@@ -235,7 +247,7 @@ the next question the same way. The flow, the card and the source list are on th
 ## ③ Ask - one business question
 
 ```
-<the Business flow - on the first question; after that, the one ▶ line>
+<with no page: the Business flow on the first question, then the one ▶ line; with a page: the page's link>
 
 **คำถาม: <one sentence about the business, not the mechanism>**
 ```
@@ -278,7 +290,7 @@ no document behind the part, the person cannot know, and a second push is a trap
 When the card's business line is *assumed*, the answer gets **no verdict**: write the result
 as `not judged`.
 
-With a page, the chat carries the verdict in one line; the card goes on the page.
+With a page, the chat carries the verdict in one line; the card is on the page (ADR 0464).
 
 ## ⑤ Reveal - the card
 
