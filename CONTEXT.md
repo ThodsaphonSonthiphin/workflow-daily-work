@@ -951,9 +951,19 @@ one reference file, an open list (ADR 0374).
 _Avoid_: lens, heuristic, tip.
 
 **Business note**:
-`~/.claude/learn-the-business/<project>.md` - one row per Business part asked, plus the
-branches not yet asked and the questions for the client. Never in a repo (ADRs 0375, 0376).
+`~/.claude/learn-the-business/<project>.md` - one row per Business part asked, with the link
+to its Sitting page, plus the branches not yet asked and the questions for the client. Never in
+a repo (ADRs 0375, 0376, 0466).
 _Avoid_: profile (the **Mistake profile**), log, memory.
+
+**Sitting page**:
+The one published page of one `learn-the-business` sitting: its Business flow, then each
+question and Reveal card in order, republished to the same link as the sitting goes on. The
+person answers in the chat, which carries the link, the question and a one-line verdict. Where
+the harness cannot publish a page, there is none and the chat carries everything (ADRs
+0463-0465).
+_Avoid_: quiz page (the person does not answer on it), artifact (the harness's word for any
+page), board.
 
 ## ER diagram skill terms (dev-workflows plugin)
 
