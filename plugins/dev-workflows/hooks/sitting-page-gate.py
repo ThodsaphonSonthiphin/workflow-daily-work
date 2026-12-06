@@ -30,7 +30,7 @@ import sys
 HOOK_NAME = "sitting-page-gate.py"
 CHECK_NAME = "check-sitting-page.py"
 MATCHER = "mcp__.*__(publish_version|publish_files|edit_version)"
-SITTING = re.compile(r"""id\s*=\s*["']?sitting""", re.I)
+SITTING = re.compile(r"""\bid\s*=\s*["']?sitting\b""", re.I)
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 INSTALL = "run scripts/install-sitting-page-gate.ps1 from the workflow-daily-work repository, then restart Claude Code"
 
