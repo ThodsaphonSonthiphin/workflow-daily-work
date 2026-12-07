@@ -1,8 +1,8 @@
 {
   "name": "media-workflows",
   "displayName": "Media Workflows",
-  "version": "0.1.1",
-  "description": "Cut a day of phone footage into a vlog in Meta's Edits app on a Mac, on the beat of a song you pick. Ships cut-vlog: your style rules first, the song second, a shot plan sheet approved before the cut, every edit read back and compared with the plan by tested scripts, numbered exports checked with ffprobe. Opt-in: install it only on a Mac that edits video with Edits.",
+  "version": "0.2.0",
+  "description": "Make vlogs on a Mac. Ships cut-vlog: a day of phone footage cut in Meta's Edits app on the beat of a song you pick, your style rules first, a shot plan sheet approved before the cut, every edit read back and compared with the plan by tested scripts, numbered exports checked with ffprobe. And trip-vlog: a trip folder (one subfolder per device) becomes one 9:16 and one 16:9 video per day with SPAutoCut, the 360 clips stitched, AutoCut's QA read, a run.log kept and one push when it ends. Opt-in: install it only on a Mac that edits video.",
   "author": {
     "name": "ThodsaphonSonthiphin",
     "email": "thodsaphon.sonthipin@cartagena.no",
