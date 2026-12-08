@@ -19,6 +19,9 @@
 //   --fixture <dir>       read every az / Azure DevOps / gh answer from <dir>/<key>.json
 //   --json                print the classified board as JSON instead of the table
 //   --today yyyy-MM-dd    the date the board is for (default: now)
+//   --full                keep the day folder <temp>/my-work/<org>/<date>: readings.jsonl, raw answers, the board
+//   --temp-root <dir>     the folder that holds my-work/ (default: the system temp folder)
+//   --json-out <file>     also write the board JSON to <file> while the table prints
 //
 // Colors and clickable links are emitted only when output is a real terminal (auto-off when piped).
 
@@ -39,6 +42,9 @@ string? fixtureDir = null;
 bool jsonOut = false;
 DateOnly today = DateOnly.FromDateTime(DateTime.Now);
 string? claudeHome = null;
+bool full = false;
+string tempRoot = Path.GetTempPath();
+string? jsonOutFile = null;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -47,7 +53,10 @@ for (int i = 0; i < args.Length; i++)
         case "--json": jsonOut = true; break;
         case "--today": today = DateOnly.ParseExact(args[++i], "yyyy-MM-dd", CultureInfo.InvariantCulture); break;
         case "--claude-home": claudeHome = args[++i]; break;
-        default: throw new ArgumentException($"unknown argument '{args[i]}' (known: --fixture <dir>, --json, --today yyyy-MM-dd, --claude-home <dir>)");
+        case "--full": full = true; break;
+        case "--temp-root": tempRoot = args[++i]; break;
+        case "--json-out": jsonOutFile = args[++i]; break;
+        default: throw new ArgumentException($"unknown argument '{args[i]}' (known: --fixture <dir>, --json, --today yyyy-MM-dd, --claude-home <dir>, --full, --temp-root <dir>, --json-out <file>)");
     }
 }
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;   // dates print as yyyy-MM-dd on every machine (th-TH would give a Buddhist-era year)
@@ -72,6 +81,22 @@ const string Api = "7.1";
 string baseUrl = $"https://dev.azure.com/{org}";
 ISource src = fixtureDir is null ? await LiveSource.CreateAsync(baseUrl, pat) : new FixtureSource(fixtureDir);
 DateOnly staleBefore = today.AddDays(-30);
+string dayDir = Path.Combine(tempRoot, "my-work", Util.Slug(org), today.ToString("yyyy-MM-dd"));
+DayFolderSource? day = null;
+if (full)
+{
+    string orgDir = Path.GetDirectoryName(dayDir)!;
+    if (Directory.Exists(orgDir))
+        foreach (string d in Directory.GetDirectories(orgDir))
+            if (DateOnly.TryParseExact(Path.GetFileName(d), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dd)
+                && dd < today.AddDays(-7))
+                Directory.Delete(d, recursive: true);
+    Directory.CreateDirectory(Path.Combine(dayDir, "raw"));
+    // the agent's check record of the run before: the checker's "reused" evidence (ADR 0475 step 2)
+    string findingsPath = Path.Combine(dayDir, "findings.json");
+    if (File.Exists(findingsPath)) File.Move(findingsPath, Path.Combine(dayDir, "findings.prev.json"), overwrite: true);
+    src = day = new DayFolderSource(src, dayDir);
+}
 
 // ── 2) Azure DevOps: tickets, links, blockers, sprints ────────────────────────
 string closedWindow = includeClosed ? ""
@@ -99,6 +124,7 @@ foreach (int[] chunk in ids.Chunk(200))
     {
         if (wi.ValueKind != JsonValueKind.Object) continue;
         var f = wi.GetProperty("fields");
+        day?.SaveRaw($"ticket-{wi.GetProperty("id").GetInt32()}", wi.GetRawText());
         tickets.Add(new Ticket(
             wi.GetProperty("id").GetInt32(),
             Util.Str(f, "System.WorkItemType"), Util.Str(f, "System.Title"), Util.Str(f, "System.State"),
@@ -360,11 +386,11 @@ object RowJson(Row r) => new
     unblocks = (IEnumerable<int>?)unblocksAll.GetValueOrDefault(r.T.Id)?.OrderBy(x => x) ?? Array.Empty<int>(),
 };
 
-if (jsonOut)
+object BuildJson() => new
 {
-    var json = new
-    {
         org,
+        generatedAt = DateTimeOffset.Now.ToString("o"),
+        dayFolder = full ? dayDir : null,
         date = today.ToString("yyyy-MM-dd"),
         tickets = tickets.Select(t => new
         {
@@ -441,11 +467,18 @@ if (jsonOut)
             },
             closedThisSprint = b.ClosedThisSprint.Select(t => t.Id),
         }),
-        requests =src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
-    };
-    Console.WriteLine(JsonSerializer.Serialize(json, Util.JsonOptions));
-    return;
+        requests = src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
+};
+
+string boardJson = JsonSerializer.Serialize(BuildJson(), Util.JsonOptions);
+if (full)
+{
+    string bj = Path.Combine(dayDir, "raw", "board.json");
+    if (File.Exists(bj)) File.Move(bj, Path.Combine(dayDir, "raw", "board.prev.json"), overwrite: true);
+    File.WriteAllText(bj, boardJson, new UTF8Encoding(false));
 }
+if (jsonOutFile is not null) File.WriteAllText(jsonOutFile, boardJson, new UTF8Encoding(false));
+if (jsonOut) { Console.WriteLine(boardJson); return; }
 
 // ── 8) terminal rendering ─────────────────────────────────────────────────────
 string ttl = $" My Work — {org} ";
@@ -513,6 +546,8 @@ if (ghProblem is null)
         Console.WriteLine("  " + Dim("stale (>30 days) ... " + string.Join(" · ", stale.GroupBy(p => p.Repo)
             .Select(g => g.Key + " " + string.Join(" ", g.Select(p => "#" + p.Number))))));
 }
+
+if (full) { Console.WriteLine(); Console.WriteLine($"  day folder: {dayDir}"); }
 
 // ── render helpers ──────────────────────────────────────────────────────────────
 string SprintLine(ProjectBoard b)
@@ -613,6 +648,57 @@ interface ISource
     Task<string> AdoGetAsync(string key, string pathAndQuery);
     Task<string> GhAsync(string key, params string[] ghArgs);   // throws GhUnavailableException
     IReadOnlyList<(string Key, string Path, string Body)> Requests { get; }
+}
+
+sealed class DayFolderSource(ISource inner, string dir) : ISource
+{
+    public IReadOnlyList<(string Key, string Path, string Body)> Requests => inner.Requests;
+    string Raw(string key) => Path.Combine(dir, "raw", key + ".json");
+
+    public void SaveRaw(string key, string text) => File.WriteAllText(Raw(key), text, new UTF8Encoding(false));
+    public string? Reused(string key) => File.Exists(Raw(key)) ? File.ReadAllText(Raw(key), Encoding.UTF8) : null;
+
+    public void Log(string source, string key, string query, string text, bool reused)
+    {
+        int? count = null;
+        try
+        {
+            using var d = JsonDocument.Parse(text);
+            var r = d.RootElement;
+            count = r.ValueKind == JsonValueKind.Array ? r.GetArrayLength()
+                : r.TryGetProperty("workItems", out var w) ? w.GetArrayLength()
+                : r.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.Array ? v.GetArrayLength()
+                : r.TryGetProperty("comments", out var c) && c.ValueKind == JsonValueKind.Array ? c.GetArrayLength() : null;
+        }
+        catch (JsonException) { }
+        string fp = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12].ToLowerInvariant();
+        string line = JsonSerializer.Serialize(new { time = DateTimeOffset.Now.ToString("o"), source, key, query, count, fingerprint = fp, reused });
+        File.AppendAllText(Path.Combine(dir, "readings.jsonl"), line + "\n", new UTF8Encoding(false));
+    }
+
+    public async Task<string> AdoPostAsync(string key, string pathAndQuery, object body)
+    {
+        string text = await inner.AdoPostAsync(key, pathAndQuery, body);
+        SaveRaw(key, text);
+        Log("ado", key, pathAndQuery + " " + JsonSerializer.Serialize(body), text, false);
+        return text;
+    }
+
+    public async Task<string> AdoGetAsync(string key, string pathAndQuery)
+    {
+        string text = await inner.AdoGetAsync(key, pathAndQuery);
+        SaveRaw(key, text);
+        Log("ado", key, pathAndQuery, text, false);
+        return text;
+    }
+
+    public async Task<string> GhAsync(string key, params string[] ghArgs)
+    {
+        string text = await inner.GhAsync(key, ghArgs);
+        SaveRaw(key, text);
+        Log("github", key, "gh " + string.Join(" ", ghArgs), text, false);
+        return text;
+    }
 }
 
 sealed class LiveSource : ISource

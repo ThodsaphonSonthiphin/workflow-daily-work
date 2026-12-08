@@ -589,3 +589,66 @@ def test_an_empty_knowledge_base_folder_is_reported(tmp_path):
     kb.mkdir()
     home = _home_with(tmp_path, f"Knowledge base: {kb}\n")
     assert run(claude_home=home)["knowledgeBase"]["unavailable"] == "the folder is empty"
+
+
+def test_full_writes_the_day_folder(tmp_path):
+    root = tmp_path / "temp"
+    b = run(extra_args=("--full", "--temp-root", str(root)))
+    day = root / "my-work" / "fixture-org" / TODAY
+    assert b["dayFolder"] == str(day)
+    readings = [json.loads(l) for l in (day / "readings.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r["key"] for r in readings] == [r["key"] for r in b["requests"]]
+    first = readings[0]
+    assert first["source"] == "ado" and first["key"] == "wiql-mine" and "WorkItems" in first["query"]
+    assert first["count"] == 14 and len(first["fingerprint"]) == 12 and first["reused"] is False
+    assert json.loads((day / "raw" / "wiql-mine.json").read_text(encoding="utf-8")) == \
+        json.loads((FIXTURE / "wiql-mine.json").read_text(encoding="utf-8"))
+    assert json.loads((day / "raw" / "ticket-406.json").read_text(encoding="utf-8"))["id"] == 406
+    saved = json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))
+    assert saved["org"] == "fixture-org" and saved["generatedAt"]
+    assert not (day / "raw" / "board.prev.json").exists()
+    run(extra_args=("--full", "--temp-root", str(root)))
+    assert (day / "raw" / "board.prev.json").exists()
+
+
+def test_a_full_run_moves_the_last_findings_to_findings_prev(tmp_path):
+    # ADR 0475 step 2: "reused" is checked against the check record of the run before, which the agent cannot write
+    root = tmp_path / "temp"
+    run(extra_args=("--full", "--temp-root", str(root)))
+    day = root / "my-work" / "fixture-org" / TODAY
+    assert not (day / "findings.prev.json").exists()
+    (day / "findings.json").write_text('{"knowledgeBase": {"commit": null, "lastChange": "2026-12-04"}}',
+                                       encoding="utf-8")
+    run(extra_args=("--full", "--temp-root", str(root)))
+    assert not (day / "findings.json").exists()
+    prev = json.loads((day / "findings.prev.json").read_text(encoding="utf-8"))
+    assert prev["knowledgeBase"]["lastChange"] == "2026-12-04"
+
+
+def test_full_prints_the_day_folder_last(tmp_path):
+    root = tmp_path / "temp"
+    out = run(as_json=False, extra_args=("--full", "--temp-root", str(root)))
+    assert out.rstrip().splitlines()[-1].strip() == f"day folder: {root / 'my-work' / 'fixture-org' / TODAY}"
+
+
+def test_without_full_nothing_is_written(tmp_path):
+    root = tmp_path / "temp"
+    b = run(extra_args=("--temp-root", str(root)))
+    assert b["dayFolder"] is None and not root.exists()
+
+
+def test_day_folders_older_than_seven_days_are_removed(tmp_path):
+    base = tmp_path / "temp" / "my-work" / "fixture-org"
+    (base / "2026-11-20").mkdir(parents=True)
+    (base / "2026-11-28").mkdir(parents=True)
+    (base / "notes").mkdir(parents=True)
+    run(extra_args=("--full", "--temp-root", str(tmp_path / "temp")))
+    assert not (base / "2026-11-20").exists()
+    assert (base / "2026-11-28").exists() and (base / "notes").exists()
+
+
+def test_json_out_writes_the_board_while_the_table_prints(tmp_path):
+    target = tmp_path / "board.json"
+    out = run(as_json=False, extra_args=("--json-out", str(target)))
+    assert "pick up next" in out
+    assert json.loads(target.read_text(encoding="utf-8"))["org"] == "fixture-org"
