@@ -8,15 +8,19 @@
 //   dotnet run update-ticket.cs -- <input.json> [--fixture <dir>] [--json]
 //
 // Input: { "org"?: "...", "operations": [ { "ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked",
-//          "comment"?: "..." }, ... ] }   op: add-tag | remove-tag | add-comment | add-predecessor
-//          | remove-predecessor | add-related | set-state | set-description | set-acceptance-criteria
+//          "comment"?: "...", "format"?: "markdown" }, ... ] }   op: add-tag | remove-tag | add-comment | edit-comment
+//          | add-predecessor | remove-predecessor | add-related | set-state | set-description | set-acceptance-criteria
+// A comment is plain text: escaped, line breaks become <br>, sent as HTML. With "format": "markdown" it is sent as
+// written, as Markdown (ADR 0480); a plain comment that looks like Markdown is warned about.
+// edit-comment takes "commentId": <id> and "comment": the new text (and "format"), and replaces that comment's text.
 // add-predecessor and remove-predecessor take "predecessor": <id>; add-related takes "related": <id>. A link the
 // ticket already has is reported and not sent again.
 // set-description and set-acceptance-criteria replace the whole field with HTML: "html": "<p>...</p>", or
 // "htmlFile": "<path>" (a path relative to the input file's folder). One of the two, not both; once per ticket.
 // Every operation carries the revision the draft was made at; a ticket whose revision differs stops the run
 // before anything is written (exit 2). Exit 1: bad input. Exit 3: a write failed.
-// --fixture <dir>: read item-<id>.json, record every request, send nothing (the tests).
+// --fixture <dir>: read item-<id>.json (and comment-<id>-<commentId>.json), record every request, send nothing
+// (the tests); comment-answer-<id>.json, when there, is the tracker's answer to a comment write.
 
 #:property JsonSerializerIsReflectionEnabledByDefault=true
 #:property PublishAot=false
@@ -50,8 +54,8 @@ string? org = Environment.GetEnvironmentVariable("AZDO_ORG") ?? root?["org"]?.Ge
 if (org is null) return Fail(1, "AZDO_ORG is not set and the input has no \"org\"");
 bool real = Environment.GetEnvironmentVariable("AZDO_DRY_RUN") == "false";
 
-string[] known = ["add-tag", "remove-tag", "add-comment", "add-predecessor", "remove-predecessor", "add-related", "set-state",
-    "set-description", "set-acceptance-criteria"];
+string[] known = ["add-tag", "remove-tag", "add-comment", "edit-comment", "add-predecessor", "remove-predecessor", "add-related",
+    "set-state", "set-description", "set-acceptance-criteria"];
 // the link each add-* operation makes: a Predecessor is the reverse end of a Dependency link (as remove-predecessor reads it)
 var linkTypes = new Dictionary<string, string> { ["add-predecessor"] = "System.LinkTypes.Dependency-Reverse",
     ["add-related"] = "System.LinkTypes.Related" };
@@ -77,13 +81,18 @@ foreach (var n in root?["operations"]?.AsArray() ?? [])
         }
         if (htmlBad is null && string.IsNullOrWhiteSpace(html)) htmlBad = $"#{ticket}: {op} needs \"html\" or \"htmlFile\" with text in it";
     }
+    string? format = n?["format"]?.GetValue<string>();
     var o = new Op(ticket ?? 0, rev ?? -1, op, n?["tag"]?.GetValue<string>(), n?["comment"]?.GetValue<string>(),
-                   n?["predecessor"]?.GetValue<int>(), n?["state"]?.GetValue<string>(), html, n?["related"]?.GetValue<int>());
+                   n?["predecessor"]?.GetValue<int>(), n?["state"]?.GetValue<string>(), html, n?["related"]?.GetValue<int>(),
+                   string.Equals(format, "markdown", StringComparison.OrdinalIgnoreCase), n?["commentId"]?.GetValue<int>());
     string? bad = !known.Contains(op) ? $"unknown op '{op}' (known: {string.Join(", ", known)})"
         : ticket is null ? "an operation has no \"ticket\""
         : rev is null ? $"#{ticket}: no \"rev\" - the revision the draft was made at"
         : op is "add-tag" or "remove-tag" && string.IsNullOrWhiteSpace(o.Tag) ? $"#{ticket}: {op} needs \"tag\""
-        : op == "add-comment" && string.IsNullOrWhiteSpace(o.Comment) ? $"#{ticket}: add-comment needs \"comment\""
+        : op is "add-comment" or "edit-comment" && string.IsNullOrWhiteSpace(o.Comment) ? $"#{ticket}: {op} needs \"comment\""
+        : op == "edit-comment" && o.CommentId is null ? $"#{ticket}: edit-comment needs \"commentId\""
+        : format is not null && !o.Markdown ? $"#{ticket}: \"format\" is \"markdown\" or left out (got \"{format}\")"
+        : format is not null && o.Comment is null ? $"#{ticket}: \"format\" is for a \"comment\"; {op} has none"
         : op is "remove-predecessor" or "add-predecessor" && o.Predecessor is null ? $"#{ticket}: {op} needs \"predecessor\""
         : op == "add-related" && o.Related is null ? $"#{ticket}: add-related needs \"related\""
         : (op == "add-related" ? o.Related : op == "add-predecessor" ? o.Predecessor : null) == ticket
@@ -95,7 +104,7 @@ foreach (var n in root?["operations"]?.AsArray() ?? [])
     string target = op switch { "add-tag" or "remove-tag" => o.Tag!.Trim().ToLowerInvariant(),
         "remove-predecessor" or "add-predecessor" => o.Predecessor.ToString()!, "add-related" => o.Related.ToString()!,
         "set-state" => o.State!.Trim(), "set-description" or "set-acceptance-criteria" => textFields[op],
-        _ => o.Comment!.Replace("\r\n", "\n") };
+        "edit-comment" => o.CommentId.ToString()!, _ => o.Comment!.Replace("\r\n", "\n") };
     if (!seen.Add((op, o.Ticket, target))) return Fail(1, $"#{ticket}: the same {op} twice ({target}); give each operation once");
     ops.Add(o);
 }
@@ -132,10 +141,34 @@ if (moved.Count > 0)
     return Fail(2, string.Join("; ", moved.Select(m => $"#{m.id} moved: revision {m.now}, the draft was made at {m.draft}"))
                    + ". Nothing was written. Read the ticket again and redo the draft.");
 
+// each comment edit-comment replaces must be on its ticket and not deleted
+var oldComments = new Dictionary<(int, int), JsonNode>();
+foreach (var o in ops.Where(o => o.Name == "edit-comment"))
+{
+    string project = items[o.Ticket]["fields"]!["System.TeamProject"]!.GetValue<string>();
+    string path = $"/{Uri.EscapeDataString(project)}/_apis/wit/workItems/{o.Ticket}/comments/{o.CommentId}?api-version=7.1-preview.4";
+    requests.Add(new { method = "GET", path, body = "" });
+    string? text = null;
+    if (fixtureDir is not null)
+    {
+        string fp = Path.Combine(fixtureDir, $"comment-{o.Ticket}-{o.CommentId}.json");
+        if (File.Exists(fp)) text = File.ReadAllText(fp, Encoding.UTF8);
+    }
+    else
+    {
+        var resp = await http!.GetAsync(baseUrl + path);
+        if (resp.StatusCode != HttpStatusCode.NotFound) text = await (await Ok(resp, $"read comment {o.CommentId} of #{o.Ticket}")).Content.ReadAsStringAsync();
+    }
+    var c = text is null ? null : JsonNode.Parse(text);
+    if (c is null || c["isDeleted"]?.GetValue<bool>() == true) return Fail(1, $"#{o.Ticket} has no comment {o.CommentId}. Nothing was written.");
+    oldComments[(o.Ticket, o.CommentId!.Value)] = c;
+}
+
 // 2) the changes, one PATCH per ticket plus its comments
 var changes = new List<Change>();
 var patches = new Dictionary<int, JsonArray>();
-var comments = new List<(int Id, string Project, string Text)>();
+var comments = new List<(int Id, string Project, string Text, bool Markdown, int? CommentId)>();
+var warnings = new List<string>();
 foreach (var g in ops.GroupBy(o => o.Ticket))
 {
     var item = items[g.Key];
@@ -183,13 +216,23 @@ foreach (var g in ops.GroupBy(o => o.Ticket))
             case "add-comment":
                 changes.Add(new Change(g.Key, o.Name, "", o.Comment));
                 break;
+            case "edit-comment":
+                changes.Add(new Change(g.Key, o.Name, oldComments[(g.Key, o.CommentId!.Value)]["text"]?.GetValue<string>() ?? "", o.Comment));
+                break;
             case "set-description" or "set-acceptance-criteria":
                 string field = textFields[o.Name];
                 changes.Add(new Change(g.Key, o.Name, f[field]?.GetValue<string>() ?? "", o.Html));
                 patch.Add(new JsonObject { ["op"] = "add", ["path"] = $"/fields/{field}", ["value"] = o.Html });
                 break;
         }
-        if (o.Comment is not null) comments.Add((g.Key, project, o.Comment));
+        if (o.Comment is not null)
+        {
+            comments.Add((g.Key, project, o.Comment, o.Markdown, o.CommentId));
+            string? looks = o.Markdown ? null : LooksLikeMarkdown(o.Comment);
+            if (looks is not null)
+                warnings.Add($"#{g.Key} {o.Name}: the comment looks like Markdown ({looks}) but is sent as plain text;"
+                             + " add \"format\": \"markdown\" to show it as Markdown");
+        }
     }
     string originalTags = f["System.Tags"]?.GetValue<string>() ?? "";
     if (tags != originalTags) patch.Insert(1, new JsonObject { ["op"] = "replace", ["path"] = "/fields/System.Tags", ["value"] = tags });
@@ -201,18 +244,25 @@ var planned = new List<Planned>();
 foreach (var id in ops.Select(o => o.Ticket).Distinct())
 {
     if (patches.TryGetValue(id, out var patch))
-        planned.Add(new Planned("PATCH", $"/_apis/wit/workitems/{id}?api-version=7.1", patch.ToJsonString(), id, null));
-    foreach (var (cid, project, text) in comments.Where(c => c.Id == id))
-        planned.Add(new Planned("POST", $"/{Uri.EscapeDataString(project)}/_apis/wit/workItems/{id}/comments?api-version=7.1-preview.4",
-            new JsonObject { ["text"] = WebUtility.HtmlEncode(text.Replace("\r\n", "\n")).Replace("\n", "<br>") }.ToJsonString(), id, text));
+        planned.Add(new Planned("PATCH", $"/_apis/wit/workitems/{id}?api-version=7.1", patch.ToJsonString(), id, null, false));
+    foreach (var (_, project, text, markdown, commentId) in comments.Where(c => c.Id == id))
+    {
+        string lf = text.Replace("\r\n", "\n");
+        string sent = markdown ? lf : WebUtility.HtmlEncode(lf).Replace("\n", "<br>");
+        string path = $"/{Uri.EscapeDataString(project)}/_apis/wit/workItems/{id}/comments"
+            + (commentId is null ? "" : $"/{commentId}") + (markdown ? "?format=markdown&" : "?") + "api-version=7.1-preview.4";
+        planned.Add(new Planned(commentId is null ? "POST" : "PATCH", path, new JsonObject { ["text"] = sent }.ToJsonString(), id, text, markdown));
+    }
 }
 
 foreach (var c in changes) Console.Error.WriteLine($"#{c.ticket} {c.op}: \"{c.before}\" -> \"{c.after}\"");
 foreach (var p in planned)
 {
     Console.Error.WriteLine($"{p.method} {baseUrl}{p.path}\n  {p.body}");
-    if (p.raw is not null) Console.Error.WriteLine($"  comment text: {p.raw}\n  sent as HTML: {JsonNode.Parse(p.body)!["text"]}");
+    if (p.raw is not null)
+        Console.Error.WriteLine($"  comment text: {p.raw}\n  " + (p.markdown ? "sent as Markdown, as written" : $"sent as HTML: {JsonNode.Parse(p.body)!["text"]}"));
 }
+foreach (var w in warnings) Console.Error.WriteLine($"warning: {w}");
 if (!real)
 {
     Console.Error.WriteLine("DRY RUN - nothing was written. Set AZDO_DRY_RUN=false to write.");
@@ -226,27 +276,27 @@ foreach (var p in planned)
     requests.Add(new { method = p.method, path = p.path, body = p.body });
     string? failure = null;
     string? answer = null;
+    bool itemPatch = p.raw is null; // the work item's JSON Patch; every other request is a comment
     if (http is null)
     {
-        if (p.method == "PATCH" && File.Exists(Path.Combine(fixtureDir!, $"fail-{p.ticket}.txt"))) failure = "failed (fixture fail file)";
-        else if (p.method == "PATCH" && File.Exists(Path.Combine(fixtureDir!, $"patch-{p.ticket}.json")))
-            answer = File.ReadAllText(Path.Combine(fixtureDir!, $"patch-{p.ticket}.json"), Encoding.UTF8);
+        string answerFile = Path.Combine(fixtureDir!, itemPatch ? $"patch-{p.ticket}.json" : $"comment-answer-{p.ticket}.json");
+        if (itemPatch && File.Exists(Path.Combine(fixtureDir!, $"fail-{p.ticket}.txt"))) failure = "failed (fixture fail file)";
+        else if (File.Exists(answerFile)) answer = File.ReadAllText(answerFile, Encoding.UTF8);
     }
     else
     {
         string url = baseUrl + p.path;
-        var resp = p.method == "PATCH"
-            ? await http.PatchAsync(url, new StringContent(p.body, Encoding.UTF8, "application/json-patch+json"))
-            : await http.PostAsync(url, new StringContent(p.body, Encoding.UTF8, "application/json"));
+        var content = new StringContent(p.body, Encoding.UTF8, itemPatch ? "application/json-patch+json" : "application/json");
+        var resp = p.method == "PATCH" ? await http.PatchAsync(url, content) : await http.PostAsync(url, content);
         string respText = await resp.Content.ReadAsStringAsync();
         if (!resp.IsSuccessStatusCode) failure = $"failed ({(int)resp.StatusCode}): {respText}";
-        else if (p.method == "PATCH") answer = respText;
+        else answer = respText;
     }
     if (failure is not null)
     {
         Console.Error.WriteLine($"#{p.ticket}: {p.method} {failure}");
         ReportDone(done);
-        if (p.method == "PATCH")
+        if (itemPatch)
         {
             // the failed PATCH wrote nothing, so a changed revision means someone else moved the ticket
             string rp = $"/_apis/wit/workitems/{p.ticket}?$expand=relations&api-version=7.1";
@@ -259,7 +309,16 @@ foreach (var p in planned)
         return 3;
     }
     done.Add(new { method = p.method, path = p.path, body = p.body });
-    if (p.method == "PATCH" && answer is not null && patches[p.ticket].Any(x => x?["path"]?.GetValue<string>() == "/fields/System.Tags"))
+    // a Markdown comment the tracker stored as HTML would show its Markdown as text, as on the comment that led to ADR 0480
+    string? stored = !itemPatch && p.markdown && answer is not null ? JsonNode.Parse(answer)?["format"]?.ToString() : null;
+    if (stored is not null && !string.Equals(stored, "markdown", StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine($"the tracker did not take the Markdown format of the comment on #{p.ticket} (it stored \"{stored}\")");
+        ReportDone(done);
+        Emit("real", done);
+        return 3;
+    }
+    if (itemPatch && answer is not null && patches[p.ticket].Any(x => x?["path"]?.GetValue<string>() == "/fields/System.Tags"))
     {
         string want = patches[p.ticket].First(x => x?["path"]?.GetValue<string>() == "/fields/System.Tags")!["value"]!.GetValue<string>();
         string got = JsonNode.Parse(answer)?["fields"]?["System.Tags"]?.GetValue<string>() ?? "";
@@ -281,7 +340,7 @@ int Done(string mode) { Emit(mode, null); return 0; }
 void Emit(string mode, List<object>? doneList)
 {
     if (!jsonOut) return;
-    Console.WriteLine(JsonSerializer.Serialize(new { mode, changes, planned = planned.Select(p => new { p.method, url = baseUrl + p.path, p.body }), requests, done = doneList },
+    Console.WriteLine(JsonSerializer.Serialize(new { mode, changes, planned = planned.Select(p => new { p.method, url = baseUrl + p.path, p.body }), requests, warnings, done = doneList },
         new JsonSerializerOptions { WriteIndented = true, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 }
 
@@ -295,6 +354,19 @@ static HashSet<string> TagSet(string t) =>
     t.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
 static int Fail(int code, string message) { Console.Error.WriteLine(message); return code; }
+
+// what makes a plain comment look like Markdown: a heading, a table's separator row or a code fence at a line's start
+static string? LooksLikeMarkdown(string text)
+{
+    foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
+    {
+        string t = line.TrimStart();
+        if (System.Text.RegularExpressions.Regex.IsMatch(t, @"^#{1,6} \S")) return "a \"#\" heading";
+        if (System.Text.RegularExpressions.Regex.IsMatch(t, @"^\|?\s*:?-{3,}:?\s*\|")) return "a table's \"|---|\" row";
+        if (t.StartsWith("```", StringComparison.Ordinal)) return "a \"```\" code fence";
+    }
+    return null;
+}
 
 static async Task<HttpResponseMessage> Ok(HttpResponseMessage r, string what)
 {
@@ -315,6 +387,7 @@ static async Task<string> EntraToken()
     return token;
 }
 
-record Op(int Ticket, int Rev, string Name, string? Tag, string? Comment, int? Predecessor, string? State, string? Html, int? Related);
-record Planned(string method, string path, string body, int ticket, string? raw);
+record Op(int Ticket, int Rev, string Name, string? Tag, string? Comment, int? Predecessor, string? State, string? Html, int? Related,
+          bool Markdown, int? CommentId);
+record Planned(string method, string path, string body, int ticket, string? raw, bool markdown);
 record Change(int ticket, string op, string before, string? after);

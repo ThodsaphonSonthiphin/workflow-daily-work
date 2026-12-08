@@ -165,12 +165,15 @@ denied by the tracker gate.
    `<day folder>\drafts.json` =
    `{"operations": [{"ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked",
    "comment": "Unblocked: … (<source>, <date>)."}]}`. `op` is `add-tag`, `remove-tag`,
-   `add-comment` (needs `comment`), `add-predecessor` or `remove-predecessor` (needs `predecessor`),
+   `add-comment` (needs `comment`), `edit-comment` (needs `commentId` and `comment`, the new
+   text; it replaces that comment's text), `add-predecessor` or `remove-predecessor` (needs `predecessor`),
    `add-related` (needs `related`; a link the ticket already has is not sent again), `set-state`
    (needs `state`), `set-description` or `set-acceptance-criteria` (each needs `html`, or
    `htmlFile`: a path relative to the operations file; it replaces the whole field, once per
-   ticket); write the comment as plain text: update-ticket.cs escapes it and turns
-   line breaks into `<br>`. The HTML of the two text fields is sent as written.
+   ticket). A comment is plain text: update-ticket.cs escapes it and turns line breaks into
+   `<br>`. A comment written in Markdown (headings, tables) carries `"format": "markdown"` on
+   its operation and is sent as written; the run warns when a plain comment looks like
+   Markdown (ADR 0480). The HTML of the two text fields is sent as written.
 2. Show the dry run, with `AZDO_DRY_RUN` appearing exactly once in the command, as `true`:
 
    ```powershell
