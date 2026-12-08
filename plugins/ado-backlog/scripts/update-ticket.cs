@@ -1,15 +1,17 @@
 #!/usr/bin/env dotnet
 // update-ticket.cs
 // .NET 10 file-based program - change EXISTING Azure DevOps work items: add or remove a tag, add a comment,
-// remove a Predecessor link, set State, replace the Description or the Acceptance Criteria (ADR 0476). The only
-// way the skills change an existing ticket; the tracker gate asks the person before a real run. Dry run unless
-// AZDO_DRY_RUN is the literal "false".
+// add or remove a Predecessor link, add a Related link, set State, replace the Description or the Acceptance
+// Criteria (ADR 0476). The only way the skills change an existing ticket; the tracker gate asks the person before
+// a real run. Dry run unless AZDO_DRY_RUN is the literal "false".
 //
 //   dotnet run update-ticket.cs -- <input.json> [--fixture <dir>] [--json]
 //
 // Input: { "org"?: "...", "operations": [ { "ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked",
-//          "comment"?: "..." }, ... ] }   op: add-tag | remove-tag | add-comment | remove-predecessor | set-state
-//          | set-description | set-acceptance-criteria
+//          "comment"?: "..." }, ... ] }   op: add-tag | remove-tag | add-comment | add-predecessor
+//          | remove-predecessor | add-related | set-state | set-description | set-acceptance-criteria
+// add-predecessor and remove-predecessor take "predecessor": <id>; add-related takes "related": <id>. A link the
+// ticket already has is reported and not sent again.
 // set-description and set-acceptance-criteria replace the whole field with HTML: "html": "<p>...</p>", or
 // "htmlFile": "<path>" (a path relative to the input file's folder). One of the two, not both; once per ticket.
 // Every operation carries the revision the draft was made at; a ticket whose revision differs stops the run
@@ -48,7 +50,11 @@ string? org = Environment.GetEnvironmentVariable("AZDO_ORG") ?? root?["org"]?.Ge
 if (org is null) return Fail(1, "AZDO_ORG is not set and the input has no \"org\"");
 bool real = Environment.GetEnvironmentVariable("AZDO_DRY_RUN") == "false";
 
-string[] known = ["add-tag", "remove-tag", "add-comment", "remove-predecessor", "set-state", "set-description", "set-acceptance-criteria"];
+string[] known = ["add-tag", "remove-tag", "add-comment", "add-predecessor", "remove-predecessor", "add-related", "set-state",
+    "set-description", "set-acceptance-criteria"];
+// the link each add-* operation makes: a Predecessor is the reverse end of a Dependency link (as remove-predecessor reads it)
+var linkTypes = new Dictionary<string, string> { ["add-predecessor"] = "System.LinkTypes.Dependency-Reverse",
+    ["add-related"] = "System.LinkTypes.Related" };
 var textFields = new Dictionary<string, string> { ["set-description"] = "System.Description",
     ["set-acceptance-criteria"] = "Microsoft.VSTS.Common.AcceptanceCriteria" };
 string inputDir = Path.GetDirectoryName(Path.GetFullPath(inputPath))!;
@@ -72,24 +78,31 @@ foreach (var n in root?["operations"]?.AsArray() ?? [])
         if (htmlBad is null && string.IsNullOrWhiteSpace(html)) htmlBad = $"#{ticket}: {op} needs \"html\" or \"htmlFile\" with text in it";
     }
     var o = new Op(ticket ?? 0, rev ?? -1, op, n?["tag"]?.GetValue<string>(), n?["comment"]?.GetValue<string>(),
-                   n?["predecessor"]?.GetValue<int>(), n?["state"]?.GetValue<string>(), html);
+                   n?["predecessor"]?.GetValue<int>(), n?["state"]?.GetValue<string>(), html, n?["related"]?.GetValue<int>());
     string? bad = !known.Contains(op) ? $"unknown op '{op}' (known: {string.Join(", ", known)})"
         : ticket is null ? "an operation has no \"ticket\""
         : rev is null ? $"#{ticket}: no \"rev\" - the revision the draft was made at"
         : op is "add-tag" or "remove-tag" && string.IsNullOrWhiteSpace(o.Tag) ? $"#{ticket}: {op} needs \"tag\""
         : op == "add-comment" && string.IsNullOrWhiteSpace(o.Comment) ? $"#{ticket}: add-comment needs \"comment\""
-        : op == "remove-predecessor" && o.Predecessor is null ? $"#{ticket}: remove-predecessor needs \"predecessor\""
+        : op is "remove-predecessor" or "add-predecessor" && o.Predecessor is null ? $"#{ticket}: {op} needs \"predecessor\""
+        : op == "add-related" && o.Related is null ? $"#{ticket}: add-related needs \"related\""
+        : (op == "add-related" ? o.Related : op == "add-predecessor" ? o.Predecessor : null) == ticket
+            ? $"#{ticket}: {op} cannot link a ticket to itself"
         : op == "set-state" && string.IsNullOrWhiteSpace(o.State) ? $"#{ticket}: set-state needs \"state\""
         : htmlBad;
     if (bad is not null) return Fail(1, bad);
     // a field is replaced once per ticket: two set-description operations on one ticket are a duplicate, whatever their HTML
-    string target = op switch { "add-tag" or "remove-tag" => o.Tag!.Trim().ToLowerInvariant(), "remove-predecessor" => o.Predecessor.ToString()!,
+    string target = op switch { "add-tag" or "remove-tag" => o.Tag!.Trim().ToLowerInvariant(),
+        "remove-predecessor" or "add-predecessor" => o.Predecessor.ToString()!, "add-related" => o.Related.ToString()!,
         "set-state" => o.State!.Trim(), "set-description" or "set-acceptance-criteria" => textFields[op],
         _ => o.Comment!.Replace("\r\n", "\n") };
     if (!seen.Add((op, o.Ticket, target))) return Fail(1, $"#{ticket}: the same {op} twice ({target}); give each operation once");
     ops.Add(o);
 }
 if (ops.Count == 0) return Fail(1, "the input has no operations");
+var both = ops.Where(o => o.Name == "add-predecessor")
+    .FirstOrDefault(a => ops.Any(r => r.Name == "remove-predecessor" && r.Ticket == a.Ticket && r.Predecessor == a.Predecessor));
+if (both is not null) return Fail(1, $"#{both.Ticket}: add-predecessor and remove-predecessor of #{both.Predecessor} in one run; give one of them");
 
 var requests = new List<object>();
 HttpClient? http = null;
@@ -155,6 +168,17 @@ foreach (var g in ops.GroupBy(o => o.Ticket))
                 if (idx < 0) return Fail(1, $"#{g.Key} has no Predecessor link to #{o.Predecessor}");
                 removeIdx.Add(idx);
                 changes.Add(new Change(g.Key, o.Name, $"after #{o.Predecessor}", ""));
+                break;
+            case "add-predecessor" or "add-related":
+                int to = (o.Name == "add-related" ? o.Related : o.Predecessor)!.Value;
+                string rel = linkTypes[o.Name], kind = o.Name == "add-related" ? "Related" : "Predecessor";
+                // a link the ticket already has is not sent again (the tracker would refuse the whole PATCH)
+                bool has = (item["relations"]?.AsArray() ?? []).Any(r => r?["rel"]?.GetValue<string>() == rel
+                    && (r?["url"]?.GetValue<string>() ?? "").EndsWith("/" + to, StringComparison.Ordinal));
+                changes.Add(new Change(g.Key, o.Name, has ? $"{kind} #{to} (already there, not sent)" : "", $"{kind} #{to}"));
+                if (!has)
+                    patch.Add(new JsonObject { ["op"] = "add", ["path"] = "/relations/-", ["value"] = new JsonObject {
+                        ["rel"] = rel, ["url"] = $"{baseUrl}/_apis/wit/workItems/{to}" } });
                 break;
             case "add-comment":
                 changes.Add(new Change(g.Key, o.Name, "", o.Comment));
@@ -291,6 +315,6 @@ static async Task<string> EntraToken()
     return token;
 }
 
-record Op(int Ticket, int Rev, string Name, string? Tag, string? Comment, int? Predecessor, string? State, string? Html);
+record Op(int Ticket, int Rev, string Name, string? Tag, string? Comment, int? Predecessor, string? State, string? Html, int? Related);
 record Planned(string method, string path, string body, int ticket, string? raw);
 record Change(int ticket, string op, string before, string? after);

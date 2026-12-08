@@ -180,3 +180,41 @@ def test_set_description_twice_on_one_ticket_is_refused(tmp_path):
     op = {"ticket": 430, "rev": 4, "op": "set-description", "html": "<p>a</p>"}
     code, out, text = run(tmp_path, [op, dict(op, html="<p>b</p>")], real=True)
     assert code == 1 and "twice" in text and out is None
+
+
+def test_add_related_and_add_predecessor_append_relations(tmp_path):
+    ops = [{"ticket": 430, "rev": 4, "op": "add-related", "related": 394},
+           {"ticket": 430, "rev": 4, "op": "add-predecessor", "predecessor": 492}]
+    code, out, _ = run(tmp_path, ops, real=True)
+    assert code == 0
+    patch = next(r for r in out["requests"] if r["method"] == "PATCH")
+    assert json.loads(patch["body"]) == [
+        {"op": "test", "path": "/rev", "value": 4},
+        {"op": "add", "path": "/relations/-", "value": {"rel": "System.LinkTypes.Related",
+                                                        "url": "https://dev.azure.com/fixture-org/_apis/wit/workItems/394"}},
+        {"op": "add", "path": "/relations/-", "value": {"rel": "System.LinkTypes.Dependency-Reverse",
+                                                        "url": "https://dev.azure.com/fixture-org/_apis/wit/workItems/492"}}]
+    assert [c["after"] for c in out["changes"]] == ["Related #394", "Predecessor #492"]
+
+
+def test_a_link_the_ticket_already_has_is_not_sent(tmp_path):
+    code, out, text = run(tmp_path, [{"ticket": 430, "rev": 4, "op": "add-predecessor", "predecessor": 460}], real=True)
+    assert code == 0 and "PATCH" not in [r["method"] for r in out["requests"]]
+    assert "already there, not sent" in out["changes"][0]["before"]
+
+
+def test_a_predecessor_link_is_not_mistaken_for_a_related_one(tmp_path):
+    code, out, _ = run(tmp_path, [{"ticket": 430, "rev": 4, "op": "add-related", "related": 460}], real=True)
+    patch = next(r for r in out["requests"] if r["method"] == "PATCH")
+    assert json.loads(patch["body"])[1]["value"]["rel"] == "System.LinkTypes.Related"
+
+
+@pytest.mark.parametrize("ops", [[{"ticket": 430, "rev": 4, "op": "add-related"}],
+                                 [{"ticket": 430, "rev": 4, "op": "add-predecessor"}],
+                                 [{"ticket": 430, "rev": 4, "op": "add-related", "related": 430}],
+                                 [{"ticket": 430, "rev": 4, "op": "add-related", "related": 394}] * 2,
+                                 [{"ticket": 430, "rev": 4, "op": "add-predecessor", "predecessor": 460},
+                                  {"ticket": 430, "rev": 4, "op": "remove-predecessor", "predecessor": 460}]])
+def test_bad_link_input_is_refused_before_any_read(tmp_path, ops):
+    code, out, _ = run(tmp_path, ops, real=True)
+    assert code == 1 and out is None
