@@ -1,13 +1,17 @@
 #!/usr/bin/env dotnet
 // update-ticket.cs
 // .NET 10 file-based program - change EXISTING Azure DevOps work items: add or remove a tag, add a comment,
-// remove a Predecessor link, set State (ADR 0476). The only way the skills change an existing ticket; the
-// tracker gate asks the person before a real run. Dry run unless AZDO_DRY_RUN is the literal "false".
+// remove a Predecessor link, set State, replace the Description or the Acceptance Criteria (ADR 0476). The only
+// way the skills change an existing ticket; the tracker gate asks the person before a real run. Dry run unless
+// AZDO_DRY_RUN is the literal "false".
 //
 //   dotnet run update-ticket.cs -- <input.json> [--fixture <dir>] [--json]
 //
 // Input: { "org"?: "...", "operations": [ { "ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked",
 //          "comment"?: "..." }, ... ] }   op: add-tag | remove-tag | add-comment | remove-predecessor | set-state
+//          | set-description | set-acceptance-criteria
+// set-description and set-acceptance-criteria replace the whole field with HTML: "html": "<p>...</p>", or
+// "htmlFile": "<path>" (a path relative to the input file's folder). One of the two, not both; once per ticket.
 // Every operation carries the revision the draft was made at; a ticket whose revision differs stops the run
 // before anything is written (exit 2). Exit 1: bad input. Exit 3: a write failed.
 // --fixture <dir>: read item-<id>.json, record every request, send nothing (the tests).
@@ -44,25 +48,44 @@ string? org = Environment.GetEnvironmentVariable("AZDO_ORG") ?? root?["org"]?.Ge
 if (org is null) return Fail(1, "AZDO_ORG is not set and the input has no \"org\"");
 bool real = Environment.GetEnvironmentVariable("AZDO_DRY_RUN") == "false";
 
-string[] known = ["add-tag", "remove-tag", "add-comment", "remove-predecessor", "set-state"];
+string[] known = ["add-tag", "remove-tag", "add-comment", "remove-predecessor", "set-state", "set-description", "set-acceptance-criteria"];
+var textFields = new Dictionary<string, string> { ["set-description"] = "System.Description",
+    ["set-acceptance-criteria"] = "Microsoft.VSTS.Common.AcceptanceCriteria" };
+string inputDir = Path.GetDirectoryName(Path.GetFullPath(inputPath))!;
 var ops = new List<Op>();
 var seen = new HashSet<(string, int, string)>();
 foreach (var n in root?["operations"]?.AsArray() ?? [])
 {
     string op = n?["op"]?.GetValue<string>() ?? "";
     int? ticket = n?["ticket"]?.GetValue<int>(), rev = n?["rev"]?.GetValue<int>();
+    string? html = n?["html"]?.GetValue<string>(), htmlFile = n?["htmlFile"]?.GetValue<string>();
+    string? htmlBad = null;
+    if (textFields.ContainsKey(op))
+    {
+        if (html is not null && htmlFile is not null) htmlBad = $"#{ticket}: {op} takes \"html\" or \"htmlFile\", not both";
+        else if (htmlFile is not null)
+        {
+            string p = Path.IsPathRooted(htmlFile) ? htmlFile : Path.Combine(inputDir, htmlFile);
+            try { html = File.ReadAllText(p, Encoding.UTF8); }
+            catch (Exception e) { htmlBad = $"#{ticket}: {op} cannot read htmlFile {p}: {e.Message}"; }
+        }
+        if (htmlBad is null && string.IsNullOrWhiteSpace(html)) htmlBad = $"#{ticket}: {op} needs \"html\" or \"htmlFile\" with text in it";
+    }
     var o = new Op(ticket ?? 0, rev ?? -1, op, n?["tag"]?.GetValue<string>(), n?["comment"]?.GetValue<string>(),
-                   n?["predecessor"]?.GetValue<int>(), n?["state"]?.GetValue<string>());
+                   n?["predecessor"]?.GetValue<int>(), n?["state"]?.GetValue<string>(), html);
     string? bad = !known.Contains(op) ? $"unknown op '{op}' (known: {string.Join(", ", known)})"
         : ticket is null ? "an operation has no \"ticket\""
         : rev is null ? $"#{ticket}: no \"rev\" - the revision the draft was made at"
         : op is "add-tag" or "remove-tag" && string.IsNullOrWhiteSpace(o.Tag) ? $"#{ticket}: {op} needs \"tag\""
         : op == "add-comment" && string.IsNullOrWhiteSpace(o.Comment) ? $"#{ticket}: add-comment needs \"comment\""
         : op == "remove-predecessor" && o.Predecessor is null ? $"#{ticket}: remove-predecessor needs \"predecessor\""
-        : op == "set-state" && string.IsNullOrWhiteSpace(o.State) ? $"#{ticket}: set-state needs \"state\"" : null;
+        : op == "set-state" && string.IsNullOrWhiteSpace(o.State) ? $"#{ticket}: set-state needs \"state\""
+        : htmlBad;
     if (bad is not null) return Fail(1, bad);
+    // a field is replaced once per ticket: two set-description operations on one ticket are a duplicate, whatever their HTML
     string target = op switch { "add-tag" or "remove-tag" => o.Tag!.Trim().ToLowerInvariant(), "remove-predecessor" => o.Predecessor.ToString()!,
-        "set-state" => o.State!.Trim(), _ => o.Comment!.Replace("\r\n", "\n") };
+        "set-state" => o.State!.Trim(), "set-description" or "set-acceptance-criteria" => textFields[op],
+        _ => o.Comment!.Replace("\r\n", "\n") };
     if (!seen.Add((op, o.Ticket, target))) return Fail(1, $"#{ticket}: the same {op} twice ({target}); give each operation once");
     ops.Add(o);
 }
@@ -135,6 +158,11 @@ foreach (var g in ops.GroupBy(o => o.Ticket))
                 break;
             case "add-comment":
                 changes.Add(new Change(g.Key, o.Name, "", o.Comment));
+                break;
+            case "set-description" or "set-acceptance-criteria":
+                string field = textFields[o.Name];
+                changes.Add(new Change(g.Key, o.Name, f[field]?.GetValue<string>() ?? "", o.Html));
+                patch.Add(new JsonObject { ["op"] = "add", ["path"] = $"/fields/{field}", ["value"] = o.Html });
                 break;
         }
         if (o.Comment is not null) comments.Add((g.Key, project, o.Comment));
@@ -263,6 +291,6 @@ static async Task<string> EntraToken()
     return token;
 }
 
-record Op(int Ticket, int Rev, string Name, string? Tag, string? Comment, int? Predecessor, string? State);
+record Op(int Ticket, int Rev, string Name, string? Tag, string? Comment, int? Predecessor, string? State, string? Html);
 record Planned(string method, string path, string body, int ticket, string? raw);
 record Change(int ticket, string op, string before, string? after);
