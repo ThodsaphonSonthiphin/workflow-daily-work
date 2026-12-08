@@ -38,6 +38,7 @@ using System.Text.RegularExpressions;
 string? fixtureDir = null;
 bool jsonOut = false;
 DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+string? claudeHome = null;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -45,10 +46,15 @@ for (int i = 0; i < args.Length; i++)
         case "--fixture": fixtureDir = args[++i]; break;
         case "--json": jsonOut = true; break;
         case "--today": today = DateOnly.ParseExact(args[++i], "yyyy-MM-dd", CultureInfo.InvariantCulture); break;
-        default: throw new ArgumentException($"unknown argument '{args[i]}' (known: --fixture <dir>, --json, --today yyyy-MM-dd)");
+        case "--claude-home": claudeHome = args[++i]; break;
+        default: throw new ArgumentException($"unknown argument '{args[i]}' (known: --fixture <dir>, --json, --today yyyy-MM-dd, --claude-home <dir>)");
     }
 }
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;   // dates print as yyyy-MM-dd on every machine (th-TH would give a Buddhist-era year)
+var settingLines = Util.ReadSettingLines(Directory.GetCurrentDirectory(),
+    claudeHome ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+string? pickUpOrder = settingLines.GetValueOrDefault("Pick-up order");
+Kb kb = Util.KnowledgeBaseState(settingLines.GetValueOrDefault("Knowledge base"), today);
 string[] finishedStates = ["Closed", "Removed", "Done", "Completed", "Inactive"];   // the end states of the Agile, Scrum and Basic processes
 string org = Environment.GetEnvironmentVariable("AZDO_ORG")
     ?? (fixtureDir is not null ? "fixture-org"
@@ -396,6 +402,8 @@ if (jsonOut)
             }),
             stale = stale.GroupBy(p => p.Repo).Select(g => new { repo = g.Key, numbers = g.Select(p => p.Number) }),
         },
+        knowledgeBase = new { folder = kb.Folder, commit = kb.Commit, lastChange = kb.LastChange?.ToString("yyyy-MM-dd"), workingDaysAgo = kb.WorkingDaysAgo, unavailable = kb.Unavailable },
+        pickUpOrder,
         projects = board.Select(b => new
         {
             name = b.Name,
@@ -448,6 +456,13 @@ Console.WriteLine(Paint("1;36", "┌" + new string('─', hw) + "┐"));
 Console.WriteLine(Paint("1;36", "│") + Bold(ttl) + new string(' ', hw - ttl.Length - dt.Length) + Dim(dt) + Paint("1;36", "│"));
 Console.WriteLine(Paint("1;36", "└" + new string('─', hw) + "┘"));
 if (ghProblem is not null) Console.WriteLine(Paint("33", $"  GitHub: unavailable ({ghProblem})"));
+if (kb.Folder is not null)
+    Console.WriteLine(kb.Unavailable is not null
+        ? Paint("33", $"  Knowledge base: unavailable ({kb.Unavailable})")
+        : kb.WorkingDaysAgo > 1
+            ? Paint("33", $"  ⚠ Knowledge base: last change {kb.LastChange:yyyy-MM-dd} ({kb.WorkingDaysAgo} working days ago)")
+            : Dim($"  Knowledge base: last change {kb.LastChange:yyyy-MM-dd} ({kb.WorkingDaysAgo} working days ago)"));
+if (pickUpOrder is not null) Console.WriteLine(Dim(Util.Trunc($"  Pick-up order: {pickUpOrder}", 109)));   // D-008
 
 foreach (var b in board)
 {
@@ -720,6 +735,7 @@ record ProjectBoard(string Name, Sprint? Current, Sprint? Next, List<Row> PickUp
                     List<Ticket> Later, List<Ticket> Containers, List<Ticket> Resolved, List<Ticket> Closed, List<Ticket> ClosedThisSprint);
 record RepoBlock(string Repo, List<Pr> Mine, List<Pr> WaitingOnMe, List<Pr> WaitingOnThem, List<Pr> Also);
 record Cell(string Plain, string Render);
+record Kb(string? Folder, string? Commit, DateOnly? LastChange, int? WorkingDaysAgo, string? Unavailable);
 
 static class Util
 {
@@ -777,6 +793,78 @@ static class Util
     public static string FirstLine(string s) => (s.Split('\n').FirstOrDefault(l => l.Trim().Length > 0) ?? s).Trim();
     public static string CleanTitle(string title) => TitlePrefix.Replace(title, "");
     public static string Day(DateOnly d) => d.ToString("d MMM", CultureInfo.InvariantCulture);
+    static readonly string[] SettingNames = ["Knowledge base", "Pick-up order"];
+
+    // CLAUDE.md / AGENTS.md from the current folder up to the project root (the first folder with .git) or the
+    // drive root, then <home>/.claude/CLAUDE.md; for each name the first file that has the line wins.
+    public static Dictionary<string, string> ReadSettingLines(string cwd, string home)
+    {
+        var files = new List<string>();
+        for (var d = new DirectoryInfo(cwd); d is not null; d = d.Parent)
+        {
+            files.Add(Path.Combine(d.FullName, "CLAUDE.md"));
+            files.Add(Path.Combine(d.FullName, "AGENTS.md"));
+            if (Directory.Exists(Path.Combine(d.FullName, ".git")) || File.Exists(Path.Combine(d.FullName, ".git"))) break;
+        }
+        files.Add(Path.Combine(home, ".claude", "CLAUDE.md"));
+        var found = new Dictionary<string, string>();
+        foreach (string f in files.Where(File.Exists))
+        {
+            string text = File.ReadAllText(f, Encoding.UTF8);
+            foreach (string name in SettingNames.Where(n => !found.ContainsKey(n)))
+            {
+                var m = Regex.Match(text, @"^[ \t>*-]*" + Regex.Escape(name) + @":[ \t]*(.+?)[ \t]*\r?$", RegexOptions.Multiline);
+                string v = m.Success ? m.Groups[1].Value.Trim('`', ' ') : "";
+                if (v.Length > 0 && !v.StartsWith('<')) found[name] = v;
+            }
+        }
+        return found;
+    }
+
+    public static int WorkingDaysBetween(DateOnly from, DateOnly to)
+    {
+        int n = 0;
+        for (var d = from.AddDays(1); d <= to; d = d.AddDays(1))
+            if (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) n++;
+        return n;
+    }
+
+    public static Kb KnowledgeBaseState(string? folder, DateOnly today)
+    {
+        if (folder is null) return new Kb(null, null, null, null, "no Knowledge base: line in CLAUDE.md");
+        if (!Directory.Exists(folder)) return new Kb(folder, null, null, null, $"folder not found: {folder}");
+        try
+        {
+            string? commit = null; DateOnly? last = null;
+            if (Directory.Exists(Path.Combine(folder, ".git")))
+            {
+                var psi = new ProcessStartInfo("git") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+                foreach (string a in new[] { "-C", folder, "log", "-1", "--format=%H%n%cI" }) psi.ArgumentList.Add(a);
+                using var p = Process.Start(psi)!;
+                string[] lines = p.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                p.WaitForExit();
+                if (p.ExitCode == 0 && lines.Length >= 2)
+                {
+                    commit = lines[0];
+                    last = DateOnly.FromDateTime(DateTimeOffset.Parse(lines[1], CultureInfo.InvariantCulture).LocalDateTime);
+                }
+            }
+            if (last is null)
+            {
+                var newest = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                    .Where(f => !f.Contains(Path.DirectorySeparatorChar + ".git" + Path.DirectorySeparatorChar))
+                    .Select(File.GetLastWriteTime).DefaultIfEmpty(DateTime.MinValue).Max();
+                if (newest == DateTime.MinValue) return new Kb(folder, null, null, null, "the folder is empty");
+                last = DateOnly.FromDateTime(newest);
+            }
+            return new Kb(folder, commit, last, WorkingDaysBetween(last.Value, today), null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return new Kb(folder, null, null, null, $"cannot read: {e.Message}");
+        }
+    }
+
     public static string Trunc(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
     public static int ColW(string header, IEnumerable<string> vals) => Math.Max(header.Length, vals.DefaultIfEmpty("").Max(s => s.Length));
 

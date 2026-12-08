@@ -8,6 +8,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import tempfile
 
 import pytest
 
@@ -16,18 +17,21 @@ pytestmark = pytest.mark.skipif(shutil.which("dotnet") is None, reason="needs th
 SCRIPT = pathlib.Path(__file__).with_name("my-work.cs")
 FIXTURE = pathlib.Path(__file__).resolve().parent.parent / "examples" / "my-work-fixture"
 TODAY = "2026-12-04"
+EMPTY_HOME = tempfile.mkdtemp(prefix="my-work-home-")
 
 
-def run(fixture=FIXTURE, as_json=True, env_extra=None):
+def run(fixture=FIXTURE, as_json=True, env_extra=None, extra_args=(), cwd=None, claude_home=None):
     # UseAppHost=false: no apphost .exe is built, so Windows cannot refuse to start one (ADR 0439).
     env = dict(os.environ, UseAppHost="false", AZDO_ORG="fixture-org", NO_COLOR="1")
     for name in ("AZDO_PAT", "AZDO_INCLUDE_CLOSED", "AZDO_SHOW_DONE"):
         env.pop(name, None)
     env.update(env_extra or {})
-    cmd = ["dotnet", "run", str(SCRIPT), "--", "--fixture", str(fixture), "--today", TODAY]
+    cmd = ["dotnet", "run", str(SCRIPT), "--", "--fixture", str(fixture), "--today", TODAY,
+           "--claude-home", str(claude_home or EMPTY_HOME), *extra_args]
     if as_json:
         cmd.append("--json")
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=900)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=900,
+                            cwd=str(cwd or EMPTY_HOME))
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout) if as_json else result.stdout
 
@@ -468,3 +472,78 @@ def test_a_tag_removed_and_added_again_dates_from_the_last_add(tmp_path):
         data["value"].append(tag_update(5, "Waiting on Lead", "Blocked; Waiting on Lead", "2026-12-06T04:00:00Z"))
     fixture = mutate_fixture(tmp_path, "updates-406.json", change)
     assert run(fixture)["projects"][0]["blocked"][0]["tagAdded"] == "2026-12-06"
+
+
+def _git(*args, cwd, date):
+    env = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                   cwd=cwd, env=env, check=True, capture_output=True)
+
+
+def _home_with(tmp_path, text):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "CLAUDE.md").write_text(text, encoding="utf-8")
+    return home
+
+
+def test_the_knowledge_base_line_gives_the_last_commit(tmp_path):
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    (kb / "index.md").write_text("x", encoding="utf-8")
+    _git("init", "-q", cwd=kb, date="2026-12-02T10:00:00+07:00")
+    _git("add", "-A", cwd=kb, date="2026-12-02T10:00:00+07:00")
+    _git("commit", "-q", "-m", "ingest", cwd=kb, date="2026-12-02T10:00:00+07:00")
+    home = _home_with(tmp_path, f"Runbooks: C:\\r\nKnowledge base: {kb}\nPick-up order: sprint, then priority\n")
+    b = run(claude_home=home)
+    assert b["knowledgeBase"]["folder"] == str(kb)
+    assert b["knowledgeBase"]["lastChange"] == "2026-12-02"
+    assert b["knowledgeBase"]["workingDaysAgo"] == 2      # Thu 3 and Fri 4 Dec
+    assert len(b["knowledgeBase"]["commit"]) == 40
+    assert b["knowledgeBase"]["unavailable"] is None
+    assert b["pickUpOrder"] == "sprint, then priority"
+    out = run(claude_home=home, as_json=False)
+    assert "⚠ Knowledge base: last change 2026-12-02 (2 working days ago)" in out
+    assert "Pick-up order: sprint, then priority" in out
+
+
+def test_a_folder_with_no_git_uses_its_newest_file(tmp_path):
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    page = kb / "page.md"
+    page.write_text("x", encoding="utf-8")
+    import datetime
+    t = datetime.datetime(2026, 12, 4, 9, 0).timestamp()
+    os.utime(page, (t, t))
+    home = _home_with(tmp_path, f"Knowledge base: `{kb}`\n")
+    kbs = run(claude_home=home)["knowledgeBase"]
+    assert kbs["commit"] is None and kbs["lastChange"] == "2026-12-04" and kbs["workingDaysAgo"] == 0
+
+
+def test_a_project_line_beats_the_global_line(tmp_path):
+    kb = tmp_path / "kb2"
+    kb.mkdir()
+    (kb / "a.md").write_text("x", encoding="utf-8")
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "CLAUDE.md").write_text(f"Knowledge base: {kb}\n", encoding="utf-8")
+    home = _home_with(tmp_path, "Knowledge base: C:\\nowhere\n")
+    assert run(claude_home=home, cwd=proj)["knowledgeBase"]["folder"] == str(kb)
+
+
+def test_no_line_and_a_missing_folder_are_reported(tmp_path):
+    b = run()
+    assert b["knowledgeBase"]["unavailable"] == "no Knowledge base: line in CLAUDE.md"
+    assert "Knowledge base" not in run(as_json=False)
+    home = _home_with(tmp_path, "Knowledge base: C:\\does-not-exist-xyz\n")
+    assert run(claude_home=home)["knowledgeBase"]["unavailable"].startswith("folder not found")
+    assert "Knowledge base: unavailable (folder not found" in run(claude_home=home, as_json=False)
+
+
+def test_a_long_pick_up_order_line_is_cut_at_110_columns(tmp_path):
+    # D-008: the line is cut with "…"; the JSON keeps the whole rule
+    home = _home_with(tmp_path, "Pick-up order: " + "sprint, then what I told the team, " * 6 + "then priority\n")
+    out = run(claude_home=home, as_json=False)
+    line = next(l for l in out.splitlines() if "Pick-up order:" in l)
+    assert len(line) == 109 and line.endswith("…")
+    assert run(claude_home=home)["pickUpOrder"].endswith("then priority")
