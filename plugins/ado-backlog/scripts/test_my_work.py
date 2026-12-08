@@ -755,3 +755,28 @@ def test_the_since_line_prints_under_the_header(tmp_path):
     lines = out.splitlines()
     close = next(i for i, l in enumerate(lines) if l.startswith("└"))
     assert re.fullmatch(r"  since \d\d:\d\d: no change", lines[close + 1])
+
+
+@pytest.mark.parametrize("damaged", [
+    "{not json",
+    "{}",
+    '{"generatedAt": "2026-12-04T08:00:00+07:00", "tickets": [{"id": 406, "rev": 9}]}',
+    '{"generatedAt": "2026-12-04T08:00:00+07:00", "tickets": [], "projects": [{"pickUp": []}]}',
+    '{"generatedAt": "2026-12-04T08:00:00+07:00", "tickets": [{"id": "406"}], "projects": []}',
+    '{"generatedAt": "yesterday", "tickets": [], "projects": [], "prs": []}',
+])
+def test_a_damaged_previous_board_is_a_fresh_read(tmp_path, damaged):
+    # final fix wave F7: an unreadable or old-format raw/board.json must not fail the run
+    root = tmp_path / "temp"
+    run(extra_args=("--full", "--temp-root", str(root)))
+    day = root / "my-work" / "fixture-org" / TODAY
+    (day / "raw" / "board.json").write_text(damaged, encoding="utf-8")
+    readings = day / "readings.jsonl"
+    before = len(readings.read_text(encoding="utf-8").splitlines())
+    out = run(as_json=False, extra_args=("--full", "--temp-root", str(root)))
+    lines = out.splitlines()
+    close = next(i for i, l in enumerate(lines) if l.startswith("└"))
+    assert lines[close + 1] == "  since: the previous board could not be read; this is a fresh read"
+    assert "pick up next" in out
+    second = [json.loads(l) for l in readings.read_text(encoding="utf-8").splitlines()[before:]]
+    assert second and not any(r["reused"] for r in second)

@@ -113,12 +113,40 @@ string[] fields =
     "Microsoft.VSTS.Common.ClosedDate", "Microsoft.VSTS.Common.ResolvedDate", "System.Rev",
 ];
 var tickets = new List<Ticket>();
-// the board of the run before, same day: a ticket whose revision did not move is not read again (ADR 0477)
+// the board of the run before, same day: a ticket whose revision did not move is not read again (ADR 0477).
+// Everything this run reads from it is read here, once: a damaged or old-format board is a first run.
 JsonDocument? prevBoard = null;
-if (day is not null && day.Reused("board") is string prevText) prevBoard = JsonDocument.Parse(prevText);
+bool prevUnreadable = false;
 var prevPrTimes = new Dictionary<string, string>();
-if (prevBoard is not null && prevBoard.RootElement.TryGetProperty("prs", out var pps))
-    foreach (var p in pps.EnumerateArray()) prevPrTimes[Util.Str(p, "url")] = Util.Str(p, "updatedAtTime");
+var prevRev = new Dictionary<int, int>();
+Dictionary<int, string> prevBlock = [], prevState = [];
+HashSet<int> prevMerged = [];
+bool prevGh = false;
+DateTimeOffset prevGenerated = default;
+if (day is not null && day.Reused("board") is string prevText)
+{
+    try
+    {
+        prevBoard = JsonDocument.Parse(prevText);
+        var root = prevBoard.RootElement;
+        if (root.TryGetProperty("prs", out var pps))
+            foreach (var p in pps.EnumerateArray()) prevPrTimes[Util.Str(p, "url")] = Util.Str(p, "updatedAtTime");
+        prevRev = root.GetProperty("tickets").EnumerateArray()
+            .ToDictionary(t => t.GetProperty("id").GetInt32(), t => t.TryGetProperty("rev", out var r) ? r.GetInt32() : -1);
+        (prevBlock, prevState) = Util.BlockMap(root);
+        prevMerged = Util.MergedPrs(root);
+        prevGh = Util.GhAvailable(root);
+        prevGenerated = DateTimeOffset.Parse(Util.Str(root, "generatedAt"), CultureInfo.InvariantCulture);
+    }
+    catch (Exception)   // unparsable, or a field missing or of another type: no reuse, no since comparison
+    {
+        prevBoard?.Dispose();
+        prevBoard = null;
+        prevUnreadable = true;
+        prevPrTimes.Clear();
+        prevRev.Clear();
+    }
+}
 
 int chunkNo = 0;
 foreach (int[] chunk in ids.Chunk(200))
@@ -140,12 +168,7 @@ foreach (int[] chunk in ids.Chunk(200))
 }
 // a ticket whose revision is the one of the board before: its updates and comments are not read again (ADR 0477)
 var unchanged = new HashSet<int>();
-if (prevBoard is not null)
-{
-    var prevRev = prevBoard.RootElement.GetProperty("tickets").EnumerateArray()
-        .ToDictionary(t => t.GetProperty("id").GetInt32(), t => t.TryGetProperty("rev", out var r) ? r.GetInt32() : -1);
-    foreach (var t in tickets) if (prevRev.TryGetValue(t.Id, out int pr) && pr == t.Rev) unchanged.Add(t.Id);
-}
+foreach (var t in tickets) if (prevRev.TryGetValue(t.Id, out int pr) && pr == t.Rev) unchanged.Add(t.Id);
 
 var children = new Dictionary<int, List<int>>();
 var predecessors = new Dictionary<int, List<int>>();
@@ -506,9 +529,9 @@ object BuildJson() => new
 if (prevBoard is not null)
 {
     using var cur = JsonDocument.Parse(JsonSerializer.Serialize(BuildJson(), Util.JsonOptions));
-    var (pb, pst) = Util.BlockMap(prevBoard.RootElement);
+    var (pb, pst) = (prevBlock, prevState);
     var (cb, cst) = Util.BlockMap(cur.RootElement);
-    bool prevGh = Util.GhAvailable(prevBoard.RootElement), curGh = Util.GhAvailable(cur.RootElement);
+    bool curGh = Util.GhAvailable(cur.RootElement);
     bool bothGh = prevGh && curGh;   // a board that did not read GitHub says nothing about pull requests
     foreach (var (id, state) in cst.OrderBy(k => k.Key))
     {
@@ -519,13 +542,13 @@ if (prevBoard is not null)
                  && (bothGh || (nb != "Waiting for review" && pb.GetValueOrDefault(id) != "Waiting for review")))
             since.Add($"#{id} now in {nb}");
     }
-    var merged = Util.MergedPrs(prevBoard.RootElement);
     if (bothGh)
-        foreach (int n in Util.MergedPrs(cur.RootElement).Except(merged).OrderBy(n => n)) since.Add($"PR #{n} merged");
+        foreach (int n in Util.MergedPrs(cur.RootElement).Except(prevMerged).OrderBy(n => n)) since.Add($"PR #{n} merged");
     else
-        since.Add("GitHub not read at " + DateTimeOffset.Parse(Util.Str((prevGh ? cur : prevBoard).RootElement, "generatedAt"),
-            CultureInfo.InvariantCulture).ToString("HH:mm"));
-    sinceTime = DateTimeOffset.Parse(Util.Str(prevBoard.RootElement, "generatedAt"), CultureInfo.InvariantCulture).ToString("HH:mm");
+        since.Add("GitHub not read at " + (prevGh
+            ? DateTimeOffset.Parse(Util.Str(cur.RootElement, "generatedAt"), CultureInfo.InvariantCulture)
+            : prevGenerated).ToString("HH:mm"));
+    sinceTime = prevGenerated.ToString("HH:mm");
 }
 
 string boardJson = JsonSerializer.Serialize(BuildJson(), Util.JsonOptions);
@@ -548,6 +571,8 @@ Console.WriteLine(Paint("1;36", "│") + Bold(ttl) + new string(' ', hw - ttl.Le
 Console.WriteLine(Paint("1;36", "└" + new string('─', hw) + "┘"));
 if (prevBoard is not null)
     Console.WriteLine(Dim(Util.Trunc($"  since {sinceTime}: " + (since.Count == 0 ? "no change" : string.Join(" · ", since)), 109)));   // D-008
+else if (prevUnreadable)
+    Console.WriteLine(Dim("  since: the previous board could not be read; this is a fresh read"));
 if (ghProblem is not null) Console.WriteLine(Paint("33", $"  GitHub: unavailable ({ghProblem})"));
 if (kb.Folder is not null)
     Console.WriteLine(kb.Unavailable is not null
