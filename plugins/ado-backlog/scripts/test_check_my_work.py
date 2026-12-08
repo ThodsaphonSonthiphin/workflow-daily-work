@@ -1,0 +1,270 @@
+"""Tests of check_my_work.py (ADR 0475, spec section 8)."""
+import datetime, importlib.util, json, os, pathlib, shutil, subprocess, sys
+import pytest
+
+HERE = pathlib.Path(__file__).parent
+_spec = importlib.util.spec_from_file_location("check_my_work", HERE / "check_my_work.py")
+cmw = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cmw)
+
+# The knowledge base of the fixture has no git: its state is the date of its newest file.
+KB_TIME = datetime.datetime(2026, 12, 8, 9, 0).timestamp()
+
+
+def board(kb_folder):
+    return {
+        "generatedAt": "2026-12-08T09:00:00+07:00",
+        "tickets": [{"id": 394, "rev": 7}, {"id": 399, "rev": 12}, {"id": 400, "rev": 5}, {"id": 406, "rev": 9}],
+        "projects": [{"pickUp": [{"id": 399}, {"id": 400}], "waitingForReview": [{"id": 394}],
+                      "blocked": [{"id": 406}]}],
+        "github": {"repos": [{"name": "acme/shop", "mine": [72], "waitingOnMe": [57]}]},
+        "knowledgeBase": {"folder": str(kb_folder), "commit": None, "lastChange": "2026-12-08",
+                          "workingDaysAgo": 0, "unavailable": None},
+    }
+
+
+def findings():
+    return {
+        "run": "2026-12-08T09:05:00+07:00", "board": "raw/board.json",
+        "knowledgeBase": {"folder": "", "commit": None, "lastChange": "2026-12-08", "reused": False, "unavailable": None},
+        "items": [
+            {"kind": "work-deadline", "what": "export", "due": "2026-12-12", "ticket": 399,
+             "source": "wiki/a.md", "sourceDate": "2026-12-07", "mark": "reported"},
+            {"kind": "work-deadline", "what": "board pack", "due": "2026-12-12", "ticket": None,
+             "draft": {"title": "Board pack export", "type": "User Story", "parent": 310, "sprint": "Sprint 4"},
+             "source": "wiki/a.md", "sourceDate": "2026-12-07", "mark": "reported"},
+            {"kind": "reminder", "what": "weekly update", "due": "Tue", "source": "wiki/a.md", "sourceDate": "2026-12-08", "mark": "reported"},
+        ],
+        "blocks": [{"ticket": 406, "rev": 9, "verdict": "still-blocked", "source": "wiki/a.md", "sourceDate": "2026-12-08"}],
+        "pick": {"kind": "pr", "repo": "acme/shop", "number": 57, "rule": 2, "reason": "a teammate waits on you"},
+        "drafts": [],
+    }
+
+
+def make_day(tmp_path):
+    """A day folder whose findings.json passes, and its knowledge base (no git, newest file 2026-12-08).
+    Task 10's gate tests import it."""
+    kb = tmp_path / "kb"
+    (kb / "wiki").mkdir(parents=True)
+    page = kb / "wiki" / "a.md"
+    page.write_text("x", encoding="utf-8")
+    os.utime(page, (KB_TIME, KB_TIME))
+    d = tmp_path / "day"
+    (d / "raw").mkdir(parents=True)
+    (d / "raw" / "board.json").write_text(json.dumps(board(kb)), encoding="utf-8")
+    f = findings()
+    f["knowledgeBase"]["folder"] = str(kb)
+    (d / "findings.json").write_text(json.dumps(f), encoding="utf-8")
+    return d
+
+
+@pytest.fixture
+def day(tmp_path):
+    return make_day(tmp_path)
+
+
+def kb_of(day):
+    return pathlib.Path(json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))["knowledgeBase"]["folder"])
+
+
+def edit(day, change):
+    p = day / "findings.json"
+    f = json.loads(p.read_text(encoding="utf-8"))
+    change(f)
+    p.write_text(json.dumps(f), encoding="utf-8")
+
+
+def test_a_complete_record_passes(day):
+    assert cmw.check(str(day)) == []
+
+
+def test_no_board_fails_step_1(tmp_path):
+    assert cmw.check(str(tmp_path))[0].startswith("step 1")
+
+
+def test_no_findings_fails(day):
+    (day / "findings.json").unlink()
+    assert "no findings.json" in cmw.check(str(day))[0]
+
+
+def test_findings_older_than_the_board_fail(day):
+    edit(day, lambda f: f.update(run="2026-12-08T08:00:00+07:00"))
+    assert any(p.startswith("step 1") for p in cmw.check(str(day)))
+
+
+def test_another_knowledge_base_state_fails_step_2(day):
+    edit(day, lambda f: f["knowledgeBase"].update(lastChange="2026-12-01"))
+    assert any(p.startswith("step 2") for p in cmw.check(str(day)))
+
+
+def test_a_knowledge_base_that_changed_after_the_findings_fails_step_2(day):
+    # spec section 8 step 2: compared with the folder's CURRENT state, not the board's
+    newer = kb_of(day) / "wiki" / "b.md"
+    newer.write_text("y", encoding="utf-8")
+    t = datetime.datetime(2026, 12, 9, 8, 0).timestamp()
+    os.utime(newer, (t, t))
+    assert any(p.startswith("step 2") and "2026-12-09" in p for p in cmw.check(str(day)))
+
+
+def _git(*args, cwd):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                   cwd=cwd, check=True, capture_output=True)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_git_knowledge_base_is_compared_with_its_current_commit(day):
+    kb = kb_of(day)
+    _git("init", "-q", cwd=kb)
+    _git("add", "-A", cwd=kb)
+    _git("commit", "-q", "-m", "one", cwd=kb)
+    head = subprocess.run(["git", "-C", str(kb), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+    assert cmw.kb_state(str(kb)) == head
+    edit(day, lambda f: f["knowledgeBase"].update(commit=head[:7]))     # a short hash names the same commit
+    assert cmw.check(str(day)) == []
+    (kb / "wiki" / "b.md").write_text("y", encoding="utf-8")
+    _git("add", "-A", cwd=kb)
+    _git("commit", "-q", "-m", "two", cwd=kb)
+    assert any(p.startswith("step 2") for p in cmw.check(str(day)))
+
+
+def test_a_deadline_with_neither_ticket_nor_draft_fails_step_3(day):
+    edit(day, lambda f: f["items"][1].pop("draft"))
+    assert any("step 3" in p and "draft" in p for p in cmw.check(str(day)))
+
+
+def test_a_ticket_not_on_the_board_fails_step_3(day):
+    edit(day, lambda f: f["items"][0].update(ticket=999))
+    assert any("#999" in p for p in cmw.check(str(day)))
+
+
+def test_a_missing_source_file_fails_step_3(day):
+    edit(day, lambda f: f["items"][2].update(source="wiki/nope.md"))
+    assert any("wiki/nope.md" in p for p in cmw.check(str(day)))
+
+
+def test_a_blocked_ticket_with_no_verdict_fails_step_4(day):
+    edit(day, lambda f: f.update(blocks=[]))
+    assert any("#406" in p and "step 4" in p for p in cmw.check(str(day)))
+
+
+def test_a_verdict_for_an_old_revision_fails_step_4(day):
+    edit(day, lambda f: f["blocks"][0].update(rev=8))
+    assert any("revision" in p for p in cmw.check(str(day)))
+
+
+@pytest.mark.parametrize("pick", [
+    {"kind": "ticket", "id": 399, "rule": 4, "reason": "Active work"},                      # Pick up next
+    {"kind": "ticket", "id": 394, "rule": 4, "reason": "its review came back"},             # Waiting for review
+    {"kind": "pr", "repo": "acme/shop", "number": 72, "rule": 3, "reason": "your PR, changes requested"},
+    {"kind": "deadline", "item": 1, "rule": 1, "reason": "due tomorrow, no ticket yet"},    # spec section 6 rule 1
+])
+def test_every_kind_of_pick_the_rules_allow_passes(day, pick):
+    edit(day, lambda f: f.update(pick=pick))
+    assert cmw.check(str(day)) == []
+
+
+@pytest.mark.parametrize("pick", [
+    {"kind": "ticket", "id": 406, "rule": 4, "reason": "x"},        # blocked, not pick-up
+    {"kind": "pr", "repo": "acme/shop", "number": 58, "rule": 2, "reason": "x"},
+    {"kind": "pr", "repo": "acme/shop", "number": 72, "rule": 2, "reason": "x"},   # mine: rule 3, not a review
+    {"kind": "pr", "repo": "acme/shop", "number": 57, "rule": 3, "reason": "x"},   # waiting on me: rule 2
+    {"kind": "deadline", "item": 0, "rule": 1, "reason": "x"},     # that deadline has a ticket
+    {"kind": "deadline", "item": 2, "rule": 1, "reason": "x"},     # a reminder
+    {"kind": "deadline", "item": 7, "rule": 1, "reason": "x"},     # no such item
+    {"kind": "deadline", "item": 1, "rule": 4, "reason": "x"},     # a deadline pick is rule 1
+    {"kind": "ticket", "id": 399, "rule": 9, "reason": "x"},
+    {"kind": "ticket", "id": 399, "rule": 4, "reason": " "},
+    {"kind": "none", "reason": "nothing"},                            # there is work
+    {"kind": "task", "id": 399, "rule": 4, "reason": "x"},
+])
+def test_a_wrong_pick_fails_step_4(day, pick):
+    edit(day, lambda f: f.update(pick=pick))
+    assert any(p.startswith("step 4") for p in cmw.check(str(day)))
+
+
+def test_no_knowledge_base_passes_only_with_a_reason(day):
+    b = json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))
+    b["knowledgeBase"] = {"folder": None, "commit": None, "lastChange": None, "workingDaysAgo": None,
+                          "unavailable": "no Knowledge base: line in CLAUDE.md"}
+    (day / "raw" / "board.json").write_text(json.dumps(b), encoding="utf-8")
+    edit(day, lambda f: f.update(items=[], knowledgeBase={"unavailable": None}))
+    assert any(p.startswith("step 2") for p in cmw.check(str(day)))
+    edit(day, lambda f: f.update(knowledgeBase={"unavailable": "no Knowledge base: line in CLAUDE.md"}))
+    assert cmw.check(str(day)) == []
+
+
+def _transcript(tmp_path, commands):
+    lines = [{"type": "user", "message": {"role": "user", "content": "what do I work on?"}}]
+    for i, c in enumerate(commands):
+        lines.append({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": f"t{i}", "name": c[0], "input": c[1]}]}})
+        lines.append({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": f"t{i}", "content": "ok"}]}})
+    p = tmp_path / "t.jsonl"
+    p.write_text("\n".join(json.dumps(l) for l in lines), encoding="utf-8")
+    return str(p)
+
+
+def test_the_transcript_must_show_a_knowledge_base_read_after_the_board(day, tmp_path):
+    kb = json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))["knowledgeBase"]["folder"]
+    board_run = ("PowerShell", {"command": "dotnet run my-work.cs -- --full"})
+    t = _transcript(tmp_path, [board_run])
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))
+    t = _transcript(tmp_path, [("Read", {"file_path": kb + "\\wiki\\a.md"}), board_run])
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))     # read BEFORE the board does not count
+    t = _transcript(tmp_path, [board_run, ("Grep", {"pattern": "#406", "path": kb.replace("\\", "/")})])
+    assert cmw.check(str(day), t) == []
+
+
+def test_reused_findings_pass_only_against_the_run_before(day, tmp_path):
+    # ADR 0475 step 2: the evidence is findings.prev.json, which my-work.cs --full moved there (Task 5)
+    edit(day, lambda f: f["knowledgeBase"].update(reused=True))
+    t = _transcript(tmp_path, [("PowerShell", {"command": "dotnet run my-work.cs -- --full"})])
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))      # no findings.prev.json
+    (day / "readings.jsonl").write_text(json.dumps({"source": "kb", "key": "overview", "fingerprint": "2026-12-08"})
+                                        + "\n", encoding="utf-8")
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))      # a line the agent wrote is not evidence
+    prev = findings()
+    prev["knowledgeBase"]["lastChange"] = "2026-12-01"
+    (day / "findings.prev.json").write_text(json.dumps(prev), encoding="utf-8")
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))      # the run before read another state
+    prev["knowledgeBase"]["lastChange"] = "2026-12-08"
+    (day / "findings.prev.json").write_text(json.dumps(prev), encoding="utf-8")
+    assert cmw.check(str(day), t) == []
+
+
+FEEDBACK = {"type": "user", "isMeta": True, "hookText": True, "uuid": "f1",
+            "message": {"role": "user", "content": "Stop hook feedback:\nmy-work gate (ADR 0475): ..."}}
+TYPED = {"type": "user", "uuid": "u1", "message": {"role": "user", "content": "what do I work on?"}}
+
+
+def test_stop_hook_feedback_is_not_a_typed_prompt():
+    # measured in Task 1's probe: the feedback of a Stop block is a user entry with isMeta true
+    assert cmw.is_typed(TYPED) and not cmw.is_typed(FEEDBACK)
+    tool_result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "b1", "content": "ok"}]}}
+    assert not cmw.is_typed(tool_result)
+    entries = [{"type": "user", "uuid": "u0", "message": {"content": "earlier"}}, TYPED,
+               {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "b1", "name": "PowerShell",
+                                                               "input": {"command": "dotnet run my-work.cs -- --full"}}]}},
+               tool_result, FEEDBACK]
+    turn, first = cmw.this_turn(entries)
+    assert first is TYPED and len(turn) == 4
+    assert [(i, n) for i, n, _ in cmw.tool_uses(turn)] == [("b1", "PowerShell")]
+    assert cmw.is_board_run(cmw.tool_uses(turn)[0][2])
+
+
+def test_the_cli_exits_1_and_lists_the_problems(day):
+    edit(day, lambda f: f.update(blocks=[]))
+    r = subprocess.run([sys.executable, "-I", str(HERE / "check_my_work.py"), str(day)], capture_output=True, text=True)
+    assert r.returncode == 1 and "#406" in r.stdout
+
+
+def test_dotnet_seven_digit_times_are_read(day):
+    b = json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))
+    b["generatedAt"] = "2026-12-08T09:00:00.2497181+07:00"
+    (day / "raw" / "board.json").write_text(json.dumps(b), encoding="utf-8")
+    edit(day, lambda f: f.update(run="2026-12-08T09:00:00.1000000+07:00"))
+    assert any(p.startswith("step 1") and "older" in p for p in cmw.check(str(day)))
+    edit(day, lambda f: f.update(run="2026-12-08T09:00:01.0000000+07:00"))
+    assert cmw.check(str(day)) == []
