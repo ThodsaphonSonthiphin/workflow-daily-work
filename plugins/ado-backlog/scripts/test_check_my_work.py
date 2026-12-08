@@ -268,3 +268,147 @@ def test_dotnet_seven_digit_times_are_read(day):
     assert any(p.startswith("step 1") and "older" in p for p in cmw.check(str(day)))
     edit(day, lambda f: f.update(run="2026-12-08T09:00:01.0000000+07:00"))
     assert cmw.check(str(day)) == []
+
+
+# ---- fix round 1 ------------------------------------------------------------------------
+
+BOARD_RUN = ("PowerShell", {"command": "dotnet run my-work.cs -- --full"})
+
+
+def _kb_forms_pass(day, tmp_path, tool, inp):
+    t = _transcript(tmp_path, [BOARD_RUN, (tool, inp)])
+    return cmw.check(str(day), t) == []
+
+
+def test_a_write_naming_the_folder_is_not_a_read(day, tmp_path):
+    kb = str(kb_of(day))
+    t = _transcript(tmp_path, [BOARD_RUN, ("Write", {"file_path": str(day / "findings.json"), "content": kb})])
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))
+    t = _transcript(tmp_path, [BOARD_RUN, ("Edit", {"file_path": kb + "/wiki/a.md", "new_string": "x"})])
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))
+
+
+def test_a_sibling_folder_with_the_same_start_is_not_a_read(day, tmp_path):
+    kb = str(kb_of(day))
+    for path in (kb + "-old/wiki/a.md", kb + "-old"):
+        t = _transcript(tmp_path, [BOARD_RUN, ("Read", {"file_path": path})])
+        assert any(p.startswith("step 2") for p in cmw.check(str(day), t))
+
+
+@pytest.mark.parametrize("tool,field", [("Read", "file_path"), ("Grep", "path"), ("Glob", "pattern"),
+                                        ("Bash", "command"), ("PowerShell", "command"), ("Agent", "prompt")])
+def test_every_read_tool_and_its_field_counts(day, tmp_path, tool, field):
+    kb = str(kb_of(day))
+    assert _kb_forms_pass(day, tmp_path, tool, {field: "look in " + kb + "\\wiki\\a.md please"})
+
+
+def test_the_long_form_counts(day, tmp_path):
+    assert _kb_forms_pass(day, tmp_path, "Read", {"file_path": os.path.realpath(str(kb_of(day))) + "/wiki/a.md"})
+
+
+def test_the_short_name_form_counts(day, tmp_path, monkeypatch):
+    monkeypatch.setattr(cmw, "_win_names", lambda folder: ["C:/PROGRA~1/KBSHRT"])
+    assert _kb_forms_pass(day, tmp_path, "Read", {"file_path": "C:\\PROGRA~1\\KBSHRT\\wiki\\a.md"})
+
+
+def test_the_git_bash_form_counts(day, tmp_path, monkeypatch):
+    monkeypatch.setattr(cmw, "_win_names", lambda folder: [])
+    folder = "C:\\Users\\me\\Docs\\KB"
+    forms = cmw.folder_forms(folder)
+    assert cmw.names_folder("cat /c/Users/me/Docs/KB/wiki/a.md", forms)
+    assert cmw.names_folder("cat /c/Users/me/Docs/KB", forms)
+
+
+def test_the_tilde_form_counts(day, tmp_path, monkeypatch):
+    monkeypatch.setattr(cmw, "_win_names", lambda folder: [])
+    folder = os.path.join(os.path.expanduser("~"), "Documents", "KB")
+    forms = cmw.folder_forms(folder)
+    assert cmw.names_folder("ls ~/Documents/KB/wiki", forms)
+    assert not cmw.names_folder("ls ~/Documents/KB-old/wiki", forms)
+
+
+def test_a_non_ascii_folder_counts(tmp_path):
+    folder = str(tmp_path / "ฐานความรู้ café")
+    forms = cmw.folder_forms(folder)
+    assert cmw.names_folder(folder + "\\wiki\\ก.md", forms)
+    assert cmw.names_folder('grep x "' + folder.replace("\\", "/") + '"', forms)
+
+
+def test_reused_with_a_stale_prev_still_passes_with_a_real_read(day, tmp_path):
+    edit(day, lambda f: f["knowledgeBase"].update(reused=True))
+    prev = findings()
+    prev["knowledgeBase"]["lastChange"] = "2026-12-01"
+    (day / "findings.prev.json").write_text(json.dumps(prev), encoding="utf-8")
+    kb = str(kb_of(day))
+    t = _transcript(tmp_path, [BOARD_RUN, ("Grep", {"pattern": "x", "path": kb})])
+    assert cmw.check(str(day), t) == []
+    t = _transcript(tmp_path, [BOARD_RUN])
+    msg = [p for p in cmw.check(str(day), t) if p.startswith("step 2")][0]
+    assert "findings.prev.json" in msg and "transcript" in msg
+
+
+def test_invalid_json_is_a_problem_not_a_crash(day):
+    (day / "findings.json").write_text("{not json", encoding="utf-8")
+    assert "findings.json is not valid JSON" in cmw.check(str(day))[0]
+    (day / "raw" / "board.json").write_text("", encoding="utf-8")
+    assert cmw.check(str(day))[0].startswith("step 1") and "board.json" in cmw.check(str(day))[0]
+
+
+def test_a_row_that_is_not_an_object_is_a_problem_not_a_crash(day):
+    edit(day, lambda f: f["items"].append("oops"))
+    assert any(p.startswith("step 3") and "items[3]" in p for p in cmw.check(str(day)))
+    edit(day, lambda f: f["blocks"].append(5))
+    assert any(p.startswith("step 4") and "blocks[1]" in p for p in cmw.check(str(day)))
+
+
+def test_a_run_time_without_an_offset_is_a_problem_not_a_crash(day):
+    edit(day, lambda f: f.update(run="2026-12-08T09:05:00"))
+    assert any("step 1" in p and "no UTC offset" in p for p in cmw.check(str(day)))
+
+
+def test_compaction_and_notification_entries_are_not_typed_prompts():
+    base = {"type": "user", "message": {"role": "user", "content": "text"}}
+    assert cmw.is_typed(base)
+    for extra in ({"isCompactSummary": True}, {"isVisibleInTranscriptOnly": True},
+                  {"origin": {"kind": "task-notification"}}, {"promptSource": "system"}):
+        assert not cmw.is_typed({**base, **extra})
+    entries = [TYPED, {**base, "isCompactSummary": True}, {**base, "origin": {"kind": "task-notification"}}]
+    _, first = cmw.this_turn(entries)
+    assert first is TYPED
+
+
+def test_a_source_date_that_does_not_parse_fails_step_3(day):
+    edit(day, lambda f: f["items"][2].update(sourceDate="yesterday"))
+    assert any(p.startswith("step 3") and "sourceDate" in p for p in cmw.check(str(day)))
+
+
+def test_an_item_kind_outside_the_kinds_fails_step_3(day):
+    edit(day, lambda f: f["items"][2].update(kind="chore"))
+    assert any(p.startswith("step 3") and "chore" in p for p in cmw.check(str(day)))
+
+
+def test_a_verdict_outside_the_verdicts_fails_step_4(day):
+    edit(day, lambda f: f["blocks"][0].update(verdict="maybe"))
+    assert any(p.startswith("step 4") and "maybe" in p for p in cmw.check(str(day)))
+
+
+def test_rule_2_on_a_ticket_pick_fails_step_4(day):
+    edit(day, lambda f: f.update(pick={"kind": "ticket", "id": 399, "rule": 2, "reason": "x"}))
+    assert any(p.startswith("step 4") and "rule 2" in p for p in cmw.check(str(day)))
+
+
+def test_git_that_cannot_run_falls_back_to_the_boards_state(day, monkeypatch):
+    kb = kb_of(day)
+    (kb / ".git").mkdir()
+    b = json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))
+    b["knowledgeBase"]["commit"] = "abc1234def"
+    (day / "raw" / "board.json").write_text(json.dumps(b), encoding="utf-8")
+
+    def no_git(*a, **k):
+        raise FileNotFoundError("git")
+    monkeypatch.setattr(cmw.subprocess, "run", no_git)
+    assert cmw.kb_state(str(kb)) == cmw.CANNOT
+    edit(day, lambda f: f["knowledgeBase"].update(commit="abc1234def"))
+    assert cmw.check(str(day)) == []
+    edit(day, lambda f: f["knowledgeBase"].update(commit="ffff999", lastChange=None))
+    assert any(p.startswith("step 2") for p in cmw.check(str(day)))
