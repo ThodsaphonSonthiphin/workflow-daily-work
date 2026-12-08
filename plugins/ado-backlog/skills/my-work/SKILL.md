@@ -20,14 +20,16 @@ name, "what do I work on"). A bare `/daily` shows only the table (step 1 without
 
 ## Step 0 - the gates must be installed
 
+Check each gate once (hook registered, or its plugin enabled, and `disableAllHooks` not true):
+
 ```powershell
-$s = Get-Content "$env:USERPROFILE\.claude\settings.json" -Raw
-if ($s -notmatch 'my-work-gate\.py' -or $s -notmatch 'tracker-gate\.py') { "MISSING" } else { "ok" }
+python -I -c "import json,os; s=json.load(open(os.path.expanduser('~/.claude/settings.json'),encoding='utf-8-sig')); h=s.get('hooks',{}); st=json.dumps(h.get('Stop',[])); pt=json.dumps(h.get('PreToolUse',[])); pl=lambda n:[k for k,v in s.get('enabledPlugins',{}).items() if v and k.split('@')[0]==n]; off=bool(s.get('disableAllHooks')); m=[n for n,ok in (('my-work gate',('my-work-gate.py' in st) or pl('ado-backlog')),('tracker gate',('tracker-gate.py' in pt) or pl('dev-workflows'))) if not ok or off]; print('MISSING: '+', '.join(m) if m else 'ok')"
 ```
 
-`MISSING` and the ado-backlog plugin is not installed as a plugin: stop and tell the user to run
-`powershell -ExecutionPolicy Bypass -File scripts/install-my-work-gate.ps1` (and
-`install-tracker-gate.ps1`) in the workflow-daily-work repository, then restart Claude Code.
+`ok`: go on. `MISSING: <which>`: stop and tell the user to run
+`scripts/install-my-work-gate.ps1` (my-work gate) or `scripts/install-tracker-gate.ps1` (tracker
+gate) from the workflow-daily-work repository (with `disableAllHooks` true, to turn hooks back
+on), then restart Claude Code.
 
 ## Step 1 - the tracker first
 

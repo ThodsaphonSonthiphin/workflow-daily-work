@@ -22,8 +22,9 @@ which skill comes when.
 - It **never loads a skill that does work without a yes.** It names the skill, says why,
   and waits. `ticket-trace` and `read-picture` are read helpers: they are loaded to read
   the ticket and need no yes.
-- It **never writes to the tracker** - no comment, no State change, no ticked box. The
-  person does those. A skill it loads follows its own rules: `guide-and-verify` records its
+- It **never writes to the tracker on its own**; a change the user asks for (a tag, a comment,
+  State) goes only through `update-ticket.cs`, after the user's yes (ADR 0476). No ticked box.
+  The person does those. A skill it loads follows its own rules: `guide-and-verify` records its
   readings on the ticket as it goes.
 - It **never writes a runbook.** `guide-and-verify` creates it.
 
@@ -617,7 +618,7 @@ holds needs one read-only query - write the exact query and ask once per query, 
 > `<the query>`
 > Run it? On no, the row shows "change date not checked".
 
-Never write to a live system. A yes is for that one query. When the user asks you to change a tag, a comment, a Predecessor link or the State of an existing ticket, do it only through `update-ticket.cs` (ado-backlog, ADR 0476): dry run first, then the real run, which the tracker gate asks the user to approve.
+Never write to a live system. A yes is for that one query. A change to an existing ticket follows the tracker rule at the top of this skill (`update-ticket.cs`, ADR 0476).
 
 **Differs.** Compare what the ticket says with what was built (the code, the flow
 definition, a snapshot, the runbook's design). Something built that the ticket does not state - an extra
