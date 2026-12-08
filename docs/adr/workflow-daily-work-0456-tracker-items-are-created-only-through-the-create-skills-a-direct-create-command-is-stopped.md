@@ -1,5 +1,7 @@
 # Tracker items are created only through the create skills; a direct create command is stopped
 
+> **Amended 2026-12-08 by ADR 0476:** changes to existing items (tags, comments, links, State) are now in scope: through update-ticket.cs, whose real run asks the person; direct update commands are denied.
+
 ```mermaid
 flowchart TD
     Q{"which ways of creating a tracker item

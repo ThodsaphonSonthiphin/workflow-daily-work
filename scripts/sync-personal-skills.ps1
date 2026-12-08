@@ -165,3 +165,16 @@ if ($PersonalSkills -ne $defaultPersonal) {
     Write-Host "WARNING: the Sitting page gate was not installed: $($_.Exception.Message). Run scripts/install-sitting-page-gate.ps1." -ForegroundColor Yellow
   }
 }
+
+# 7. The my-work gate travels with my-work (ADR 0475), installed the same way.
+if ($PersonalSkills -ne $defaultPersonal) {
+  Write-Host "${tag}skipped the my-work gate (custom -PersonalSkills: $PersonalSkills)"
+} elseif ($DryRun) {
+  Write-Host "${tag}would install the my-work gate (scripts/install-my-work-gate.ps1)"
+} else {
+  try {
+    & (Join-Path $PSScriptRoot 'install-my-work-gate.ps1')
+  } catch {
+    Write-Host "WARNING: the my-work gate was not installed: $($_.Exception.Message). Run scripts/install-my-work-gate.ps1." -ForegroundColor Yellow
+  }
+}

@@ -80,6 +80,8 @@ so the user sees their resume-point AND their open work in one glance, without
 picking a station. Invoke the **`my-work`** skill (`ado-backlog:my-work`: the board — your
 Azure DevOps tickets with their GitHub pull requests; the `github-backlog` twin
 `github-my-work` only for a project whose tickets are GitHub Issues, or when the user asks).
+On this bare path run only the table (no `--full`, steps 2-4 skipped) and print one line under it:
+*knowledge base not laid over: choose START for the pick* (D-019).
 
 - If the board cannot load (not logged in / offline / `ado-backlog` not installed),
   print a single line — *"board unavailable: <reason>"* — and continue. **A board
@@ -122,8 +124,8 @@ state exists, print the one-line welcome-back BEFORE the handoff — so the user
 where they left off, then their board. Skip silently if there's no state.
 
 Then invoke the **`my-work`** skill from the ado-backlog plugin
-(`ado-backlog:my-work`): the board — your Azure DevOps tickets with their GitHub pull
-requests. Mention `github-backlog`'s `github-my-work` ONLY for a project whose tickets are
+(`ado-backlog:my-work`) and run all four of its steps: the board, the knowledge base laid over
+it, and the one pick (ADR 0474). Mention `github-backlog`'s `github-my-work` ONLY for a project whose tickets are
 GitHub Issues, or when the user asks for it.
 
 ### 2. WORK

@@ -1,0 +1,5 @@
+{"count":3,"value":[
+{"id":1,"rev":1,"fields":{"System.Tags":{"newValue":"Me"},"System.ChangedDate":{"newValue":"2026-11-25T02:00:00Z"}}},
+{"id":2,"rev":2,"fields":{"System.State":{"oldValue":"New","newValue":"Active"},"System.ChangedDate":{"oldValue":"2026-11-25T02:00:00Z","newValue":"2026-12-02T05:00:00Z"}}},
+{"id":3,"rev":3,"fields":{"System.Tags":{"oldValue":"Me","newValue":"Blocked; Waiting on Lead"},"System.ChangedDate":{"oldValue":"2026-12-02T05:00:00Z","newValue":"2026-12-04T01:40:37.84Z"}}}
+]}

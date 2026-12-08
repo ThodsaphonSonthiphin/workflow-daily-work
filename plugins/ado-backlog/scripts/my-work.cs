@@ -19,6 +19,9 @@
 //   --fixture <dir>       read every az / Azure DevOps / gh answer from <dir>/<key>.json
 //   --json                print the classified board as JSON instead of the table
 //   --today yyyy-MM-dd    the date the board is for (default: now)
+//   --full                keep the day folder <temp>/my-work/<org>/<date>: readings.jsonl, raw answers, the board
+//   --temp-root <dir>     the folder that holds my-work/ (default: the system temp folder)
+//   --json-out <file>     also write the board JSON to <file> while the table prints
 //
 // Colors and clickable links are emitted only when output is a real terminal (auto-off when piped).
 
@@ -38,6 +41,10 @@ using System.Text.RegularExpressions;
 string? fixtureDir = null;
 bool jsonOut = false;
 DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+string? claudeHome = null;
+bool full = false;
+string tempRoot = Path.GetTempPath();
+string? jsonOutFile = null;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -45,10 +52,18 @@ for (int i = 0; i < args.Length; i++)
         case "--fixture": fixtureDir = args[++i]; break;
         case "--json": jsonOut = true; break;
         case "--today": today = DateOnly.ParseExact(args[++i], "yyyy-MM-dd", CultureInfo.InvariantCulture); break;
-        default: throw new ArgumentException($"unknown argument '{args[i]}' (known: --fixture <dir>, --json, --today yyyy-MM-dd)");
+        case "--claude-home": claudeHome = args[++i]; break;
+        case "--full": full = true; break;
+        case "--temp-root": tempRoot = args[++i]; break;
+        case "--json-out": jsonOutFile = args[++i]; break;
+        default: throw new ArgumentException($"unknown argument '{args[i]}' (known: --fixture <dir>, --json, --today yyyy-MM-dd, --claude-home <dir>, --full, --temp-root <dir>, --json-out <file>)");
     }
 }
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;   // dates print as yyyy-MM-dd on every machine (th-TH would give a Buddhist-era year)
+var settingLines = Util.ReadSettingLines(Directory.GetCurrentDirectory(),
+    claudeHome ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+string? pickUpOrder = settingLines.GetValueOrDefault("Pick-up order");
+Kb kb = Util.KnowledgeBaseState(settingLines.GetValueOrDefault("Knowledge base"), today);
 string[] finishedStates = ["Closed", "Removed", "Done", "Completed", "Inactive"];   // the end states of the Agile, Scrum and Basic processes
 string org = Environment.GetEnvironmentVariable("AZDO_ORG")
     ?? (fixtureDir is not null ? "fixture-org"
@@ -66,6 +81,22 @@ const string Api = "7.1";
 string baseUrl = $"https://dev.azure.com/{org}";
 ISource src = fixtureDir is null ? await LiveSource.CreateAsync(baseUrl, pat) : new FixtureSource(fixtureDir);
 DateOnly staleBefore = today.AddDays(-30);
+string dayDir = Path.Combine(tempRoot, "my-work", Util.Slug(org), today.ToString("yyyy-MM-dd"));
+DayFolderSource? day = null;
+if (full)
+{
+    string orgDir = Path.GetDirectoryName(dayDir)!;
+    if (Directory.Exists(orgDir))
+        foreach (string d in Directory.GetDirectories(orgDir))
+            if (DateOnly.TryParseExact(Path.GetFileName(d), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dd)
+                && dd < today.AddDays(-7))
+                Directory.Delete(d, recursive: true);
+    Directory.CreateDirectory(Path.Combine(dayDir, "raw"));
+    // the agent's check record of the run before: the checker's "reused" evidence (ADR 0475 step 2)
+    string findingsPath = Path.Combine(dayDir, "findings.json");
+    if (File.Exists(findingsPath)) File.Move(findingsPath, Path.Combine(dayDir, "findings.prev.json"), overwrite: true);
+    src = day = new DayFolderSource(src, dayDir);
+}
 
 // ── 2) Azure DevOps: tickets, links, blockers, sprints ────────────────────────
 string closedWindow = includeClosed ? ""
@@ -79,9 +110,44 @@ string[] fields =
 [
     "System.Id", "System.WorkItemType", "System.Title", "System.State", "System.TeamProject",
     "Microsoft.VSTS.Common.Priority", "System.Parent", "System.IterationPath", "System.Tags",
-    "Microsoft.VSTS.Common.ClosedDate", "Microsoft.VSTS.Common.ResolvedDate",
+    "Microsoft.VSTS.Common.ClosedDate", "Microsoft.VSTS.Common.ResolvedDate", "System.Rev",
 ];
 var tickets = new List<Ticket>();
+// the board of the run before, same day: a ticket whose revision did not move is not read again (ADR 0477).
+// Everything this run reads from it is read here, once: a damaged or old-format board is a first run.
+JsonDocument? prevBoard = null;
+bool prevUnreadable = false;
+var prevPrTimes = new Dictionary<string, string>();
+var prevRev = new Dictionary<int, int>();
+Dictionary<int, string> prevBlock = [], prevState = [];
+HashSet<int> prevMerged = [];
+bool prevGh = false;
+DateTimeOffset prevGenerated = default;
+if (day is not null && day.Reused("board") is string prevText)
+{
+    try
+    {
+        prevBoard = JsonDocument.Parse(prevText);
+        var root = prevBoard.RootElement;
+        if (root.TryGetProperty("prs", out var pps))
+            foreach (var p in pps.EnumerateArray()) prevPrTimes[Util.Str(p, "url")] = Util.Str(p, "updatedAtTime");
+        prevRev = root.GetProperty("tickets").EnumerateArray()
+            .ToDictionary(t => t.GetProperty("id").GetInt32(), t => t.TryGetProperty("rev", out var r) ? r.GetInt32() : -1);
+        (prevBlock, prevState) = Util.BlockMap(root);
+        prevMerged = Util.MergedPrs(root);
+        prevGh = Util.GhAvailable(root);
+        prevGenerated = DateTimeOffset.Parse(Util.Str(root, "generatedAt"), CultureInfo.InvariantCulture);
+    }
+    catch (Exception)   // unparsable, or a field missing or of another type: no reuse, no since comparison
+    {
+        prevBoard?.Dispose();
+        prevBoard = null;
+        prevUnreadable = true;
+        prevPrTimes.Clear();
+        prevRev.Clear();
+    }
+}
+
 int chunkNo = 0;
 foreach (int[] chunk in ids.Chunk(200))
 {
@@ -92,15 +158,17 @@ foreach (int[] chunk in ids.Chunk(200))
     foreach (var wi in doc.RootElement.GetProperty("value").EnumerateArray())
     {
         if (wi.ValueKind != JsonValueKind.Object) continue;
-        var f = wi.GetProperty("fields");
-        tickets.Add(new Ticket(
-            wi.GetProperty("id").GetInt32(),
-            Util.Str(f, "System.WorkItemType"), Util.Str(f, "System.Title"), Util.Str(f, "System.State"),
-            Util.Str(f, "System.TeamProject"), Util.Int(f, "Microsoft.VSTS.Common.Priority"),
-            Util.Int(f, "System.Parent"), Util.Str(f, "System.IterationPath"), Util.Str(f, "System.Tags"),
-            Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ClosedDate"), Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ResolvedDate")));
+        day?.SaveRaw($"ticket-{wi.GetProperty("id").GetInt32()}", wi.GetRawText());
+        tickets.Add(Util.TicketFrom(wi));
     }
 }
+{   // ADO does not promise the order of a batch: keep the order of the query
+    var order = ids.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+    tickets = tickets.OrderBy(t => order.GetValueOrDefault(t.Id, int.MaxValue)).ToList();
+}
+// a ticket whose revision is the one of the board before: its updates and comments are not read again (ADR 0477)
+var unchanged = new HashSet<int>();
+foreach (var t in tickets) if (prevRev.TryGetValue(t.Id, out int pr) && pr == t.Rev) unchanged.Add(t.Id);
 
 var children = new Dictionary<int, List<int>>();
 var predecessors = new Dictionary<int, List<int>>();
@@ -159,6 +227,52 @@ foreach (string project in tickets.Select(t => t.Project).Distinct())
 Sprint? CurrentSprint(string project) => sprints[project].FirstOrDefault(s => s.TimeFrame == "current");
 Sprint? NextSprint(string project) => sprints[project].Where(s => s.TimeFrame == "future").OrderBy(s => s.Start).FirstOrDefault();
 
+// ── 2b) Blocked tickets: when the tag was added, the latest comment (D-016) ──
+var blockInfo = new Dictionary<int, BlockInfo>();
+foreach (var t in tickets.Where(t => Util.HasTag(t.Tags, "Blocked") && !finishedStates.Any(s => Util.Eq(t.State, s))))
+    blockInfo[t.Id] = await ReadBlockInfo(t);
+
+async Task<string> AdoGetOrReuse(string key, string path, bool canReuse)
+{
+    if (canReuse && day?.Reused(key) is string t) { day.Log("ado", key, "reused: " + path, t, true); return t; }
+    return await src.AdoGetAsync(key, path);
+}
+
+async Task<BlockInfo> ReadBlockInfo(Ticket t)
+{
+    // a ticket whose revision did not move, with both reads kept: nothing to ask again
+    bool canReuse = unchanged.Contains(t.Id) && day?.Reused($"updates-{t.Id}") is not null && day.Reused($"comments-{t.Id}") is not null;
+    DateOnly? tagAdded = null, commentDate = null;
+    string comment = "", commentBy = "";
+    string project = Uri.EscapeDataString(t.Project);
+    try
+    {
+        using var u = JsonDocument.Parse(await AdoGetOrReuse($"updates-{t.Id}",
+            $"/{project}/_apis/wit/workItems/{t.Id}/updates?api-version={Api}", canReuse));
+        foreach (var up in u.RootElement.GetProperty("value").EnumerateArray())
+        {
+            if (!up.TryGetProperty("fields", out var uf) || !uf.TryGetProperty("System.Tags", out var tg)) continue;
+            if (Util.HasTag(Util.Str(tg, "newValue"), "Blocked") && !Util.HasTag(Util.Str(tg, "oldValue"), "Blocked"))
+                tagAdded = uf.TryGetProperty("System.ChangedDate", out var cd) ? Util.DateOnlyOf(cd, "newValue") : null;
+        }
+    }
+    catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { /* no history: no date */ }
+    try
+    {
+        using var c = JsonDocument.Parse(await AdoGetOrReuse($"comments-{t.Id}",
+            $"/{project}/_apis/wit/workItems/{t.Id}/comments?$top=1&order=desc&api-version=7.1-preview.4", canReuse));
+        if (c.RootElement.TryGetProperty("comments", out var cs) && cs.ValueKind == JsonValueKind.Array && cs.GetArrayLength() > 0)
+        {
+            var c0 = cs[0];
+            comment = Util.PlainText(Util.Str(c0, "text"));
+            commentDate = Util.DateOnlyOf(c0, "createdDate");
+            commentBy = Util.Str(c0, "createdBy");
+        }
+    }
+    catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { /* no comments */ }
+    return new BlockInfo(tagAdded, comment, commentDate, commentBy);
+}
+
 // ── 3) GitHub: the pull requests that involve me (D-001, D-002) ───────────────
 string me = "";
 var prs = new List<Pr>();
@@ -188,15 +302,21 @@ try
                 Util.Str(p.GetProperty("author"), "login"), Util.Str(p, "title"),
                 p.TryGetProperty("isDraft", out var d) && d.ValueKind == JsonValueKind.True,
                 Util.Str(p, "state"), Util.DateOnlyOf(p, "createdAt") ?? today, Util.DateOnlyOf(p, "updatedAt") ?? today,
-                Util.DateOnlyOf(p, "closedAt"), Merged: key == "gh-search-merged"));
+                Util.DateOnlyOf(p, "closedAt"), Merged: key == "gh-search-merged") { UpdatedAtTime = Util.DateTimeOf(p, "updatedAt") });
         }
     }
     for (int i = 0; i < prs.Count; i++)
     {
         var pr = prs[i];
         if (!pr.Merged && pr.UpdatedAt < staleBefore) { prs[i] = pr with { Stale = true }; continue; }
-        using var doc = JsonDocument.Parse(await src.GhAsync($"gh-pr-{Util.Slug(pr.Repo)}-{pr.Number}", "pr", "view", pr.Url,
-            "--json", "headRefName,body,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state"));
+        string viewKey = $"gh-pr-{Util.Slug(pr.Repo)}-{pr.Number}";
+        string iso = pr.UpdatedAtTime?.ToString("o") ?? "";
+        string viewText = day is not null && prevPrTimes.GetValueOrDefault(pr.Url) == iso && day.Reused(viewKey) is string vt
+                          && Util.ChecksFinished(vt)
+            ? Reuse(viewKey, vt)
+            : await src.GhAsync(viewKey, "pr", "view", pr.Url,
+                "--json", "headRefName,body,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state");
+        using var doc = JsonDocument.Parse(viewText);
         var r = doc.RootElement;
         var reviews = r.TryGetProperty("latestReviews", out var lr) && lr.ValueKind == JsonValueKind.Array
             ? lr.EnumerateArray().Select(x => new Review(Util.Str(x.GetProperty("author"), "login"), Util.Str(x, "state"), Util.DateTimeOf(x, "submittedAt"))).ToArray()
@@ -220,6 +340,8 @@ try
 }
 catch (GhUnavailableException e) { ghProblem = e.Message; prs.Clear(); }
 
+string Reuse(string key, string text) { day!.Log("github", key, "reused: updatedAt unchanged", text, true); return text; }
+
 // ── 4) ticket ↔ pull request (D-004) ──────────────────────────────────────────
 var matches = new Dictionary<int, Pr>();
 foreach (var t in tickets)
@@ -234,6 +356,8 @@ var doneStates = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     { "Done", "Closed", "Resolved", "Removed", "Completed", "Inactive" };
 bool InCurrent(Ticket t) => CurrentSprint(t.Project) is { } c && t.Iteration.Equals(c.Path, StringComparison.OrdinalIgnoreCase);
 
+var mineIds = new HashSet<int>(tickets.Select(t => t.Id));
+var unblocksAll = new Dictionary<int, List<int>>();
 var board = new List<ProjectBoard>();
 foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
 {
@@ -252,8 +376,7 @@ foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Cou
         var blockedBy = (predecessors.GetValueOrDefault(t.Id) ?? [])
             .Select(id => blockers.GetValueOrDefault(id))
             .Where(b => b is not null && !doneStates.Contains(b.State)).Select(b => b!).ToList();
-        bool tagBlocked = t.Tags.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Any(x => Util.Eq(x, "Blocked"));
+        bool tagBlocked = Util.HasTag(t.Tags, "Blocked");
         if (tagBlocked || blockedBy.Count > 0) { blocked.Add(new Row(t, pr, "blocked", blockedBy)); continue; }
         bool prWaits = pr is { Detailed: true, Draft: false, Merged: false, MergedAt: null }
                        && pr.ReviewDecision is "REVIEW_REQUIRED" or "APPROVED" or "";
@@ -263,8 +386,18 @@ foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Cou
         if (active || InCurrent(t) || (noSprints && noIteration)) pickUp.Add(new Row(t, pr, "pick-up", []));
         else later.Add(t);
     }
-    pickUp = pickUp.OrderBy(r => InCurrent(r.T) ? 0 : 1).ThenBy(r => Util.StateRank(r.T.State))
-                   .ThenBy(r => r.T.Priority ?? 99).ThenBy(r => r.T.Id).ToList();
+    // a ticket counts only when every open predecessor is mine and it has no Blocked tag (ADR 0474)
+    foreach (var r in blocked.Where(r => r.BlockedBy.Count > 0 && !Util.HasTag(r.T.Tags, "Blocked")
+                                         && r.BlockedBy.All(b => mineIds.Contains(b.Id))))
+        foreach (var b in r.BlockedBy)
+        {
+            if (!unblocksAll.TryGetValue(b.Id, out var l)) unblocksAll[b.Id] = l = new List<int>();
+            if (!l.Contains(r.T.Id)) l.Add(r.T.Id);
+        }
+    pickUp = pickUp.OrderBy(r => Util.StateRank(r.T.State)).ThenBy(r => InCurrent(r.T) ? 0 : 1)
+                   .ThenBy(r => r.T.Priority ?? 99)
+                   .ThenByDescending(r => unblocksAll.GetValueOrDefault(r.T.Id)?.Count ?? 0)
+                   .ThenBy(r => r.T.Id).ToList();
     waiting = waiting.OrderBy(r => r.T.Id).ToList();
     blocked = blocked.OrderBy(r => r.T.Id).ToList();
     later = later.OrderBy(t => t.Iteration, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Id).ToList();
@@ -301,17 +434,22 @@ object RowJson(Row r) => new
 {
     id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
     title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
+    unblocks = (IEnumerable<int>?)unblocksAll.GetValueOrDefault(r.T.Id)?.OrderBy(x => x) ?? Array.Empty<int>(),
 };
 
-if (jsonOut)
+var since = new List<string>();      // "#400 closed", "PR #57 merged", ...; [] on a first run
+string sinceTime = "";               // HH:mm of the run before
+
+object BuildJson() => new
 {
-    var json = new
-    {
         org,
+        generatedAt = DateTimeOffset.Now.ToString("o"),
+        dayFolder = full ? dayDir : null,
+        since,
         date = today.ToString("yyyy-MM-dd"),
         tickets = tickets.Select(t => new
         {
-            t.Id, t.Type, t.Title, t.State, t.Project, t.Priority, t.Parent, iteration = t.Iteration, t.Tags,
+            t.Id, t.Type, t.Title, t.State, t.Project, t.Priority, t.Parent, iteration = t.Iteration, t.Tags, rev = t.Rev,
             closedDate = t.ClosedDate?.ToString("yyyy-MM-dd"), resolvedDate = t.ResolvedDate?.ToString("yyyy-MM-dd"),
         }),
         children = children.ToDictionary(k => k.Key.ToString(), v => v.Value),
@@ -329,6 +467,7 @@ if (jsonOut)
             p.Repo, p.Number, p.Url, p.Author, p.Title, p.Draft, p.State, p.Merged, p.Stale, p.Detailed, p.Branch,
             p.ReviewDecision, p.Requested, p.ChecksBad,
             createdAt = p.CreatedAt.ToString("yyyy-MM-dd"), updatedAt = p.UpdatedAt.ToString("yyyy-MM-dd"),
+            updatedAtTime = p.UpdatedAtTime?.ToString("o"),
             mergedAt = (p.MergedAt ?? p.ClosedAt)?.ToString("yyyy-MM-dd"),
             lastCommit = p.LastCommit?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
             reviews = p.Reviews.Select(r => new { r.Login, r.State, at = r.At?.ToString("yyyy-MM-ddTHH:mm:ssZ") }),
@@ -345,6 +484,8 @@ if (jsonOut)
             }),
             stale = stale.GroupBy(p => p.Repo).Select(g => new { repo = g.Key, numbers = g.Select(p => p.Number) }),
         },
+        knowledgeBase = new { folder = kb.Folder, commit = kb.Commit, lastChange = kb.LastChange?.ToString("yyyy-MM-dd"), workingDaysAgo = kb.WorkingDaysAgo, unavailable = kb.Unavailable },
+        pickUpOrder,
         projects = board.Select(b => new
         {
             name = b.Name,
@@ -367,6 +508,10 @@ if (jsonOut)
                 id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
                 title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
                 tag = r.T.Tags, blockers = r.BlockedBy.Select(x => new { x.Id, x.Title, x.State, x.Owner }),
+                tagAdded = blockInfo.GetValueOrDefault(r.T.Id)?.TagAdded?.ToString("yyyy-MM-dd"),
+                comment = blockInfo.GetValueOrDefault(r.T.Id)?.Comment ?? "",
+                commentDate = blockInfo.GetValueOrDefault(r.T.Id)?.CommentDate?.ToString("yyyy-MM-dd"),
+                commentBy = blockInfo.GetValueOrDefault(r.T.Id)?.CommentBy ?? "",
             }),
             later = b.Later.Select(t => t.Id),
             containers = b.Containers.Select(t => t.Id),
@@ -378,11 +523,43 @@ if (jsonOut)
             },
             closedThisSprint = b.ClosedThisSprint.Select(t => t.Id),
         }),
-        requests =src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
-    };
-    Console.WriteLine(JsonSerializer.Serialize(json, Util.JsonOptions));
-    return;
+        requests = src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
+};
+
+if (prevBoard is not null)
+{
+    using var cur = JsonDocument.Parse(JsonSerializer.Serialize(BuildJson(), Util.JsonOptions));
+    var (pb, pst) = (prevBlock, prevState);
+    var (cb, cst) = Util.BlockMap(cur.RootElement);
+    bool curGh = Util.GhAvailable(cur.RootElement);
+    bool bothGh = prevGh && curGh;   // a board that did not read GitHub says nothing about pull requests
+    foreach (var (id, state) in cst.OrderBy(k => k.Key))
+    {
+        if (!pst.TryGetValue(id, out var was)) { since.Add($"#{id} new"); continue; }
+        if (!Util.Eq(was, state) && (finishedStates.Any(s => Util.Eq(state, s)) || Util.Eq(state, "Resolved")))
+            since.Add($"#{id} {(Util.Eq(state, "Resolved") ? "resolved" : "closed")}");
+        else if (cb.GetValueOrDefault(id) is { Length: > 0 } nb && nb != pb.GetValueOrDefault(id)
+                 && (bothGh || (nb != "Waiting for review" && pb.GetValueOrDefault(id) != "Waiting for review")))
+            since.Add($"#{id} now in {nb}");
+    }
+    if (bothGh)
+        foreach (int n in Util.MergedPrs(cur.RootElement).Except(prevMerged).OrderBy(n => n)) since.Add($"PR #{n} merged");
+    else
+        since.Add("GitHub not read at " + (prevGh
+            ? DateTimeOffset.Parse(Util.Str(cur.RootElement, "generatedAt"), CultureInfo.InvariantCulture)
+            : prevGenerated).ToString("HH:mm"));
+    sinceTime = prevGenerated.ToString("HH:mm");
 }
+
+string boardJson = JsonSerializer.Serialize(BuildJson(), Util.JsonOptions);
+if (full)
+{
+    string bj = Path.Combine(dayDir, "raw", "board.json");
+    if (File.Exists(bj)) File.Move(bj, Path.Combine(dayDir, "raw", "board.prev.json"), overwrite: true);
+    File.WriteAllText(bj, boardJson, new UTF8Encoding(false));
+}
+if (jsonOutFile is not null) File.WriteAllText(jsonOutFile, boardJson, new UTF8Encoding(false));
+if (jsonOut) { Console.WriteLine(boardJson); return; }
 
 // ── 8) terminal rendering ─────────────────────────────────────────────────────
 string ttl = $" My Work — {org} ";
@@ -392,7 +569,18 @@ Console.WriteLine();
 Console.WriteLine(Paint("1;36", "┌" + new string('─', hw) + "┐"));
 Console.WriteLine(Paint("1;36", "│") + Bold(ttl) + new string(' ', hw - ttl.Length - dt.Length) + Dim(dt) + Paint("1;36", "│"));
 Console.WriteLine(Paint("1;36", "└" + new string('─', hw) + "┘"));
+if (prevBoard is not null)
+    Console.WriteLine(Dim(Util.Trunc($"  since {sinceTime}: " + (since.Count == 0 ? "no change" : string.Join(" · ", since)), 109)));   // D-008
+else if (prevUnreadable)
+    Console.WriteLine(Dim("  since: the previous board could not be read; this is a fresh read"));
 if (ghProblem is not null) Console.WriteLine(Paint("33", $"  GitHub: unavailable ({ghProblem})"));
+if (kb.Folder is not null)
+    Console.WriteLine(kb.Unavailable is not null
+        ? Paint("33", $"  Knowledge base: unavailable ({kb.Unavailable})")
+        : kb.WorkingDaysAgo > 1
+            ? Paint("33", $"  ⚠ Knowledge base: last change {kb.LastChange:yyyy-MM-dd} ({kb.WorkingDaysAgo} working days ago)")
+            : Dim($"  Knowledge base: last change {kb.LastChange:yyyy-MM-dd} ({kb.WorkingDaysAgo} working days ago)"));
+if (pickUpOrder is not null) Console.WriteLine(Dim(Util.Trunc($"  Pick-up order: {pickUpOrder}", 109)));   // D-008
 
 foreach (var b in board)
 {
@@ -443,6 +631,8 @@ if (ghProblem is null)
         Console.WriteLine("  " + Dim("stale (>30 days) ... " + string.Join(" · ", stale.GroupBy(p => p.Repo)
             .Select(g => g.Key + " " + string.Join(" ", g.Select(p => "#" + p.Number))))));
 }
+
+if (full) { Console.WriteLine(); Console.WriteLine($"  day folder: {dayDir}"); }
 
 // ── render helpers ──────────────────────────────────────────────────────────────
 string SprintLine(ProjectBoard b)
@@ -504,11 +694,17 @@ void PrintRows(List<Row> rows)
         string? second = r.Kind switch
         {
             "waiting-for-review" => $"waiting: {Util.Waiting(r.Pr!)} · since {Util.Day(r.Pr!.CreatedAt)}",
-            "blocked" => string.Join(" · ", new[] { r.T.Tags.Length > 0 ? $"tag \"{r.T.Tags}\"" : "" }
+            "blocked" => string.Join(" · ", new[] {
+                    r.T.Tags.Length > 0 ? $"tag \"{r.T.Tags}\"" + (blockInfo.GetValueOrDefault(r.T.Id)?.TagAdded is DateOnly ta ? $" since {Util.Day(ta)}" : "") : "" }
                 .Concat(r.BlockedBy.Select(x => $"after #{x.Id} {x.Title} ({x.Owner}, {x.State})")).Where(s => s.Length > 0)),
+            "pick-up" when unblocksAll.TryGetValue(r.T.Id, out var ub) =>
+                "unblocks " + string.Join(" ", ub.OrderBy(x => x).Select(x => "#" + x)),
             _ => null,
         };
         if (second is not null) Console.WriteLine(Dim($"│ {new string(' ', wId)} │ {second}"));
+        if (r.Kind == "blocked" && blockInfo.GetValueOrDefault(r.T.Id) is { Comment.Length: > 0 } bi)
+            Console.WriteLine(Dim($"│ {new string(' ', wId)} │ " + Util.Trunc(
+                $"last comment {(bi.CommentDate is DateOnly cd ? Util.Day(cd) : "")}: {bi.Comment}", 90)));
     }
     Console.WriteLine(Dim(Border("└", "┴", "┘", ws)));
 }
@@ -537,6 +733,57 @@ interface ISource
     Task<string> AdoGetAsync(string key, string pathAndQuery);
     Task<string> GhAsync(string key, params string[] ghArgs);   // throws GhUnavailableException
     IReadOnlyList<(string Key, string Path, string Body)> Requests { get; }
+}
+
+sealed class DayFolderSource(ISource inner, string dir) : ISource
+{
+    public IReadOnlyList<(string Key, string Path, string Body)> Requests => inner.Requests;
+    string Raw(string key) => Path.Combine(dir, "raw", key + ".json");
+
+    public void SaveRaw(string key, string text) => File.WriteAllText(Raw(key), text, new UTF8Encoding(false));
+    public string? Reused(string key) => File.Exists(Raw(key)) ? File.ReadAllText(Raw(key), Encoding.UTF8) : null;
+
+    public void Log(string source, string key, string query, string text, bool reused)
+    {
+        int? count = null;
+        try
+        {
+            using var d = JsonDocument.Parse(text);
+            var r = d.RootElement;
+            count = r.ValueKind == JsonValueKind.Array ? r.GetArrayLength()
+                : r.TryGetProperty("workItems", out var w) ? w.GetArrayLength()
+                : r.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.Array ? v.GetArrayLength()
+                : r.TryGetProperty("comments", out var c) && c.ValueKind == JsonValueKind.Array ? c.GetArrayLength() : null;
+        }
+        catch (JsonException) { }
+        string fp = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12].ToLowerInvariant();
+        string line = JsonSerializer.Serialize(new { time = DateTimeOffset.Now.ToString("o"), source, key, query, count, fingerprint = fp, reused });
+        File.AppendAllText(Path.Combine(dir, "readings.jsonl"), line + "\n", new UTF8Encoding(false));
+    }
+
+    public async Task<string> AdoPostAsync(string key, string pathAndQuery, object body)
+    {
+        string text = await inner.AdoPostAsync(key, pathAndQuery, body);
+        SaveRaw(key, text);
+        Log("ado", key, pathAndQuery + " " + JsonSerializer.Serialize(body), text, false);
+        return text;
+    }
+
+    public async Task<string> AdoGetAsync(string key, string pathAndQuery)
+    {
+        string text = await inner.AdoGetAsync(key, pathAndQuery);
+        SaveRaw(key, text);
+        Log("ado", key, pathAndQuery, text, false);
+        return text;
+    }
+
+    public async Task<string> GhAsync(string key, params string[] ghArgs)
+    {
+        string text = await inner.GhAsync(key, ghArgs);
+        SaveRaw(key, text);
+        Log("github", key, "gh " + string.Join(" ", ghArgs), text, false);
+        return text;
+    }
 }
 
 sealed class LiveSource : ISource
@@ -635,7 +882,8 @@ sealed class FixtureSource : ISource
 sealed class GhUnavailableException(string message) : Exception(message);
 
 record Ticket(int Id, string Type, string Title, string State, string Project, int? Priority,
-              int? Parent, string Iteration, string Tags, DateOnly? ClosedDate, DateOnly? ResolvedDate);
+              int? Parent, string Iteration, string Tags, DateOnly? ClosedDate, DateOnly? ResolvedDate, int Rev);
+record BlockInfo(DateOnly? TagAdded, string Comment, DateOnly? CommentDate, string CommentBy);
 record Blocker(int Id, string Title, string State, string Owner);
 record Sprint(string Name, string Path, DateOnly? Start, DateOnly? End, string TimeFrame);
 record Review(string Login, string State, DateTime? At);
@@ -652,15 +900,56 @@ record Pr(string Repo, int Number, string Url, string Author, string Title, bool
     public DateTime? LastCommit { get; init; }
     public bool ChecksBad { get; init; }
     public DateOnly? MergedAt { get; init; }
+    public DateTime? UpdatedAtTime { get; init; }
 }
 record Row(Ticket T, Pr? Pr, string Kind, List<Blocker> BlockedBy);
 record ProjectBoard(string Name, Sprint? Current, Sprint? Next, List<Row> PickUp, List<Row> Waiting, List<Row> Blocked,
                     List<Ticket> Later, List<Ticket> Containers, List<Ticket> Resolved, List<Ticket> Closed, List<Ticket> ClosedThisSprint);
 record RepoBlock(string Repo, List<Pr> Mine, List<Pr> WaitingOnMe, List<Pr> WaitingOnThem, List<Pr> Also);
 record Cell(string Plain, string Render);
+record Kb(string? Folder, string? Commit, DateOnly? LastChange, int? WorkingDaysAgo, string? Unavailable);
 
 static class Util
 {
+    public static Ticket TicketFrom(JsonElement wi)
+    {
+        var f = wi.GetProperty("fields");
+        return new Ticket(
+            wi.GetProperty("id").GetInt32(),
+            Str(f, "System.WorkItemType"), Str(f, "System.Title"), Str(f, "System.State"),
+            Str(f, "System.TeamProject"), Int(f, "Microsoft.VSTS.Common.Priority"),
+            Int(f, "System.Parent"), Str(f, "System.IterationPath"), Str(f, "System.Tags"),
+            DateOnlyOf(f, "Microsoft.VSTS.Common.ClosedDate"), DateOnlyOf(f, "Microsoft.VSTS.Common.ResolvedDate"),
+            Int(f, "System.Rev") ?? 0);
+    }
+
+    // id -> the board block it is in ("Pick up next", "Waiting for review", "Blocked", "Later", "Containers", "" when finished),
+    // id -> State.
+    public static (Dictionary<int, string>, Dictionary<int, string>) BlockMap(JsonElement root)
+    {
+        var block = new Dictionary<int, string>();
+        var state = root.GetProperty("tickets").EnumerateArray().ToDictionary(t => t.GetProperty("id").GetInt32(), t => Str(t, "state"));
+        foreach (var p in root.GetProperty("projects").EnumerateArray())
+            foreach (var (prop, name) in new[] { ("pickUp", "Pick up next"), ("waitingForReview", "Waiting for review"), ("blocked", "Blocked") })
+                foreach (var r in p.GetProperty(prop).EnumerateArray()) block[r.GetProperty("id").GetInt32()] = name;
+        foreach (var p in root.GetProperty("projects").EnumerateArray())
+        {
+            foreach (var id in p.GetProperty("later").EnumerateArray()) block[id.GetInt32()] = "Later";
+            foreach (var id in p.GetProperty("containers").EnumerateArray()) block[id.GetInt32()] = "Containers";
+        }
+        return (block, state);
+    }
+
+    public static bool GhAvailable(JsonElement root)
+        => root.TryGetProperty("github", out var g) && g.TryGetProperty("available", out var a) && a.ValueKind == JsonValueKind.True;
+
+    public static HashSet<int> MergedPrs(JsonElement root)
+        => root.TryGetProperty("prs", out var prs)
+            ? prs.EnumerateArray().Where(p => p.TryGetProperty("merged", out var m) && m.ValueKind == JsonValueKind.True
+                                              || Str(p, "mergedAt").Length > 0 && Str(p, "state") != "OPEN" && Str(p, "state") != "open")
+                 .Select(p => p.GetProperty("number").GetInt32()).ToHashSet()
+            : [];
+
     static readonly Regex AbRef = new(@"AB#(\d+)", RegexOptions.Compiled);
     static readonly Regex TitlePrefix = new(@"^\[Sprint [\d.]+\]\s*(?:[A-Za-z][A-Za-z ]*?\s*\(AB#\d+\):\s*)?", RegexOptions.Compiled);
     static readonly Regex SprintName = new(@"^Sprint (\d+)$", RegexOptions.Compiled);
@@ -684,6 +973,11 @@ static class Util
         };
     }
 
+    public static bool HasTag(string tags, string tag)
+        => tags.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Any(x => Eq(x, tag));
+    public static string PlainText(string html)
+        => Regex.Replace(System.Net.WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", " ")), @"\s+", " ").Trim()
+                .Replace(" .", ".").Replace(" ,", ",");
     public static int? Int(JsonElement e, string name)
         => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.Number
            ? el.GetInt32() : null;
@@ -710,6 +1004,77 @@ static class Util
     public static string FirstLine(string s) => (s.Split('\n').FirstOrDefault(l => l.Trim().Length > 0) ?? s).Trim();
     public static string CleanTitle(string title) => TitlePrefix.Replace(title, "");
     public static string Day(DateOnly d) => d.ToString("d MMM", CultureInfo.InvariantCulture);
+    static readonly string[] SettingNames = ["Knowledge base", "Pick-up order"];
+
+    // CLAUDE.md / AGENTS.md from the current folder up through every parent to the drive
+    // root (as the Runbooks: reader does), then <home>/.claude/CLAUDE.md; for each name the first file that has the line wins.
+    public static Dictionary<string, string> ReadSettingLines(string cwd, string home)
+    {
+        var files = new List<string>();
+        for (var d = new DirectoryInfo(cwd); d is not null; d = d.Parent)
+        {
+            files.Add(Path.Combine(d.FullName, "CLAUDE.md"));
+            files.Add(Path.Combine(d.FullName, "AGENTS.md"));
+        }
+        files.Add(Path.Combine(home, ".claude", "CLAUDE.md"));
+        var found = new Dictionary<string, string>();
+        foreach (string f in files.Where(File.Exists))
+        {
+            string text = File.ReadAllText(f, Encoding.UTF8);
+            foreach (string name in SettingNames.Where(n => !found.ContainsKey(n)))
+            {
+                var m = Regex.Match(text, @"^[ \t>*-]*" + Regex.Escape(name) + @":[ \t]*(\S.*?)[ \t]*\r?$", RegexOptions.Multiline);
+                string v = m.Success ? m.Groups[1].Value.Trim('`', ' ') : "";
+                if (v.Length > 0 && !v.StartsWith('<')) found[name] = v;
+            }
+        }
+        return found;
+    }
+
+    public static int WorkingDaysBetween(DateOnly from, DateOnly to)
+    {
+        int n = 0;
+        for (var d = from.AddDays(1); d <= to; d = d.AddDays(1))
+            if (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) n++;
+        return n;
+    }
+
+    public static Kb KnowledgeBaseState(string? folder, DateOnly today)
+    {
+        if (folder is null) return new Kb(null, null, null, null, "no Knowledge base: line in CLAUDE.md");
+        if (!Directory.Exists(folder)) return new Kb(folder, null, null, null, $"folder not found: {folder}");
+        try
+        {
+            string? commit = null; DateOnly? last = null;
+            if (Directory.Exists(Path.Combine(folder, ".git")))
+            {
+                var psi = new ProcessStartInfo("git") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+                foreach (string a in new[] { "-C", folder, "log", "-1", "--format=%H%n%cI" }) psi.ArgumentList.Add(a);
+                using var p = Process.Start(psi)!;
+                string[] lines = p.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                p.WaitForExit();
+                if (p.ExitCode == 0 && lines.Length >= 2)
+                {
+                    commit = lines[0];
+                    last = DateOnly.FromDateTime(DateTimeOffset.Parse(lines[1], CultureInfo.InvariantCulture).LocalDateTime);
+                }
+            }
+            if (last is null)
+            {
+                var newest = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                    .Where(f => !f.Contains(Path.DirectorySeparatorChar + ".git" + Path.DirectorySeparatorChar))
+                    .Select(File.GetLastWriteTime).DefaultIfEmpty(DateTime.MinValue).Max();
+                if (newest == DateTime.MinValue) return new Kb(folder, null, null, null, "the folder is empty");
+                last = DateOnly.FromDateTime(newest);
+            }
+            return new Kb(folder, commit, last, WorkingDaysBetween(last.Value, today), null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return new Kb(folder, null, null, null, $"cannot read: {e.Message}");
+        }
+    }
+
     public static string Trunc(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
     public static int ColW(string header, IEnumerable<string> vals) => Math.Max(header.Length, vals.DefaultIfEmpty("").Max(s => s.Length));
 
@@ -728,6 +1093,17 @@ static class Util
         foreach (Match m in AbRef.Matches(p.Title + "\n" + p.Body))
             if (int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n == id) return true;
         return false;
+    }
+
+    // true when no check of a saved `gh pr view` is still pending, queued or in progress
+    public static bool ChecksFinished(string viewText)
+    {
+        using var d = JsonDocument.Parse(viewText);
+        if (!d.RootElement.TryGetProperty("statusCheckRollup", out var sc) || sc.ValueKind != JsonValueKind.Array) return true;
+        return !sc.EnumerateArray().Any(c =>
+            Str(c, "conclusion").Length == 0
+            && (Str(c, "status") is "IN_PROGRESS" or "QUEUED" or "PENDING" or "WAITING" or "REQUESTED"
+                || Str(c, "state") is "PENDING" or "EXPECTED"));
     }
 
     public static bool CheckBad(JsonElement c)

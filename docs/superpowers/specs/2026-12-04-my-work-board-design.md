@@ -1,5 +1,7 @@
 # my-work: a pick-up board with the GitHub pull request of every ticket
 
+> **Partly superseded 2026-12-08:** the pick-up sort and the do-next rule changed (ADR 0474, spec 2026-12-08-my-work-knowledge-base-design.md).
+
 - **Date:** 2026-12-04
 - **Skill:** `plugins/ado-backlog/skills/my-work/SKILL.md` and `plugins/ado-backlog/scripts/my-work.cs` (ado-backlog plugin); the generated copy `skills/my-work/` follows
 - **Decisions:** ADRs `workflow-daily-work-0452` (+ amendment 1) and `workflow-daily-work-0453`; decision log rows D-001 to D-009 in `docs/decisions.md`

@@ -273,6 +273,39 @@ _Avoid_: in review (says nothing about who must act), blocked (that block is a t
 A leaf ticket in a future iteration that is not yet Active. Listed by id only.
 _Avoid_: backlog (a ticket with no iteration is the backlog; it is pick-up when Active).
 
+**Knowledge base**:
+The folder where the person keeps copied emails, chats and meeting notes and the pages written
+from them, named by a `Knowledge base: <folder>` line in CLAUDE.md. my-work reads it and never
+writes to it (ADR 0474, D-018).
+_Avoid_: PKB, wiki (one person's name for it; one part of it).
+
+**Work deadline**:
+A dated item in the knowledge base about something the person must build, change in a system or
+deliver. It needs a ticket; with none, the board warns and shows a draft (D-012).
+_Avoid_: deadline alone (a reminder has a date too).
+
+**Reminder**:
+A dated item in the knowledge base that is a team routine or an HR item (a weekly update, a
+timesheet, leave, training). One line under the board; never a ticket (D-012).
+_Avoid_: task, to-do.
+
+**Pick**:
+The one piece of work the board names to do next, with its reason and the rule of the pick order
+that chose it (D-014). It is one of: a ticket; a pull request waiting on the person's review, or
+the person's own pull request that needs work; a work deadline with no ticket yet (its draft); or
+none, when no rule has a candidate.
+_Avoid_: do-next (the old name for the first row of Pick up next, which is no longer the rule).
+
+**Day folder**:
+`<temp>/my-work/<org>/<date>/`: the readings, raw answers and findings of that day's board runs.
+A second run the same day reads only what moved (ADR 0477).
+_Avoid_: cache (it also holds the check record), snapshot (guide-and-verify's durable copy).
+
+**Check record**:
+`findings.json` in the day folder: what the four steps of my-work found, each row with its source
+and marked measured or reported. The my-work gate checks it before the turn may end (ADR 0475).
+_Avoid_: log (that is `readings.jsonl`), report.
+
 ## GitHub terms (github-backlog plugin)
 
 **GitHub Owner**:

@@ -793,3 +793,199 @@ def test_task_cells_with_ids_are_complete_and_keyed_by_the_backticks():
     keys = tg.table_keys(rows)[0]
     assert {"t1", "t3"} <= keys
     assert not any("#" in k for k in keys)
+
+
+# ---- ADR 0476: changes to existing tickets ------------------------------------------------
+
+UPD = 'dotnet run --no-cache -p:UseAppHost=false "C:/s/update-ticket.cs" -- "C:/w/ops.json"'
+
+
+@pytest.mark.parametrize("cmd", [
+    UPD,
+    '$env:AZDO_DRY_RUN = "false"; ' + UPD,
+    "AZDO_DRY_RUN=false dotnet run update-ticket.cs -- ops.json",
+])
+def test_a_real_update_run_asks(cmd):
+    assert tg.update_verdict(cmd)[0] == "ask"
+
+
+@pytest.mark.parametrize("cmd", [
+    '$env:AZDO_DRY_RUN = "true"; ' + UPD,
+    "AZDO_DRY_RUN=true dotnet run update-ticket.cs -- ops.json",
+    "git log --grep update-ticket.cs",
+    'Get-Content "C:/s/update-ticket.cs"',
+    'Invoke-RestMethod -Uri "https://dev.azure.com/o/_apis/wit/workItems/406/updates?api-version=7.1"',
+    'Invoke-RestMethod -Uri "https://dev.azure.com/o/p/_apis/wit/workItems/406/comments?$top=1"',
+])
+def test_reads_and_dry_runs_pass(cmd):
+    assert tg.update_verdict(cmd) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    "az boards work-item update --id 406 --fields System.Tags=x",
+    "az boards work-item relation remove --id 406 --relation-type predecessor --target-id 460",
+    'Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/_apis/wit/workitems/406?api-version=7.1" -Body $b',
+    'curl -X PATCH "https://dev.azure.com/o/_apis/wit/workitems/406?api-version=7.1" -d @p.json',
+    'Invoke-RestMethod -Method Post -Uri "https://dev.azure.com/o/p/_apis/wit/workItems/406/comments?api-version=7.1-preview.4" -Body $c',
+    'az rest --method patch --url "https://dev.azure.com/o/_apis/wit/workitems/406?api-version=7.1"',
+])
+def test_direct_updates_are_denied(cmd):
+    verdict, reason = tg.update_verdict(cmd)
+    assert verdict == "deny" and "update-ticket.cs" in reason
+
+
+def _ops_file(folder):
+    (folder / "ops.json").write_text(json.dumps({"operations": [
+        {"ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked", "comment": "Unblocked: x."},
+        {"ticket": 399, "rev": 12, "op": "add-tag", "tag": "Blocked"}]}), encoding="utf-8")
+
+
+def test_the_ask_reason_lists_the_operations(tmp_path):
+    # ADR 0476: the person approves the operations, not a script name
+    _ops_file(tmp_path)
+    verdict, reason = tg.update_verdict("dotnet run update-ticket.cs -- ops.json", str(tmp_path))
+    assert verdict == "ask" and reason.startswith(tg.UPDATE_ASK)
+    assert "Operations: remove-tag #430; add-tag #399." in reason
+
+
+def test_an_unreadable_input_still_asks_with_the_fixed_text(tmp_path):
+    assert tg.update_verdict("dotnet run update-ticket.cs -- missing.json", str(tmp_path)) == ("ask", tg.UPDATE_ASK)
+    (tmp_path / "bad.json").write_text("not json", encoding="utf-8")
+    assert tg.update_verdict("dotnet run update-ticket.cs -- bad.json", str(tmp_path)) == ("ask", tg.UPDATE_ASK)
+
+
+def _hook(command, home):
+    payload = {"tool_name": "PowerShell", "tool_input": {"command": command}, "cwd": str(home)}
+    env = dict(os.environ, USERPROFILE=str(home), HOME=str(home))
+    p = subprocess.run([sys.executable, "-I", HOOK], input=json.dumps(payload).encode("utf-8"),
+                       capture_output=True, env=env)
+    return json.loads(p.stdout) if p.stdout.strip() else None
+
+
+def test_the_hook_answers_ask_and_deny(tmp_path):
+    out = _hook(UPD, tmp_path)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    out = _hook("az boards work-item update --id 406 --state Closed", tmp_path)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert _hook('$env:AZDO_DRY_RUN = "true"; ' + UPD, tmp_path) is None
+
+
+def test_the_hook_reads_the_input_from_the_payload_cwd(tmp_path):
+    _ops_file(tmp_path)
+    out = _hook("dotnet run update-ticket.cs -- ops.json", tmp_path)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert "remove-tag #430; add-tag #399" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+# ---- ADR 0476 fix round 1: bypasses found by the reviewer's probe --------------------------
+
+RUN = "dotnet run update-ticket.cs -- ops.json"
+
+
+@pytest.mark.parametrize("cmd", [
+    "$env:AZDO_DRY_RUN='true'; $env:AZDO_DRY_RUN='false'; " + RUN,
+    "$env:AZDO_DRY_RUN='true'; [Environment]::SetEnvironmentVariable('AZDO_DRY_RUN','false'); " + RUN,
+    "$env:AZDO_DRY_RUN='true'; Set-Item Env:AZDO_DRY_RUN 'false'; " + RUN,
+    "$env:AZDO_DRY_RUN='true'; ${env:AZDO_DRY_RUN}='false'; " + RUN,
+    "export AZDO_DRY_RUN=false; AZDO_DRY_RUN=true " + RUN + "; " + RUN,
+    "AZDO_DRY_RUN=true " + RUN + " && " + RUN,
+    "pwsh -c \"$env:AZDO_DRY_RUN='false'; " + RUN + "\"",
+    'powershell -Command "' + RUN + '"',
+    "bash -c 'AZDO_DRY_RUN=false " + RUN + "'",
+    "$env:AZDO_DRY_RUN='false'; & \"C:\\Program Files\\dotnet\\dotnet.exe\" run update-ticket.cs -- ops.json",
+    "dotnet update-ticket.cs -- ops.json",
+    'dotnet run --file "C:\\s\\update-ticket.cs" -- ops.json',
+    'dotnet run "C:\\s\\update-ticket.cs" -- "C:\\w\\ops.json"',
+    'cmd /c "' + RUN + '"',
+    'Write-Host "AZDO_DRY_RUN=true"; ' + RUN,
+    "env AZDO_DRY_RUN=false " + RUN,
+    "Start-Process dotnet -ArgumentList 'run','update-ticket.cs','--','ops.json' -Wait -NoNewWindow",
+    "& " + RUN,
+    "$env:AZDO_DRY_RUN='true'; dotnet run update-ticket.cs -e AZDO_DRY_RUN=false -- ops.json",
+    RUN + "; $env:AZDO_DRY_RUN='true'",
+])
+def test_every_probe_bypass_asks(cmd):
+    assert tg.update_verdict(cmd)[0] == "ask"
+
+
+@pytest.mark.parametrize("cmd", [
+    "AZDO_DRY_RUN=true " + RUN,
+    "$env:AZDO_DRY_RUN='true'; " + RUN,
+    '$env:AZDO_DRY_RUN="true"; ' + RUN,
+    "$env:AZDO_DRY_RUN=true; " + RUN,
+    "export AZDO_DRY_RUN=true; " + RUN,
+])
+def test_the_plain_dry_forms_give_no_decision(cmd):
+    assert tg.update_verdict(cmd) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    '$id=406; Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/_apis/wit/workitems/$($id)?api-version=7.1" -Body $b',
+    'Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/_apis/wit/workitems/${id}?api-version=7.1" -Body $b',
+    '$u = "https://dev.azure.com/o/_apis/wit/workitems/" + $id + "?api-version=7.1"; Invoke-RestMethod -Method Patch -Uri $u -Body $b',
+    'Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/_apis/wit/workitems/$id?api-version=7.1" -Body $b',
+    "$p = @{Method='Patch'; Uri='https://dev.azure.com/o/_apis/wit/workitems/406?api-version=7.1'; Body=$b}; Invoke-RestMethod @p",
+    'Invoke-RestMethod -Method:Patch -Uri "https://dev.azure.com/o/_apis/wit/workitems/406" -Body $b',
+    "az devops invoke --area wit --resource workItems --route-parameters id=406 --http-method PATCH --in-file p.json",
+    'Invoke-RestMethod -Method Post -Uri "https://dev.azure.com/o/_apis/wit/`$batch?api-version=7.1" -Body $b',
+    'Invoke-RestMethod -Method Delete -Uri "https://dev.azure.com/o/p/_apis/wit/workitems/406?api-version=7.1"',
+    "az boards work-item delete --id 406 --yes",
+    'Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/p/_apis/wit/workItems/406/comments/12?api-version=7.1-preview.4" -Body $c',
+    "az.cmd boards work-item update --id 406 --state Closed",
+    "python -c \"import requests; requests.patch('https://dev.azure.com/o/_apis/wit/workitems/406', json=b)\"",
+    'pwsh -c "az boards work-item update --id 406 --state Closed"',
+    'curl --request PATCH "https://dev.azure.com/o/_apis/wit/workitems/406"',
+    'az rest --http-method PATCH --url "https://dev.azure.com/o/_apis/wit/workitems/406"',
+])
+def test_direct_changes_are_denied_whatever_the_spelling(cmd):
+    assert tg.update_verdict(cmd)[0] == "deny"
+
+
+@pytest.mark.parametrize("cmd", [
+    'Invoke-RestMethod -Method Post -Uri "https://dev.azure.com/o/p/_apis/wit/workitemsbatch?api-version=7.1" -Body $b',
+    'Invoke-RestMethod -Method Post -Uri "https://dev.azure.com/o/p/_apis/wit/wiql?api-version=7.1" -Body $q',
+    'Invoke-RestMethod -Uri "https://dev.azure.com/o/p/_apis/wit/workItems/406/comments"; Invoke-RestMethod -Method Post -Uri "https://dev.azure.com/o/p/_apis/wit/wiql?api-version=7.1" -Body $q',
+    'curl -s "https://dev.azure.com/o/p/_apis/wit/workitems/406/comments"; curl -s -d @q.json "https://dev.azure.com/o/p/_apis/wit/wiql"',
+    'Invoke-RestMethod -Uri "https://dev.azure.com/o/_apis/wit/workitems/$id?api-version=7.1"',
+    'Invoke-RestMethod -Uri "https://dev.azure.com/o/_apis/wit/workitems/406"; gh api -X PATCH repos/o/r/pulls/5 -f title=x',
+])
+def test_reads_are_not_denied(cmd):
+    assert tg.update_verdict(cmd) is None
+
+
+def test_the_ask_reason_names_the_file_it_read(tmp_path):
+    _ops_file(tmp_path)
+    _, reason = tg.update_verdict(RUN, str(tmp_path))
+    assert os.path.abspath(str(tmp_path / "ops.json")) in reason
+
+
+@pytest.mark.parametrize("cmd", [
+    "cd sub; " + RUN,
+    "Set-Location sub; " + RUN,
+    "pushd sub && " + RUN,
+    "Set-Content ops.json '{}'; " + RUN,
+    "echo x > ops.json; " + RUN,
+    "Copy-Item other.json ops.json; " + RUN,
+])
+def test_a_folder_change_or_a_write_of_the_file_warns(tmp_path, cmd):
+    _ops_file(tmp_path)
+    verdict, reason = tg.update_verdict(cmd, str(tmp_path))
+    assert verdict == "ask" and "read it before you answer" in reason
+    assert "Operations:" not in reason
+
+
+# ---- final fix wave F8: a git command describing the gate is not a direct update -----------
+
+@pytest.mark.parametrize("cmd", [
+    'git commit -m "fix(dev-workflows): deny -Method Patch to _apis/wit/workitems/ outside update-ticket.cs"',
+    "git add -A; git commit -q -m 'the gate denies Invoke-RestMethod -Method Patch -Uri .../_apis/wit/workitems/406'",
+    'git -C repo commit -m "curl -X PATCH https://dev.azure.com/o/_apis/wit/workitems/406"',
+])
+def test_a_git_command_that_names_a_direct_update_is_not_denied(cmd):
+    assert tg.update_verdict(cmd) is None
+
+
+def test_a_quoted_uri_on_a_direct_update_is_still_denied():
+    cmd = 'Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/p/_apis/wit/workitems/406?api-version=7.1"'
+    assert tg.update_verdict(cmd)[0] == "deny"
+    assert tg.update_verdict('git status; ' + cmd)[0] == "deny"

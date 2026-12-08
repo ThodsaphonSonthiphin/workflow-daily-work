@@ -280,7 +280,7 @@ check needs three steps, it is too heavy and they will skip it.
 
 Then write the outcome where the next person finds it, with the measurement attached. "Done" is worth
 little. "Done — 1 control on each form became 0, other 28 handlers unchanged, measured 09:14Z" is worth
-the whole session.
+the whole session. A comment or tag written to the ticket goes through `update-ticket.cs` (ado-backlog, ADR 0476).
 
 ## Hand the next environment its work
 

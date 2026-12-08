@@ -1,16 +1,213 @@
-{"count":14,"value":[
-{"id":141,"fields":{"System.Id":141,"System.WorkItemType":"Epic","System.Title":"[Side Quest] Voice agent","System.State":"Active","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.IterationPath":"Acme","System.Tags":"Me; SideQuest"}},
-{"id":196,"fields":{"System.Id":196,"System.WorkItemType":"User Story","System.Title":"[Sprint 2.7] Build the daily sync","System.State":"Active","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":141,"System.IterationPath":"Acme\\Sprint 3","System.Tags":"Me"}},
-{"id":394,"fields":{"System.Id":394,"System.WorkItemType":"Task","System.Title":"[Sprint 2.7] Task (AB#196): Create the sync job's database role","System.State":"Active","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 3","System.Tags":"Me; Sync"}},
-{"id":399,"fields":{"System.Id":399,"System.WorkItemType":"Task","System.Title":"[Sprint 2.7] Task (AB#196): Appointment status rule","System.State":"Active","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 4","System.Tags":"Me"}},
-{"id":400,"fields":{"System.Id":400,"System.WorkItemType":"Task","System.Title":"[Sprint 2.7] Task (AB#196): Find the API endpoint","System.State":"New","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 3","System.Tags":"Me"}},
-{"id":406,"fields":{"System.Id":406,"System.WorkItemType":"Task","System.Title":"[Sprint 2.7] Task (AB#196): Deploy workflow","System.State":"Active","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 4","System.Tags":"Blocked; Waiting on Lead"}},
-{"id":466,"fields":{"System.Id":466,"System.WorkItemType":"Task","System.Title":"[Sprint 2] Task (AB#196): Send the production checklist","System.State":"New","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 4"}},
-{"id":143,"fields":{"System.Id":143,"System.WorkItemType":"User Story","System.Title":"[Sprint 1.1] Provision the solution","System.State":"Resolved","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":141,"System.IterationPath":"Acme\\Sprint 1","Microsoft.VSTS.Common.ResolvedDate":"2026-10-29T05:21:36.01Z"}},
-{"id":144,"fields":{"System.Id":144,"System.WorkItemType":"User Story","System.Title":"[Sprint 1.2] Implement the registry table","System.State":"Resolved","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":141,"System.IterationPath":"Acme\\Sprint 1","Microsoft.VSTS.Common.ResolvedDate":"2026-10-30T01:00:00Z"}},
-{"id":405,"fields":{"System.Id":405,"System.WorkItemType":"Task","System.Title":"[Sprint 2.7] Task (AB#196): Build the sync program","System.State":"Closed","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 3","Microsoft.VSTS.Common.ClosedDate":"2026-12-03T06:30:49.723Z"}},
-{"id":408,"fields":{"System.Id":408,"System.WorkItemType":"Task","System.Title":"[Sprint 2.7] Task (AB#196): Fix 5 stale integration tests","System.State":"Closed","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 3","Microsoft.VSTS.Common.ClosedDate":"2026-12-01T08:15:24Z"}},
-{"id":404,"fields":{"System.Id":404,"System.WorkItemType":"Task","System.Title":"[Sprint 2.7] Task (AB#196): Shared data library","System.State":"Closed","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 3","Microsoft.VSTS.Common.ClosedDate":"2026-11-26T06:44:41Z"}},
-{"id":402,"fields":{"System.Id":402,"System.WorkItemType":"Task","System.Title":"[Sprint 2.7] Task (AB#196): Mock API","System.State":"Closed","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 3","Microsoft.VSTS.Common.ClosedDate":"2026-11-26T04:38:40Z"}},
-{"id":395,"fields":{"System.Id":395,"System.WorkItemType":"Task","System.Title":"[Sprint 2.7] Task (AB#196): Create the schema","System.State":"Closed","System.TeamProject":"Acme","Microsoft.VSTS.Common.Priority":2,"System.Parent":196,"System.IterationPath":"Acme\\Sprint 4","Microsoft.VSTS.Common.ClosedDate":"2026-11-20T03:00:00Z"}}
-]}
+{
+ "count": 14,
+ "value": [
+  {
+   "id": 141,
+   "fields": {
+    "System.Id": 141,
+    "System.WorkItemType": "Epic",
+    "System.Title": "[Side Quest] Voice agent",
+    "System.State": "Active",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.IterationPath": "Acme",
+    "System.Tags": "Me; SideQuest",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 196,
+   "fields": {
+    "System.Id": 196,
+    "System.WorkItemType": "User Story",
+    "System.Title": "[Sprint 2.7] Build the daily sync",
+    "System.State": "Active",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 141,
+    "System.IterationPath": "Acme\\Sprint 3",
+    "System.Tags": "Me",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 394,
+   "fields": {
+    "System.Id": 394,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2.7] Task (AB#196): Create the sync job's database role",
+    "System.State": "Active",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 3",
+    "System.Tags": "Me; Sync",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 399,
+   "fields": {
+    "System.Id": 399,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2.7] Task (AB#196): Appointment status rule",
+    "System.State": "Active",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 4",
+    "System.Tags": "Me",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 400,
+   "fields": {
+    "System.Id": 400,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2.7] Task (AB#196): Find the API endpoint",
+    "System.State": "New",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 3",
+    "System.Tags": "Me",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 406,
+   "fields": {
+    "System.Id": 406,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2.7] Task (AB#196): Deploy workflow",
+    "System.State": "Active",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 4",
+    "System.Tags": "Blocked; Waiting on Lead",
+    "System.Rev": 9
+   }
+  },
+  {
+   "id": 466,
+   "fields": {
+    "System.Id": 466,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2] Task (AB#196): Send the production checklist",
+    "System.State": "New",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 4",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 143,
+   "fields": {
+    "System.Id": 143,
+    "System.WorkItemType": "User Story",
+    "System.Title": "[Sprint 1.1] Provision the solution",
+    "System.State": "Resolved",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 141,
+    "System.IterationPath": "Acme\\Sprint 1",
+    "Microsoft.VSTS.Common.ResolvedDate": "2026-10-29T05:21:36.01Z",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 144,
+   "fields": {
+    "System.Id": 144,
+    "System.WorkItemType": "User Story",
+    "System.Title": "[Sprint 1.2] Implement the registry table",
+    "System.State": "Resolved",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 141,
+    "System.IterationPath": "Acme\\Sprint 1",
+    "Microsoft.VSTS.Common.ResolvedDate": "2026-10-30T01:00:00Z",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 405,
+   "fields": {
+    "System.Id": 405,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2.7] Task (AB#196): Build the sync program",
+    "System.State": "Closed",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 3",
+    "Microsoft.VSTS.Common.ClosedDate": "2026-12-03T06:30:49.723Z",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 408,
+   "fields": {
+    "System.Id": 408,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2.7] Task (AB#196): Fix 5 stale integration tests",
+    "System.State": "Closed",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 3",
+    "Microsoft.VSTS.Common.ClosedDate": "2026-12-01T08:15:24Z",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 404,
+   "fields": {
+    "System.Id": 404,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2.7] Task (AB#196): Shared data library",
+    "System.State": "Closed",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 3",
+    "Microsoft.VSTS.Common.ClosedDate": "2026-11-26T06:44:41Z",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 402,
+   "fields": {
+    "System.Id": 402,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2.7] Task (AB#196): Mock API",
+    "System.State": "Closed",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 3",
+    "Microsoft.VSTS.Common.ClosedDate": "2026-11-26T04:38:40Z",
+    "System.Rev": 5
+   }
+  },
+  {
+   "id": 395,
+   "fields": {
+    "System.Id": 395,
+    "System.WorkItemType": "Task",
+    "System.Title": "[Sprint 2.7] Task (AB#196): Create the schema",
+    "System.State": "Closed",
+    "System.TeamProject": "Acme",
+    "Microsoft.VSTS.Common.Priority": 2,
+    "System.Parent": 196,
+    "System.IterationPath": "Acme\\Sprint 4",
+    "Microsoft.VSTS.Common.ClosedDate": "2026-11-20T03:00:00Z",
+    "System.Rev": 5
+   }
+  }
+ ]
+}

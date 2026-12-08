@@ -1,5 +1,7 @@
 # my-work shows pick-up work first: a leaf ticket, not blocked, in the current sprint or already Active; containers, later sprints and blocked tickets collapse to their own blocks
 
+> **Amended 2026-12-08 by ADR 0474** (amendment 2): Active sorts before New in every sprint; the first row of Pick up next is no longer the do-next - the pick is.
+
 ```mermaid
 flowchart TD
     Q{"what does the morning board answer?"} -->|chosen| A["'what can I pick up now': leaf tickets (no child)
