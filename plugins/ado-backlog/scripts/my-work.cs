@@ -160,6 +160,44 @@ foreach (string project in tickets.Select(t => t.Project).Distinct())
 Sprint? CurrentSprint(string project) => sprints[project].FirstOrDefault(s => s.TimeFrame == "current");
 Sprint? NextSprint(string project) => sprints[project].Where(s => s.TimeFrame == "future").OrderBy(s => s.Start).FirstOrDefault();
 
+// ── 2b) Blocked tickets: when the tag was added, the latest comment (D-016) ──
+var blockInfo = new Dictionary<int, BlockInfo>();
+foreach (var t in tickets.Where(t => Util.HasTag(t.Tags, "Blocked") && !finishedStates.Any(s => Util.Eq(t.State, s))))
+    blockInfo[t.Id] = await ReadBlockInfo(t);
+
+async Task<BlockInfo> ReadBlockInfo(Ticket t)
+{
+    DateOnly? tagAdded = null, commentDate = null;
+    string comment = "", commentBy = "";
+    string project = Uri.EscapeDataString(t.Project);
+    try
+    {
+        using var u = JsonDocument.Parse(await src.AdoGetAsync($"updates-{t.Id}",
+            $"/{project}/_apis/wit/workItems/{t.Id}/updates?api-version={Api}"));
+        foreach (var up in u.RootElement.GetProperty("value").EnumerateArray())
+        {
+            if (!up.TryGetProperty("fields", out var uf) || !uf.TryGetProperty("System.Tags", out var tg)) continue;
+            if (Util.HasTag(Util.Str(tg, "newValue"), "Blocked") && !Util.HasTag(Util.Str(tg, "oldValue"), "Blocked"))
+                tagAdded = uf.TryGetProperty("System.ChangedDate", out var cd) ? Util.DateOnlyOf(cd, "newValue") : null;
+        }
+    }
+    catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { /* no history: no date */ }
+    try
+    {
+        using var c = JsonDocument.Parse(await src.AdoGetAsync($"comments-{t.Id}",
+            $"/{project}/_apis/wit/workItems/{t.Id}/comments?$top=1&order=desc&api-version=7.1-preview.4"));
+        if (c.RootElement.TryGetProperty("comments", out var cs) && cs.ValueKind == JsonValueKind.Array && cs.GetArrayLength() > 0)
+        {
+            var c0 = cs[0];
+            comment = Util.PlainText(Util.Str(c0, "text"));
+            commentDate = Util.DateOnlyOf(c0, "createdDate");
+            commentBy = Util.Str(c0, "createdBy");
+        }
+    }
+    catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { /* no comments */ }
+    return new BlockInfo(tagAdded, comment, commentDate, commentBy);
+}
+
 // ── 3) GitHub: the pull requests that involve me (D-001, D-002) ───────────────
 string me = "";
 var prs = new List<Pr>();
@@ -380,6 +418,10 @@ if (jsonOut)
                 id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
                 title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
                 tag = r.T.Tags, blockers = r.BlockedBy.Select(x => new { x.Id, x.Title, x.State, x.Owner }),
+                tagAdded = blockInfo.GetValueOrDefault(r.T.Id)?.TagAdded?.ToString("yyyy-MM-dd"),
+                comment = blockInfo.GetValueOrDefault(r.T.Id)?.Comment ?? "",
+                commentDate = blockInfo.GetValueOrDefault(r.T.Id)?.CommentDate?.ToString("yyyy-MM-dd"),
+                commentBy = blockInfo.GetValueOrDefault(r.T.Id)?.CommentBy ?? "",
             }),
             later = b.Later.Select(t => t.Id),
             containers = b.Containers.Select(t => t.Id),
@@ -517,13 +559,17 @@ void PrintRows(List<Row> rows)
         string? second = r.Kind switch
         {
             "waiting-for-review" => $"waiting: {Util.Waiting(r.Pr!)} · since {Util.Day(r.Pr!.CreatedAt)}",
-            "blocked" => string.Join(" · ", new[] { r.T.Tags.Length > 0 ? $"tag \"{r.T.Tags}\"" : "" }
+            "blocked" => string.Join(" · ", new[] {
+                    r.T.Tags.Length > 0 ? $"tag \"{r.T.Tags}\"" + (blockInfo.GetValueOrDefault(r.T.Id)?.TagAdded is DateOnly ta ? $" since {Util.Day(ta)}" : "") : "" }
                 .Concat(r.BlockedBy.Select(x => $"after #{x.Id} {x.Title} ({x.Owner}, {x.State})")).Where(s => s.Length > 0)),
             "pick-up" when unblocksAll.TryGetValue(r.T.Id, out var ub) =>
                 "unblocks " + string.Join(" ", ub.OrderBy(x => x).Select(x => "#" + x)),
             _ => null,
         };
         if (second is not null) Console.WriteLine(Dim($"│ {new string(' ', wId)} │ {second}"));
+        if (r.Kind == "blocked" && blockInfo.GetValueOrDefault(r.T.Id) is { Comment.Length: > 0 } bi)
+            Console.WriteLine(Dim($"│ {new string(' ', wId)} │ " + Util.Trunc(
+                $"last comment {(bi.CommentDate is DateOnly cd ? Util.Day(cd) : "")}: {bi.Comment}", 90)));
     }
     Console.WriteLine(Dim(Border("└", "┴", "┘", ws)));
 }
@@ -651,6 +697,7 @@ sealed class GhUnavailableException(string message) : Exception(message);
 
 record Ticket(int Id, string Type, string Title, string State, string Project, int? Priority,
               int? Parent, string Iteration, string Tags, DateOnly? ClosedDate, DateOnly? ResolvedDate, int Rev);
+record BlockInfo(DateOnly? TagAdded, string Comment, DateOnly? CommentDate, string CommentBy);
 record Blocker(int Id, string Title, string State, string Owner);
 record Sprint(string Name, string Path, DateOnly? Start, DateOnly? End, string TimeFrame);
 record Review(string Login, string State, DateTime? At);
@@ -701,6 +748,9 @@ static class Util
 
     public static bool HasTag(string tags, string tag)
         => tags.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Any(x => Eq(x, tag));
+    public static string PlainText(string html)
+        => Regex.Replace(System.Net.WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", " ")), @"\s+", " ").Trim()
+                .Replace(" .", ".").Replace(" ,", ",");
     public static int? Int(JsonElement e, string name)
         => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.Number
            ? el.GetInt32() : null;

@@ -194,7 +194,7 @@ def test_table_names_every_block_and_the_pull_request(board):
     assert "7 open: 2 pick up · 1 waiting for review · 1 blocked · 1 later · 2 containers" in out
     assert "│ PR #72 · review required · waiting: d… │" in out   # the cell fits the line; the next line names both
     assert "waiting: dev-two, lead-one · since 4 Dec" in out
-    assert 'tag "Blocked; Waiting on Lead" · after #460 Release develop to Staging (Lead One, Active)' in out
+    assert 'tag "Blocked; Waiting on Lead" since 4 Dec · after #460 Release develop to Staging (Lead One, Active)' in out
     assert "later sprints: S4: 466" in out
     assert "containers you own: Epic 141 · User Story 196" in out
     assert "resolved, waiting for close: 2 (oldest #143, 29 Oct) · closed this sprint: 405 408 404 402" in out
@@ -400,3 +400,29 @@ def test_a_ticket_that_unblocks_another_wins_a_tie(tmp_path):
     link_after(fixture, 466, 400)
     acme = run(fixture)["projects"][0]
     assert [r["id"] for r in acme["pickUp"]] == [400, 399]
+
+
+def test_a_blocked_row_says_when_it_was_tagged_and_the_last_comment(board):
+    acme = board["projects"][0]
+    row = acme["blocked"][0]
+    assert row["id"] == 406
+    assert row["tagAdded"] == "2026-12-04"
+    assert row["comment"] == "Blocked: Lead One must release develop to Staging (#460)."
+    assert row["commentDate"] == "2026-12-04" and row["commentBy"] == "Me Person"
+    paths = {r["key"]: r["path"] for r in board["requests"]}
+    assert paths["updates-406"] == "/Acme/_apis/wit/workItems/406/updates?api-version=7.1"
+    assert paths["comments-406"] == "/Acme/_apis/wit/workItems/406/comments?$top=1&order=desc&api-version=7.1-preview.4"
+
+
+def test_a_ticket_with_no_recorded_updates_still_prints(tmp_path):
+    # 399 tagged Blocked: no updates-399 / comments-399 fixture files, as a 404 would give
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", set_field(399, "System.Tags", "Blocked"))
+    row = {r["id"]: r for r in run(fixture)["projects"][0]["blocked"]}[399]
+    assert row["tagAdded"] is None and row["comment"] == ""
+
+
+def test_the_table_shows_the_tag_date_and_the_comment(board):
+    out = run(as_json=False)
+    assert "since 4 Dec" in out
+    assert "last comment 4 Dec: Blocked: Lead One must release" in out
+    assert max(len(line) for line in out.splitlines()) < 110
