@@ -159,12 +159,12 @@ sequenceDiagram
     participant H as gh
     participant K as knowledge base
     M->>D: read raw/board.json, fingerprints
-    M->>A: WIQL (ids) + batch of System.Rev
-    A-->>M: revisions
-    M->>A: fields, links, updates, comments only for changed revisions
+    M->>A: WIQL (ids) + the one full ticket batch (with System.Rev)
+    A-->>M: tickets
+    M->>A: updates, comments only for tickets whose revision changed
     M->>H: the three searches
     H-->>M: updatedAt per pull request
-    M->>H: pr view only for changed updatedAt
+    M->>H: pr view only for changed updatedAt, or checks still running
     M->>K: git rev-parse HEAD
     M->>D: board.prev.json, board.json, readings
     M-->>M: print table + "since <time>: …" + "knowledge base: unchanged since <time>" or the changed pages

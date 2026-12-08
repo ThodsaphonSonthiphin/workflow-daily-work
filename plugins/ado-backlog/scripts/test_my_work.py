@@ -6,6 +6,7 @@ auth and no network call happens. --json prints the classified board. --today pi
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -654,42 +655,103 @@ def test_json_out_writes_the_board_while_the_table_prints(tmp_path):
     assert json.loads(target.read_text(encoding="utf-8"))["org"] == "fixture-org"
 
 
+def _blocked_406(board):
+    return next(r for p in board["projects"] for r in p["blocked"] if r["id"] == 406)
+
+
+def _edit(src, name, fn):
+    path = src / name
+    data = json.loads(path.read_text(encoding="utf-8"))
+    fn(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
 def test_a_second_run_reads_only_what_moved_and_says_so(tmp_path):
     root = tmp_path / "temp"
-    run(extra_args=("--full", "--temp-root", str(root)))
+    first = run(extra_args=("--full", "--temp-root", str(root)))
     second = tmp_path / "second"
     shutil.copytree(FIXTURE, second)
-    batch = json.loads((second / "batch-mine.json").read_text(encoding="utf-8"))
-    for wi in batch["value"]:
-        if wi["id"] == 400:
-            wi["fields"].update({"System.State": "Closed", "System.Rev": 6,
-                                 "Microsoft.VSTS.Common.ClosedDate": "2026-12-04T05:00:00Z"})
-    (second / "batch-mine.json").write_text(json.dumps(batch), encoding="utf-8")
-    (second / "batch-rev.json").write_text(json.dumps({"count": len(batch["value"]), "value": [
-        {"id": wi["id"], "fields": {"System.Id": wi["id"], "System.Rev": wi["fields"]["System.Rev"]}}
-        for wi in batch["value"]]}), encoding="utf-8")
-    search = json.loads((second / "gh-search-open.json").read_text(encoding="utf-8"))
-    for p in search:
-        if p["number"] == 69:
-            p["updatedAt"] = "2026-12-04T12:00:00Z"
-    (second / "gh-search-open.json").write_text(json.dumps(search), encoding="utf-8")
+
+    def close_400(batch):
+        for wi in batch["value"]:
+            if wi["id"] == 400:
+                wi["fields"].update({"System.State": "Closed", "System.Rev": 6,
+                                     "Microsoft.VSTS.Common.ClosedDate": "2026-12-04T05:00:00Z"})
+
+    def touch_69(search):
+        for p in search:
+            if p["number"] == 69:
+                p["updatedAt"] = "2026-12-04T12:00:00Z"
+
+    _edit(second, "batch-mine.json", close_400)
+    _edit(second, "gh-search-open.json", touch_69)
 
     b = run(second, extra_args=("--full", "--temp-root", str(root)))
     keys = [r["key"] for r in b["requests"]]
-    assert "batch-rev" in keys
-    assert json.loads(next(r["body"] for r in b["requests"] if r["key"] == "batch-mine"))["ids"] == [400]
+    assert "batch-rev" not in keys and keys.count("batch-mine") == 1
     assert "updates-406" not in keys and "comments-406" not in keys     # 406 did not move
+    assert _blocked_406(b) == _blocked_406(first)                       # the reused Blocked row is the same
     views = sorted(k for k in keys if k.startswith("gh-pr-"))
     assert views == ["gh-pr-acme-shop-69"]                                # only the PR that moved
     assert b["prs"] and {p["number"] for p in b["prs"]} == {72, 69, 63, 71, 62, 13, 68, 64, 60, 48}
     assert "#400 closed" in b["since"]
+    assert [t["id"] for t in b["tickets"]] == [t["id"] for t in first["tickets"]]
     day = root / "my-work" / "fixture-org" / TODAY
     reused = [json.loads(l) for l in (day / "readings.jsonl").read_text(encoding="utf-8").splitlines()]
     assert any(r["key"] == "gh-pr-acme-shop-72" and r["reused"] for r in reused)
+    assert any(r["key"] == "updates-406" and r["reused"] for r in reused)
+
+
+def test_a_ticket_whose_revision_changed_reads_its_updates_and_comments_again(tmp_path):
+    root = tmp_path / "temp"
+    run(extra_args=("--full", "--temp-root", str(root)))
+    second = tmp_path / "second"
+    shutil.copytree(FIXTURE, second)
+
+    def bump_406(batch):
+        for wi in batch["value"]:
+            if wi["id"] == 406:
+                wi["fields"]["System.Rev"] += 1
+
+    _edit(second, "batch-mine.json", bump_406)
+    b = run(second, extra_args=("--full", "--temp-root", str(root)))
+    keys = [r["key"] for r in b["requests"]]
+    assert "updates-406" in keys and "comments-406" in keys
+
+
+def test_a_pull_request_whose_checks_were_running_is_viewed_again(tmp_path):
+    root = tmp_path / "temp"
+    first = tmp_path / "first"
+    shutil.copytree(FIXTURE, first)
+    view = first / "gh-pr-acme-shop-72.json"
+    data = json.loads(view.read_text(encoding="utf-8"))
+    data["statusCheckRollup"] = [{"status": "IN_PROGRESS", "conclusion": ""}]
+    view.write_text(json.dumps(data), encoding="utf-8")
+    run(first, extra_args=("--full", "--temp-root", str(root)))
+    b = run(extra_args=("--full", "--temp-root", str(root)))
+    keys = [r["key"] for r in b["requests"]]
+    assert "gh-pr-acme-shop-72" in keys                      # updatedAt did not change, the checks had not finished
+    assert "gh-pr-acme-shop-69" not in keys                  # finished checks: reused
+
+
+def test_since_names_no_pull_request_change_when_github_was_not_read_in_one_run(tmp_path):
+    root = tmp_path / "temp"
+    down = tmp_path / "down"
+    shutil.copytree(FIXTURE, down)
+    (down / "gh-unavailable.txt").write_text("gh is not installed", encoding="utf-8")
+    first = run(down, extra_args=("--full", "--temp-root", str(root)))
+    assert first["github"]["available"] is False
+    b = run(extra_args=("--full", "--temp-root", str(root)))
+    assert b["github"]["available"] is True
+    text = " ".join(b["since"])
+    assert "GitHub not read at" in text
+    assert "merged" not in text and "Waiting for review" not in text
 
 
 def test_the_since_line_prints_under_the_header(tmp_path):
     root = tmp_path / "temp"
     run(extra_args=("--full", "--temp-root", str(root)))
     out = run(as_json=False, extra_args=("--full", "--temp-root", str(root)), env_extra={})
-    assert "since " in out and "no change" in out
+    lines = out.splitlines()
+    close = next(i for i, l in enumerate(lines) if l.startswith("└"))
+    assert re.fullmatch(r"  since \d\d:\d\d: no change", lines[close + 1])

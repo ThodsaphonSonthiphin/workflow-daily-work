@@ -39,8 +39,8 @@ Decided 2026-12-08 by Pon: "ควรมีไฟล์ผลลัพท์ท�
 
 | source | fingerprint | read again |
 |---|---|---|
-| tracker | `System.Rev` per ticket | always the list (one query); fields, links, comments only for tickets whose revision changed |
-| GitHub | `updatedAt` per pull request | always the searches; `gh pr view` only for pull requests whose `updatedAt` changed |
+| tracker | `System.Rev` per ticket | always the list and the one full ticket batch (one request); the revision decides whether a ticket's updates and comments are read again |
+| GitHub | `updatedAt` per pull request | always the searches; `gh pr view` only for pull requests whose `updatedAt` changed; a pull request whose checks were still running is viewed again |
 | knowledge base | its git commit (no git: newest file time) | only the pages that differ between the recorded commit and the current one |
 
 - The board prints "since <time>: …" from the difference between `board.prev.json` and `board.json`.

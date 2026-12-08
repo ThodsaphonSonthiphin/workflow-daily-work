@@ -120,39 +120,8 @@ var prevPrTimes = new Dictionary<string, string>();
 if (prevBoard is not null && prevBoard.RootElement.TryGetProperty("prs", out var pps))
     foreach (var p in pps.EnumerateArray()) prevPrTimes[Util.Str(p, "url")] = Util.Str(p, "updatedAtTime");
 
-int[] fetchIds = ids;
-var unchanged = new HashSet<int>();
-if (prevBoard is not null)
-{
-    var prevRev = prevBoard.RootElement.GetProperty("tickets").EnumerateArray()
-        .ToDictionary(t => t.GetProperty("id").GetInt32(), t => t.TryGetProperty("rev", out var r) ? r.GetInt32() : -1);
-    int revChunk = 0;
-    foreach (int[] chunk in ids.Chunk(200))
-    {
-        string key = revChunk++ == 0 ? "batch-rev" : $"batch-rev-{revChunk - 1}";
-        using var rd = JsonDocument.Parse(await src.AdoPostAsync(key, $"/_apis/wit/workitemsbatch?api-version={Api}",
-            new { ids = chunk, fields = new[] { "System.Id", "System.Rev" }, errorPolicy = "Omit" }));
-        foreach (var wi in rd.RootElement.GetProperty("value").EnumerateArray())
-        {
-            if (wi.ValueKind != JsonValueKind.Object) continue;
-            int id = wi.GetProperty("id").GetInt32();
-            if (prevRev.TryGetValue(id, out int pr) && pr == (Util.Int(wi.GetProperty("fields"), "System.Rev") ?? -2)
-                && day!.Reused($"ticket-{id}") is not null)
-                unchanged.Add(id);
-        }
-    }
-    foreach (int id in unchanged)
-    {
-        string text = day!.Reused($"ticket-{id}")!;
-        day.Log("ado", $"ticket-{id}", "reused: revision unchanged", text, true);
-        using var td = JsonDocument.Parse(text);
-        tickets.Add(Util.TicketFrom(td.RootElement));
-    }
-    fetchIds = ids.Where(i => !unchanged.Contains(i)).ToArray();
-}
-var fetchSet = new HashSet<int>(fetchIds);
 int chunkNo = 0;
-foreach (int[] chunk in fetchIds.Chunk(200))
+foreach (int[] chunk in ids.Chunk(200))
 {
     string key = chunkNo == 0 ? "batch-mine" : $"batch-mine-{chunkNo}";
     chunkNo++;
@@ -160,15 +129,22 @@ foreach (int[] chunk in fetchIds.Chunk(200))
         new { ids = chunk, fields, errorPolicy = "Omit" }));
     foreach (var wi in doc.RootElement.GetProperty("value").EnumerateArray())
     {
-        if (wi.ValueKind != JsonValueKind.Object || !fetchSet.Contains(wi.GetProperty("id").GetInt32())) continue;
-        tickets.Add(Util.TicketFrom(wi));
+        if (wi.ValueKind != JsonValueKind.Object) continue;
         day?.SaveRaw($"ticket-{wi.GetProperty("id").GetInt32()}", wi.GetRawText());
+        tickets.Add(Util.TicketFrom(wi));
     }
 }
-if (unchanged.Count > 0)   // keep the order of the query
-{
+{   // ADO does not promise the order of a batch: keep the order of the query
     var order = ids.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
     tickets = tickets.OrderBy(t => order.GetValueOrDefault(t.Id, int.MaxValue)).ToList();
+}
+// a ticket whose revision is the one of the board before: its updates and comments are not read again (ADR 0477)
+var unchanged = new HashSet<int>();
+if (prevBoard is not null)
+{
+    var prevRev = prevBoard.RootElement.GetProperty("tickets").EnumerateArray()
+        .ToDictionary(t => t.GetProperty("id").GetInt32(), t => t.TryGetProperty("rev", out var r) ? r.GetInt32() : -1);
+    foreach (var t in tickets) if (prevRev.TryGetValue(t.Id, out int pr) && pr == t.Rev) unchanged.Add(t.Id);
 }
 
 var children = new Dictionary<int, List<int>>();
@@ -313,6 +289,7 @@ try
         string viewKey = $"gh-pr-{Util.Slug(pr.Repo)}-{pr.Number}";
         string iso = pr.UpdatedAtTime?.ToString("o") ?? "";
         string viewText = day is not null && prevPrTimes.GetValueOrDefault(pr.Url) == iso && day.Reused(viewKey) is string vt
+                          && Util.ChecksFinished(vt)
             ? Reuse(viewKey, vt)
             : await src.GhAsync(viewKey, "pr", "view", pr.Url,
                 "--json", "headRefName,body,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state");
@@ -531,16 +508,23 @@ if (prevBoard is not null)
     using var cur = JsonDocument.Parse(JsonSerializer.Serialize(BuildJson(), Util.JsonOptions));
     var (pb, pst) = Util.BlockMap(prevBoard.RootElement);
     var (cb, cst) = Util.BlockMap(cur.RootElement);
+    bool prevGh = Util.GhAvailable(prevBoard.RootElement), curGh = Util.GhAvailable(cur.RootElement);
+    bool bothGh = prevGh && curGh;   // a board that did not read GitHub says nothing about pull requests
     foreach (var (id, state) in cst.OrderBy(k => k.Key))
     {
         if (!pst.TryGetValue(id, out var was)) { since.Add($"#{id} new"); continue; }
         if (!Util.Eq(was, state) && (finishedStates.Any(s => Util.Eq(state, s)) || Util.Eq(state, "Resolved")))
             since.Add($"#{id} {(Util.Eq(state, "Resolved") ? "resolved" : "closed")}");
-        else if (cb.GetValueOrDefault(id) is { Length: > 0 } nb && nb != pb.GetValueOrDefault(id))
+        else if (cb.GetValueOrDefault(id) is { Length: > 0 } nb && nb != pb.GetValueOrDefault(id)
+                 && (bothGh || (nb != "Waiting for review" && pb.GetValueOrDefault(id) != "Waiting for review")))
             since.Add($"#{id} now in {nb}");
     }
     var merged = Util.MergedPrs(prevBoard.RootElement);
-    foreach (int n in Util.MergedPrs(cur.RootElement).Except(merged).OrderBy(n => n)) since.Add($"PR #{n} merged");
+    if (bothGh)
+        foreach (int n in Util.MergedPrs(cur.RootElement).Except(merged).OrderBy(n => n)) since.Add($"PR #{n} merged");
+    else
+        since.Add("GitHub not read at " + DateTimeOffset.Parse(Util.Str((prevGh ? cur : prevBoard).RootElement, "generatedAt"),
+            CultureInfo.InvariantCulture).ToString("HH:mm"));
     sinceTime = DateTimeOffset.Parse(Util.Str(prevBoard.RootElement, "generatedAt"), CultureInfo.InvariantCulture).ToString("HH:mm");
 }
 
@@ -931,6 +915,9 @@ static class Util
         return (block, state);
     }
 
+    public static bool GhAvailable(JsonElement root)
+        => root.TryGetProperty("github", out var g) && g.TryGetProperty("available", out var a) && a.ValueKind == JsonValueKind.True;
+
     public static HashSet<int> MergedPrs(JsonElement root)
         => root.TryGetProperty("prs", out var prs)
             ? prs.EnumerateArray().Where(p => p.TryGetProperty("merged", out var m) && m.ValueKind == JsonValueKind.True
@@ -1081,6 +1068,17 @@ static class Util
         foreach (Match m in AbRef.Matches(p.Title + "\n" + p.Body))
             if (int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n == id) return true;
         return false;
+    }
+
+    // true when no check of a saved `gh pr view` is still pending, queued or in progress
+    public static bool ChecksFinished(string viewText)
+    {
+        using var d = JsonDocument.Parse(viewText);
+        if (!d.RootElement.TryGetProperty("statusCheckRollup", out var sc) || sc.ValueKind != JsonValueKind.Array) return true;
+        return !sc.EnumerateArray().Any(c =>
+            Str(c, "conclusion").Length == 0
+            && (Str(c, "status") is "IN_PROGRESS" or "QUEUED" or "PENDING" or "WAITING" or "REQUESTED"
+                || Str(c, "state") is "PENDING" or "EXPECTED"));
     }
 
     public static bool CheckBad(JsonElement c)
