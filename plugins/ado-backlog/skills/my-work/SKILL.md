@@ -91,12 +91,22 @@ ticket's `rev` from `raw/board.json` and one verdict:
 | `yours` | the Predecessor is the user's own ticket | none; it feeds the pick |
 | `not-marked` | (for a Pick up next ticket) the knowledge base says it waits on someone | add the tag `Blocked` and a comment: who must act, what is needed |
 
+**Two marks (D-022).** A ticket can sit in Blocked for two reasons at once: a `Blocked` tag
+and a Predecessor that is not done. Judge each mark: `verdict` is the tag's, and
+`predecessors` lists every open link with its own verdict (`yours`, `ask-owner` or
+`still-blocked`):
+`{"ticket": 406, "rev": 9, "verdict": "cleared", "predecessors": [{"ticket": 460, "verdict": "ask-owner"}]}`.
+The ticket leaves Blocked only when every mark clears, so never print `cleared` alone for it:
+`#406 tag cleared (release done 8 Dec 09:56Z; drafts d7-d8) · still held by #460 (Lead One, Active, looks done): ask its owner to close it`.
+
 Before showing a draft, open the raw copy behind the wiki page and confirm the words and date.
 
 **The pick (D-014, D-015).** The first rule with a candidate wins:
 
 1. a work deadline due today or tomorrow, or marked urgent;
-2. a pull request waiting on the user's review;
+2. a pull request waiting on the user's review, not a draft (D-023: the board's *waiting on me*
+   also lists a draft the user reviewed that got a push since; write `PR #66 is a draft, not
+   waiting on review` and go on);
 3. the user's pull request with changes requested or failing checks; a ticket whose pull request is merged and that is still open;
 4. Active tickets of any sprint, nearest work deadline first;
 5. New tickets by `Pick-up order:` (else sprint, priority, id); a ticket that unblocks another wins a tie.
@@ -150,7 +160,12 @@ turn until it passes, up to three times (D-021).
   blocked: #406 still blocked as of 2026-12-08 · #483 your move?
   ▶ pick: review PR #57 (rule 2: a teammate waits on you since 3 Dec)
     then: close #394 (rule 3) · #399 (rule 4)
+  held only by marks: #406 - clear its tag (d7, d8), ask Lead One to close #460; then the first Staging sync
 ```
+
+A Blocked ticket whose every mark is `cleared` or `ask-owner` gets the `held only by marks:`
+line, under `then:`, naming what frees it and the work it frees (D-022); the pick rules do not
+change.
 
 Write the same to `board.md` in the day folder.
 

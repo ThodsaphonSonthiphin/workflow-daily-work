@@ -121,6 +121,12 @@ never "improve X"). The user replies which numbers to apply (all / some / none).
       OWNING plugin version in BOTH its own
       `plugins/<plugin>/.claude-plugin/plugin.json` and its entry in the
       repo-root `.claude-plugin/marketplace.json` (keep the two identical).
+      The source is `plugins/<plugin>/skills/<name>/SKILL.md` on `main` (the
+      repo CLAUDE.md, "Conventions"); the root `skills/` and `.agents/skills/`
+      trees (`scripts/generate_skills_tree.py`) and `~/.claude/skills/<name>`
+      are copies. Make the change in a new worktree branched from `main`, never
+      in a checkout that sits on another branch or holds someone else's
+      uncommitted work (D-024).
     - **A personal skill under `~/.claude/skills`**: edit in place — there is
       no plugin manifest or version to bump.
   Either way the edit will not load until the cache is re-synced and Claude Code
@@ -183,6 +189,9 @@ hook is installed, Write/Edit work.
   `[Route F · GOTCHAS.md] <title>` for a global gotcha), applied vs skipped, cited
   sources.
   Short and greppable — not a narrative.
+  Write it in the Route A worktree (a branch from `main`), so it reaches `main`
+  with the change. If the last record sits on a branch `main` lacks
+  (`git branch --contains <commit>`), carry its block over and say so (D-024).
 - Run the commit offer (assisted, never automatic): write files first, then ask
   before staging/committing. Respect workspace git rules — confirm the target
   repo before committing when the path is a non-repo root or one of several
