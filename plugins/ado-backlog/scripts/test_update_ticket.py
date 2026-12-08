@@ -64,6 +64,21 @@ def test_add_tag_and_set_state(tmp_path):
                                          {"op": "add", "path": "/fields/System.State", "value": "Closed"}]
 
 
+def test_dry_run_prints_and_lists_the_planned_patch(tmp_path):
+    ops = [{"ticket": 430, "rev": 4, "op": "add-tag", "tag": "Waiting on Lead"}]
+    code, out, text = run(tmp_path, ops)
+    assert code == 0 and out["mode"] == "dry-run"
+    assert [r["method"] for r in out["requests"]] == ["GET"]
+    patch = next(p for p in out["planned"] if p["method"] == "PATCH")
+    assert patch["url"] == "https://dev.azure.com/fixture-org/_apis/wit/workitems/430?api-version=7.1"
+    expected = [{"op": "test", "path": "/rev", "value": 4},
+                {"op": "add", "path": "/fields/System.Tags", "value": "Blocked; IPS; Waiting on Lead"}]
+    assert json.loads(patch["body"]) == expected
+    assert '"op":"test","path":"/rev"' in text and '"path":"/fields/System.Tags"' in text
+    _, real_out, _ = run(tmp_path, ops, real=True)
+    assert [json.loads(r["body"]) for r in real_out["requests"] if r["method"] == "PATCH"] == [expected]
+
+
 @pytest.mark.parametrize("op", [{"ticket": 430, "rev": 4, "op": "delete"}, {"ticket": 430, "op": "add-tag", "tag": "x"},
                                 {"ticket": 430, "rev": 4, "op": "add-tag"}])
 def test_bad_input_is_refused(tmp_path, op):

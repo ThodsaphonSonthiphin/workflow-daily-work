@@ -141,7 +141,15 @@ foreach (var g in ops.GroupBy(o => o.Ticket))
     if (patch.Count > 1) patches[g.Key] = patch;
 }
 
+var planned = new List<Planned>();
+foreach (var (id, patch) in patches)
+    planned.Add(new Planned("PATCH", $"/_apis/wit/workitems/{id}?api-version=7.1", patch.ToJsonString(), id));
+foreach (var (id, project, text) in comments)
+    planned.Add(new Planned("POST", $"/{Uri.EscapeDataString(project)}/_apis/wit/workItems/{id}/comments?api-version=7.1-preview.4",
+        new JsonObject { ["text"] = text }.ToJsonString(), id));
+
 foreach (var c in changes) Console.Error.WriteLine($"#{c.ticket} {c.op}: \"{c.before}\" -> \"{c.after}\"");
+foreach (var p in planned) Console.Error.WriteLine($"{p.method} {baseUrl}{p.path}\n  {p.body}");
 if (!real)
 {
     Console.Error.WriteLine("DRY RUN - nothing was written. Set AZDO_DRY_RUN=false to write.");
@@ -149,27 +157,16 @@ if (!real)
 }
 
 // 3) write
-foreach (var (id, patch) in patches)
+foreach (var p in planned)
 {
-    string path = $"/_apis/wit/workitems/{id}?api-version=7.1";
-    string body = patch.ToJsonString();
-    requests.Add(new { method = "PATCH", path, body });
-    if (http is not null)
-    {
-        var resp = await http.PatchAsync(baseUrl + path, new StringContent(body, Encoding.UTF8, "application/json-patch+json"));
-        if (!resp.IsSuccessStatusCode) return Fail(3, $"#{id}: PATCH failed ({(int)resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}");
-    }
-}
-foreach (var (id, project, text) in comments)
-{
-    string path = $"/{Uri.EscapeDataString(project)}/_apis/wit/workItems/{id}/comments?api-version=7.1-preview.4";
-    string body = new JsonObject { ["text"] = text }.ToJsonString();
-    requests.Add(new { method = "POST", path, body });
-    if (http is not null)
-    {
-        var resp = await http.PostAsync(baseUrl + path, new StringContent(body, Encoding.UTF8, "application/json"));
-        if (!resp.IsSuccessStatusCode) return Fail(3, $"#{id}: comment failed ({(int)resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}");
-    }
+    requests.Add(new { method = p.method, path = p.path, body = p.body });
+    if (http is null) continue;
+    string url = baseUrl + p.path;
+    var resp = p.method == "PATCH"
+        ? await http.PatchAsync(url, new StringContent(p.body, Encoding.UTF8, "application/json-patch+json"))
+        : await http.PostAsync(url, new StringContent(p.body, Encoding.UTF8, "application/json"));
+    if (!resp.IsSuccessStatusCode)
+        return Fail(3, $"#{p.ticket}: {(p.method == "PATCH" ? "PATCH" : "comment")} failed ({(int)resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}");
 }
 Console.Error.WriteLine("written.");
 return Done("real");
@@ -177,7 +174,7 @@ return Done("real");
 int Done(string mode)
 {
     if (jsonOut)
-        Console.WriteLine(JsonSerializer.Serialize(new { mode, changes, requests },
+        Console.WriteLine(JsonSerializer.Serialize(new { mode, changes, planned = planned.Select(p => new { p.method, url = baseUrl + p.path, p.body }), requests },
             new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     return 0;
 }
@@ -204,4 +201,5 @@ static async Task<string> EntraToken()
 }
 
 record Op(int Ticket, int Rev, string Name, string? Tag, string? Comment, int? Predecessor, string? State);
+record Planned(string method, string path, string body, int ticket);
 record Change(int ticket, string op, string before, string? after);
