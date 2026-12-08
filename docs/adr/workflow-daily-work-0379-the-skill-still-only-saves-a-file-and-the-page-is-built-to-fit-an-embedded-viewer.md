@@ -7,6 +7,8 @@ flowchart TD
     Q -->|rejected| B["Offer to publish after every walkthrough: names one harness's<br/>tool in a skill that must run on Claude Code and Antigravity,<br/>and sends a page that often holds project data to a service<br/>nobody asked to send it to"]
 ```
 
+> **Superseded in part 2026-12-08 by ADR 0479:** the file is no longer saved to the open project's `docs/problem-description/`. It goes to `<temp>/problem-description/` (the system temp folder), is read once and is not kept. There is still no publish step, and the page is still built to fit an embedded viewer.
+
 Publishing a walkthrough is something a person asks for, one walkthrough at a time, in a
 harness that can do it. The skill's contract stays what it was: one self-contained file in
 the open project.

@@ -19,31 +19,32 @@ Generate a self-contained HTML page that explains a technical problem using:
 
 ## Output location — REQUIRED (do this, don't default elsewhere)
 
-The finished `.html` **must** land inside the **project/workspace the user has open in their
-editor**. Identify that project from the workspace the user is working in — **not** from your
-own current working directory, which on some harnesses (e.g. Antigravity) is an agent
-scratch/sandbox dir that is *different* from the user's project. Save it to:
+A walkthrough is read once and not kept (ADR 0479). The finished `.html` goes to the
+**system temp folder**, never into the user's project:
 
-> **`<project-root>/docs/problem-description/<name>.html`** — where `<project-root>` is the
-> user's open project. Create `docs/problem-description/` if missing (`mkdir -p`). `<name>` =
-> `YYYY-MM-DD-<topic>-walkthrough` (sequence, diagram, state-machine) or `<topic>-explained` (tables).
+> **`<temp>/problem-description/<name>.html`** — `<temp>` is the system temp folder
+> (`%TEMP%` on Windows, `$TMPDIR` or `/tmp` elsewhere; `python -c "import tempfile;
+> print(tempfile.gettempdir())"` prints it). Create `problem-description/` if missing
+> (`mkdir -p`). `<name>` = `YYYY-MM-DD-<topic>-walkthrough` (sequence, diagram, state-machine)
+> or `<topic>-explained` (tables).
 
 This is the rule most often dropped on a long read, and the one harnesses get wrong:
-- **Do NOT write it to your agent scratch/sandbox/working directory** (e.g. Antigravity's
-  `~/.gemini/antigravity/brain/<id>/scratch/`). That hides the file from the user.
-- **Do NOT drop it in the project root** or under a generic name like `walkthrough.html`.
-- Resolve `<project-root>` to the **actual open project** (e.g.
-  `C:\Repo2\my-app\docs\problem-description\…`), never a literal `<project-root>` placeholder.
+- **Do NOT write it into the open project** — not `docs/problem-description/`, not the
+  project root, not anywhere a `git status` would show it. Do not commit it and do not
+  offer to.
+- **Do NOT use your harness's own scratch/sandbox directory** (e.g. Antigravity's
+  `~/.gemini/antigravity/brain/<id>/scratch/`) or a generic name like `walkthrough.html`:
+  the system temp folder is the same place on every harness.
+- Resolve `<temp>` to a **real absolute path** (e.g.
+  `C:\Users\<you>\AppData\Local\Temp\problem-description\…`), never a literal `<temp>`.
 
 **Verify-and-move — mandatory final action.** Harnesses often ignore a "save here" instruction
 and write to their own default location anyway. So after writing the file, **get its absolute
-path and check it is inside the open project's `docs/problem-description/`.** If it landed
-anywhere else — a scratch/sandbox/temp dir, the project root, or a generic filename — **move it**
-to `<project-root>/docs/problem-description/<name>.html` now (create the folder first).
-**Exception:** if the user specified an explicit path, honor *that* path and skip the move. The
-skill is **not done** until the file is in the right place; then report its final absolute path.
-(If no project is open, *or* your harness genuinely cannot write into the project, save to the
-session scratchpad, report the absolute path, and tell the user to move it.)
+path and check it is inside `<temp>/problem-description/`.** If it landed anywhere else — the
+project, a scratch/sandbox dir, or a generic filename — **move it** there now (create the folder
+first), so nothing is left in the project. **Exception:** if the user specified an explicit
+path or asked to keep the walkthrough, honor *that* and skip the move. The skill is **not
+done** until the file is in the right place; then report its final absolute path.
 
 ## Architecture — one engine, plug-in mode packs
 
@@ -346,7 +347,7 @@ drawer are inlined by the assembler.
      --mode references/mode-<name>.html --drawer references/term-drilldown.html \
      --uml references/uml-kit.html \
      --title "<the walkthrough's on-screen heading>" \
-     --out <project-root>/docs/problem-description/<name>.html --bootstrap your-bootstrap.js
+     --out <temp>/problem-description/<name>.html --bootstrap your-bootstrap.js
    ```
    Drop `--drawer` if the walkthrough has no drillable terms. Drop `--uml` if no panel
    carries a supporting diagram: the checker fails a kit that nothing uses, and a picture
@@ -365,13 +366,12 @@ and toggle with `show()/hide()`. The engine runs `RENDER_HOOKS` → the mode's
 
 ### Phase 4.5 — Save and report
 
-**Save the artifact INSIDE the open project, in a dedicated folder** (see the Output-location contract near the top). Resolve the project root to a real absolute path, never a placeholder. Save path, in priority order:
+**Save the artifact in the system temp folder, never in the project** (see the Output-location contract near the top; ADR 0479). It is read once and not kept. Resolve `<temp>` to a real absolute path, never a placeholder. Save path, in priority order:
 
-- **The user specified a path** → use it exactly.
-- **A project/workspace is open (the normal case)** → `<project-root>/docs/problem-description/YYYY-MM-DD-<topic>-walkthrough.html` (sequence, diagram or state-machine mode) or `<project-root>/docs/problem-description/<topic>-explained.html` (tables mode), where `<project-root>` is the user's open project/workspace — **not** your agent working/scratch directory, which may differ. **Create `docs/problem-description/` if it does not exist** (`mkdir -p`) so it does not mix with specs, ADRs, and plans in the `docs/` root. **Never** write it to your agent scratch/sandbox directory (e.g. `~/.gemini/antigravity/brain/<id>/scratch/`) when a project is open — that hides the file from the user.
-- **Only when there is genuinely no open project** (a throwaway question with nowhere to put it): use the session scratchpad directory and tell the user the absolute path. Do **not** default to a hard-coded personal path like `c:/Repo2/t/`. This branch is the exception, not the default — if a project is open, the bullet above wins.
+- **The user specified a path, or asked to keep the walkthrough** → use their path exactly.
+- **Otherwise (the normal case)** → `<temp>/problem-description/YYYY-MM-DD-<topic>-walkthrough.html` (sequence, diagram or state-machine mode) or `<temp>/problem-description/<topic>-explained.html` (tables mode). **Create `problem-description/` if it does not exist** (`mkdir -p`). **Never** write it into the open project (no `docs/problem-description/`) or into your agent scratch/sandbox directory, and do not default to a hard-coded personal path like `c:/Repo2/t/`.
 
-**Then run the verify-and-move check (mandatory)** — see the Output-location contract near the top: get the file's absolute path, confirm it is inside `<project-root>/docs/problem-description/`, and if the harness wrote it elsewhere (scratch/sandbox/temp, project root, generic name), move it there before reporting — **unless the user specified an explicit path (bullet 1), in which case honor that path**. The skill is not done until the file is in the right place.
+**Then run the verify-and-move check (mandatory)** — see the Output-location contract near the top: get the file's absolute path, confirm it is inside `<temp>/problem-description/`, and if the harness wrote it elsewhere (the project, scratch/sandbox, generic name), move it there before reporting — **unless bullet 1 applies, in which case honor that path**. The skill is not done until the file is in the right place and nothing of it is left in the project.
 
 Report back:
 - The absolute path of the generated file
