@@ -10,9 +10,13 @@ Stops a tracker create run until the ticket's plan is complete:
     1. the Task table of each ticket exists and every line is complete,
     2. no open or claimed Decision ticket names the ticket,
     3. every item key is named in the table.
+  - a change to an existing ticket goes only through update-ticket.cs: a direct update
+    command is denied, a real update-ticket.cs run answers "ask" and its reason lists the
+    operations of the input file (ADR 0476).
 Any failed check denies with the reason; any error denies too (fail closed,
 ADR 0458). A command that is none of these exits 0 with no output, so the
-normal permission flow runs (the hook never answers "allow").
+normal permission flow runs (the hook never answers "allow"; it answers "ask" only
+for update-ticket.cs).
 
 Standard library only: it runs as `python -I`.
 
@@ -63,6 +67,25 @@ GH_RUN = re.compile(
     + SEGMENT + r"create_github_issues\.py", re.I)
 ADO_INPUT = re.compile(r"create-backlog\.cs[\"']?\s+(?:--\s+)?" + ARG, re.I)
 GH_INPUT = re.compile(r"--input\s+" + ARG)
+
+# ADR 0476: an existing ticket is changed only through update-ticket.cs, and its real run asks the person.
+UPDATE_RUN = re.compile(
+    CMD_START + AT + ENV_PREFIX + LAUNCH_PREFIX + r"dotnet(?:\.exe)?[\"']?\s+run\b"
+    + SEGMENT + r"update-ticket\.cs", re.I)
+DIRECT_UPDATE = [
+    re.compile(CMD_START + AT + r"az(?:\.exe)?\s+boards\s+work-item\s+(?:update|relation\s+(?:add|remove))\b", re.I),
+]
+WORKITEM_ID_URL = re.compile(r"_apis/wit/workitems/\d+(?![\d/])", re.I)
+COMMENTS_URL = re.compile(r"_apis/wit/workitems/\d+/comments", re.I)
+PATCH_METHOD = re.compile(r"(?:-Method|--method|--request|-X)\s*['\"]?patch\b|\.patch\(", re.I)
+POST_METHOD = re.compile(r"(?:-Method|--method|--request|-X)\s*['\"]?post\b|\.post\(|\s(?:-d|--data(?:-raw|-binary)?)\s", re.I)
+UPDATE_DENY = ("Tracker gate (ADR 0476): an existing ticket is changed only through update-ticket.cs "
+               "(ado-backlog), so the person sees the change and says yes first. Run it with "
+               "AZDO_DRY_RUN=true to show the change, then for real once the person said yes.")
+UPDATE_ASK = ("Tracker gate (ADR 0476): update-ticket.cs may write to the tracker. Approve only if you "
+              "said yes to these changes in this conversation.")
+# The input file: the first argument after update-ticket.cs (and an optional --).
+UPDATE_INPUT = re.compile(r"update-ticket\.cs[\"']?\s+(?:--\s+)?" + ARG, re.I)
 # The end of the current shell segment: a separator, or a newline (LF or CRLF) not
 # continued by a backtick.
 SEGMENT_END = re.compile(r"[;&|]|(?<!`)(?<!`\r)\n")
@@ -456,6 +479,46 @@ def deny(reason):
     }}))
 
 
+def update_operations(input_path, cwd):
+    """'<op> #<ticket>' for each operation of update-ticket.cs's input file; [] when the file
+    cannot be read (best effort: the ask then falls back to the fixed text)."""
+    if not input_path:
+        return []
+    try:
+        plan = _load_plan(input_path, cwd or os.getcwd())
+    except (OSError, ValueError):
+        return []
+    ops = plan.get("operations") if isinstance(plan, dict) else None
+    return [f"{o.get('op')} #{o.get('ticket')}" for o in ops if isinstance(o, dict)] if isinstance(ops, list) else []
+
+
+def update_verdict(command, cwd=None):
+    """('deny', reason) for a direct change to an existing ticket, ('ask', reason) for an
+    update-ticket.cs run that may be real (the reason lists its operations), else None."""
+    spans = quiet_spans(command)
+    http = HTTP_CLIENT.search(command)
+    if any(_loud(rx, command, spans) for rx in DIRECT_UPDATE) or (http and (
+            (WORKITEM_ID_URL.search(command) and PATCH_METHOD.search(command))
+            or (COMMENTS_URL.search(command) and POST_METHOD.search(command)))):
+        return ("deny", UPDATE_DENY)
+    for m in _loud(UPDATE_RUN, command, spans):
+        script = m.end() - len("update-ticket.cs")
+        dry = assigned(command, "AZDO_DRY_RUN", before=script)
+        if dry is None or dry.lower() != "true":
+            im = UPDATE_INPUT.match(command, script)
+            ops = update_operations(first_group(im) if im else None, cwd)
+            return ("ask", UPDATE_ASK + (" Operations: " + "; ".join(ops) + "." if ops else ""))
+    return None
+
+
+def decide(decision, reason):
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": decision,
+        "permissionDecisionReason": reason,
+    }}))
+
+
 HOOK_NAME = "tracker-gate.py"
 
 
@@ -537,11 +600,16 @@ def main(argv):
         if not isinstance(payload, dict) or "tool_name" not in payload:
             raise ValueError("the hook got no PreToolUse payload")
         reason = gate(payload, home)
+        verdict = None
+        if not reason and payload.get("tool_name") in ("Bash", "PowerShell"):
+            verdict = update_verdict(payload["tool_input"]["command"], payload.get("cwd") or os.getcwd())
     except Exception as e:  # fail closed (ADR 0458)
-        reason = (f"Tracker gate: the gate script failed ({type(e).__name__}: {e}), "
-                  "so the command is stopped (fail closed, ADR 0458).")
+        reason, verdict = (f"Tracker gate: the gate script failed ({type(e).__name__}: {e}), "
+                           "so the command is stopped (fail closed, ADR 0458)."), None
     if reason:
         deny(reason)
+    elif verdict:
+        decide(*verdict)
     return 0
 
 
