@@ -795,8 +795,8 @@ static class Util
     public static string Day(DateOnly d) => d.ToString("d MMM", CultureInfo.InvariantCulture);
     static readonly string[] SettingNames = ["Knowledge base", "Pick-up order"];
 
-    // CLAUDE.md / AGENTS.md from the current folder up to the project root (the first folder with .git) or the
-    // drive root, then <home>/.claude/CLAUDE.md; for each name the first file that has the line wins.
+    // CLAUDE.md / AGENTS.md from the current folder up through every parent to the drive
+    // root (as the Runbooks: reader does), then <home>/.claude/CLAUDE.md; for each name the first file that has the line wins.
     public static Dictionary<string, string> ReadSettingLines(string cwd, string home)
     {
         var files = new List<string>();
@@ -804,7 +804,6 @@ static class Util
         {
             files.Add(Path.Combine(d.FullName, "CLAUDE.md"));
             files.Add(Path.Combine(d.FullName, "AGENTS.md"));
-            if (Directory.Exists(Path.Combine(d.FullName, ".git")) || File.Exists(Path.Combine(d.FullName, ".git"))) break;
         }
         files.Add(Path.Combine(home, ".claude", "CLAUDE.md"));
         var found = new Dictionary<string, string>();
@@ -813,7 +812,7 @@ static class Util
             string text = File.ReadAllText(f, Encoding.UTF8);
             foreach (string name in SettingNames.Where(n => !found.ContainsKey(n)))
             {
-                var m = Regex.Match(text, @"^[ \t>*-]*" + Regex.Escape(name) + @":[ \t]*(.+?)[ \t]*\r?$", RegexOptions.Multiline);
+                var m = Regex.Match(text, @"^[ \t>*-]*" + Regex.Escape(name) + @":[ \t]*(\S.*?)[ \t]*\r?$", RegexOptions.Multiline);
                 string v = m.Success ? m.Groups[1].Value.Trim('`', ' ') : "";
                 if (v.Length > 0 && !v.StartsWith('<')) found[name] = v;
             }

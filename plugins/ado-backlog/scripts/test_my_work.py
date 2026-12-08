@@ -547,3 +547,45 @@ def test_a_long_pick_up_order_line_is_cut_at_110_columns(tmp_path):
     line = next(l for l in out.splitlines() if "Pick-up order:" in l)
     assert len(line) == 109 and line.endswith("…")
     assert run(claude_home=home)["pickUpOrder"].endswith("then priority")
+
+
+def test_a_blank_line_in_a_crlf_file_does_not_hide_the_real_line(tmp_path):
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    (kb / "a.md").write_text("x", encoding="utf-8")
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "CLAUDE.md").write_bytes(b"Knowledge base:\r\nPick-up order:\r\n")
+    home = _home_with(tmp_path, f"Knowledge base: {kb}\nPick-up order: sprint\n")
+    b = run(claude_home=home, cwd=proj)
+    assert b["knowledgeBase"]["folder"] == str(kb)
+    assert b["pickUpOrder"] == "sprint"
+
+
+def test_a_line_in_a_folder_above_one_with_git_is_found(tmp_path):
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    (kb / "a.md").write_text("x", encoding="utf-8")
+    top = tmp_path / "top"
+    sub = top / "sub"
+    (sub / ".git").mkdir(parents=True)
+    (top / "CLAUDE.md").write_text(f"Knowledge base: {kb}\n", encoding="utf-8")
+    assert run(cwd=sub)["knowledgeBase"]["folder"] == str(kb)
+
+
+def test_a_placeholder_value_is_skipped_for_the_next_file(tmp_path):
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    (kb / "a.md").write_text("x", encoding="utf-8")
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "CLAUDE.md").write_text("Knowledge base: <folder>\n", encoding="utf-8")
+    home = _home_with(tmp_path, f"Knowledge base: {kb}\n")
+    assert run(claude_home=home, cwd=proj)["knowledgeBase"]["folder"] == str(kb)
+
+
+def test_an_empty_knowledge_base_folder_is_reported(tmp_path):
+    kb = tmp_path / "kb"
+    kb.mkdir()
+    home = _home_with(tmp_path, f"Knowledge base: {kb}\n")
+    assert run(claude_home=home)["knowledgeBase"]["unavailable"] == "the folder is empty"
