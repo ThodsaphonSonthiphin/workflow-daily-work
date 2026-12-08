@@ -1,0 +1,136 @@
+"""Tests of the my-work gate Stop hook (ADR 0475)."""
+import json, os, pathlib, subprocess, sys
+import pytest
+
+HOOKS = pathlib.Path(__file__).resolve().parent.parent / "hooks"
+GATE = HOOKS / "my-work-gate.py"
+
+
+def transcript(tmp_path, day=None, run_board=True, name="t.jsonl"):
+    """A turn: the typed prompt, then (run_board) the --full run whose result prints `day folder: <day>`;
+    with day=None the result has no `day folder:` line at all."""
+    lines = [{"type": "user", "uuid": "u1", "message": {"role": "user", "content": "what do I work on?"}}]
+    if run_board:
+        text = "... table ...\n" + (f"  day folder: {day}\n" if day is not None else "")
+        lines.append({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "b1", "name": "PowerShell",
+                      "input": {"command": "$env:UseAppHost='false'; dotnet run my-work.cs -- --full"}}]}})
+        lines.append({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "b1",
+                      "content": [{"type": "text", "text": text}]}]}})
+    p = tmp_path / name
+    p.write_text("\n".join(json.dumps(l) for l in lines), encoding="utf-8")
+    return p
+
+
+def append(t, entry):
+    t.write_text(t.read_text(encoding="utf-8") + "\n" + json.dumps(entry), encoding="utf-8")
+
+
+def run_gate(tmp_path, t):
+    # the state file is named explicitly: TMPDIR / TEMP differences cannot share it between runs
+    env = dict(os.environ, MY_WORK_GATE_STATE=str(tmp_path / "gate-state.json"))
+    payload = {"session_id": "s1", "transcript_path": str(t), "hook_event_name": "Stop", "stop_hook_active": False}
+    p = subprocess.run([sys.executable, "-I", str(GATE)], input=json.dumps(payload).encode(), capture_output=True, env=env)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout) if p.stdout.strip() else None
+
+
+def test_a_turn_without_the_full_board_is_not_checked(tmp_path):
+    assert run_gate(tmp_path, transcript(tmp_path, run_board=False)) is None
+
+
+def test_an_incomplete_record_blocks_the_turn(tmp_path):
+    day = tmp_path / "day"
+    (day / "raw").mkdir(parents=True)
+    (day / "raw" / "board.json").write_text(json.dumps({"projects": [], "tickets": []}), encoding="utf-8")
+    out = run_gate(tmp_path, transcript(tmp_path, day))
+    assert out["decision"] == "block" and "no findings.json" in out["reason"]
+
+
+def test_a_missing_day_folder_line_blocks(tmp_path):
+    # the --full run's result has no `day folder:` line at all
+    out = run_gate(tmp_path, transcript(tmp_path, day=None))
+    assert out["decision"] == "block" and "printed no 'day folder:' line" in out["reason"]
+
+
+def test_a_complete_record_lets_the_turn_end(tmp_path):
+    sys.path.insert(0, str(pathlib.Path(__file__).parent))
+    from test_check_my_work import make_day
+    day = make_day(tmp_path)
+    kb = json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))["knowledgeBase"]["folder"]
+    tr = transcript(tmp_path, day)
+    append(tr, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "r1", "name": "Read",
+                "input": {"file_path": kb + "/wiki/a.md"}}]}})
+    assert run_gate(tmp_path, tr) is None
+
+
+def test_after_three_blocks_the_turn_may_end_with_a_warning(tmp_path):
+    day = tmp_path / "day"
+    (day / "raw").mkdir(parents=True)
+    (day / "raw" / "board.json").write_text("{}", encoding="utf-8")
+    t = transcript(tmp_path, day)
+    assert [run_gate(tmp_path, t)["decision"] for _ in range(3)] == ["block"] * 3
+    out = run_gate(tmp_path, t)
+    assert "decision" not in out and "my-work gate" in out["systemMessage"]
+
+
+def test_stop_hook_feedback_does_not_start_a_new_turn(tmp_path):
+    # Task 1 probe: each block comes back as a user entry with string content and isMeta true.
+    # Read as a typed prompt, it would hide the --full run and reset the three-block count.
+    day = tmp_path / "day"
+    (day / "raw").mkdir(parents=True)
+    (day / "raw" / "board.json").write_text("{}", encoding="utf-8")
+    t = transcript(tmp_path, day)
+    for i in range(3):
+        out = run_gate(tmp_path, t)
+        assert out["decision"] == "block"
+        append(t, {"type": "user", "isMeta": True, "hookText": True, "uuid": f"f{i}",
+                   "message": {"role": "user", "content": "Stop hook feedback:\n" + out["reason"]}})
+    out = run_gate(tmp_path, t)
+    assert "decision" not in out and "my-work gate" in out["systemMessage"]
+
+
+def test_a_crashing_checker_blocks_with_the_exception_named(tmp_path):
+    # a copy of the gate with a stub checker beside it (the folder beside the hook wins): check() raises
+    import shutil
+    hd = tmp_path / "hooks"
+    hd.mkdir()
+    shutil.copyfile(GATE, hd / "my-work-gate.py")
+    real = (pathlib.Path(__file__).parent / "check_my_work.py").read_text(encoding="utf-8")
+    stub = "\n\ndef check(day, transcript=None):\n    raise KeyError('boom')\n"
+    (hd / "check_my_work.py").write_text(real + stub, encoding="utf-8")
+    t = transcript(tmp_path, tmp_path / "day")
+    env = dict(os.environ, MY_WORK_GATE_STATE=str(tmp_path / "gate-state.json"))
+    payload = {"session_id": "s1", "transcript_path": str(t)}
+    p = subprocess.run([sys.executable, "-I", str(hd / "my-work-gate.py")], input=json.dumps(payload).encode(),
+                       capture_output=True, env=env)
+    out = json.loads(p.stdout)
+    assert out["decision"] == "block" and "KeyError" in out["reason"] and "boom" in out["reason"]
+
+
+def test_a_gate_without_its_checker_warns_and_does_not_block(tmp_path):
+    import shutil
+    hd = tmp_path / "lonely" / "hooks"
+    hd.mkdir(parents=True)
+    shutil.copyfile(GATE, hd / "my-work-gate.py")
+    t = transcript(tmp_path, tmp_path / "day")
+    env = dict(os.environ, MY_WORK_GATE_STATE=str(tmp_path / "gate-state.json"))
+    p = subprocess.run([sys.executable, "-I", str(hd / "my-work-gate.py")],
+                       input=json.dumps({"transcript_path": str(t)}).encode(), capture_output=True, env=env)
+    out = json.loads(p.stdout)
+    assert "decision" not in out and "my-work gate failed" in out["systemMessage"]
+
+
+def test_install_adds_one_stop_entry_and_copies_both_files(tmp_path):
+    env = dict(os.environ, USERPROFILE=str(tmp_path), HOME=str(tmp_path))
+    for _ in range(2):
+        subprocess.run([sys.executable, "-I", str(GATE), "--install"], check=True, capture_output=True, env=env)
+    s = json.loads((tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    entries = [e for e in s["hooks"]["Stop"] if any("my-work-gate.py" in h["command"] for h in e["hooks"])]
+    assert len(entries) == 1
+    assert (tmp_path / ".claude" / "hooks" / "my-work-gate.py").exists()
+    assert (tmp_path / ".claude" / "hooks" / "check_my_work.py").exists()
+
+
+def test_plugin_hooks_json_registers_the_gate_on_stop():
+    hooks = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    assert "my-work-gate.py" in hooks["Stop"][0]["hooks"][0]["command"]
