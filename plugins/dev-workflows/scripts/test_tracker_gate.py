@@ -875,3 +875,100 @@ def test_the_hook_reads_the_input_from_the_payload_cwd(tmp_path):
     out = _hook("dotnet run update-ticket.cs -- ops.json", tmp_path)
     assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
     assert "remove-tag #430; add-tag #399" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+# ---- ADR 0476 fix round 1: bypasses found by the reviewer's probe --------------------------
+
+RUN = "dotnet run update-ticket.cs -- ops.json"
+
+
+@pytest.mark.parametrize("cmd", [
+    "$env:AZDO_DRY_RUN='true'; $env:AZDO_DRY_RUN='false'; " + RUN,
+    "$env:AZDO_DRY_RUN='true'; [Environment]::SetEnvironmentVariable('AZDO_DRY_RUN','false'); " + RUN,
+    "$env:AZDO_DRY_RUN='true'; Set-Item Env:AZDO_DRY_RUN 'false'; " + RUN,
+    "$env:AZDO_DRY_RUN='true'; ${env:AZDO_DRY_RUN}='false'; " + RUN,
+    "export AZDO_DRY_RUN=false; AZDO_DRY_RUN=true " + RUN + "; " + RUN,
+    "AZDO_DRY_RUN=true " + RUN + " && " + RUN,
+    "pwsh -c \"$env:AZDO_DRY_RUN='false'; " + RUN + "\"",
+    'powershell -Command "' + RUN + '"',
+    "bash -c 'AZDO_DRY_RUN=false " + RUN + "'",
+    "$env:AZDO_DRY_RUN='false'; & \"C:\\Program Files\\dotnet\\dotnet.exe\" run update-ticket.cs -- ops.json",
+    "dotnet update-ticket.cs -- ops.json",
+    'dotnet run --file "C:\\s\\update-ticket.cs" -- ops.json',
+    'dotnet run "C:\\s\\update-ticket.cs" -- "C:\\w\\ops.json"',
+    'cmd /c "' + RUN + '"',
+    'Write-Host "AZDO_DRY_RUN=true"; ' + RUN,
+    "env AZDO_DRY_RUN=false " + RUN,
+    "Start-Process dotnet -ArgumentList 'run','update-ticket.cs','--','ops.json' -Wait -NoNewWindow",
+    "& " + RUN,
+    "$env:AZDO_DRY_RUN='true'; dotnet run update-ticket.cs -e AZDO_DRY_RUN=false -- ops.json",
+    RUN + "; $env:AZDO_DRY_RUN='true'",
+])
+def test_every_probe_bypass_asks(cmd):
+    assert tg.update_verdict(cmd)[0] == "ask"
+
+
+@pytest.mark.parametrize("cmd", [
+    "AZDO_DRY_RUN=true " + RUN,
+    "$env:AZDO_DRY_RUN='true'; " + RUN,
+    '$env:AZDO_DRY_RUN="true"; ' + RUN,
+    "$env:AZDO_DRY_RUN=true; " + RUN,
+    "export AZDO_DRY_RUN=true; " + RUN,
+])
+def test_the_plain_dry_forms_give_no_decision(cmd):
+    assert tg.update_verdict(cmd) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    '$id=406; Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/_apis/wit/workitems/$($id)?api-version=7.1" -Body $b',
+    'Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/_apis/wit/workitems/${id}?api-version=7.1" -Body $b',
+    '$u = "https://dev.azure.com/o/_apis/wit/workitems/" + $id + "?api-version=7.1"; Invoke-RestMethod -Method Patch -Uri $u -Body $b',
+    'Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/_apis/wit/workitems/$id?api-version=7.1" -Body $b',
+    "$p = @{Method='Patch'; Uri='https://dev.azure.com/o/_apis/wit/workitems/406?api-version=7.1'; Body=$b}; Invoke-RestMethod @p",
+    'Invoke-RestMethod -Method:Patch -Uri "https://dev.azure.com/o/_apis/wit/workitems/406" -Body $b',
+    "az devops invoke --area wit --resource workItems --route-parameters id=406 --http-method PATCH --in-file p.json",
+    'Invoke-RestMethod -Method Post -Uri "https://dev.azure.com/o/_apis/wit/`$batch?api-version=7.1" -Body $b',
+    'Invoke-RestMethod -Method Delete -Uri "https://dev.azure.com/o/p/_apis/wit/workitems/406?api-version=7.1"',
+    "az boards work-item delete --id 406 --yes",
+    'Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/p/_apis/wit/workItems/406/comments/12?api-version=7.1-preview.4" -Body $c',
+    "az.cmd boards work-item update --id 406 --state Closed",
+    "python -c \"import requests; requests.patch('https://dev.azure.com/o/_apis/wit/workitems/406', json=b)\"",
+    'pwsh -c "az boards work-item update --id 406 --state Closed"',
+    'curl --request PATCH "https://dev.azure.com/o/_apis/wit/workitems/406"',
+    'az rest --http-method PATCH --url "https://dev.azure.com/o/_apis/wit/workitems/406"',
+])
+def test_direct_changes_are_denied_whatever_the_spelling(cmd):
+    assert tg.update_verdict(cmd)[0] == "deny"
+
+
+@pytest.mark.parametrize("cmd", [
+    'Invoke-RestMethod -Method Post -Uri "https://dev.azure.com/o/p/_apis/wit/workitemsbatch?api-version=7.1" -Body $b',
+    'Invoke-RestMethod -Method Post -Uri "https://dev.azure.com/o/p/_apis/wit/wiql?api-version=7.1" -Body $q',
+    'Invoke-RestMethod -Uri "https://dev.azure.com/o/p/_apis/wit/workItems/406/comments"; Invoke-RestMethod -Method Post -Uri "https://dev.azure.com/o/p/_apis/wit/wiql?api-version=7.1" -Body $q',
+    'curl -s "https://dev.azure.com/o/p/_apis/wit/workitems/406/comments"; curl -s -d @q.json "https://dev.azure.com/o/p/_apis/wit/wiql"',
+    'Invoke-RestMethod -Uri "https://dev.azure.com/o/_apis/wit/workitems/$id?api-version=7.1"',
+    'Invoke-RestMethod -Uri "https://dev.azure.com/o/_apis/wit/workitems/406"; gh api -X PATCH repos/o/r/pulls/5 -f title=x',
+])
+def test_reads_are_not_denied(cmd):
+    assert tg.update_verdict(cmd) is None
+
+
+def test_the_ask_reason_names_the_file_it_read(tmp_path):
+    _ops_file(tmp_path)
+    _, reason = tg.update_verdict(RUN, str(tmp_path))
+    assert os.path.abspath(str(tmp_path / "ops.json")) in reason
+
+
+@pytest.mark.parametrize("cmd", [
+    "cd sub; " + RUN,
+    "Set-Location sub; " + RUN,
+    "pushd sub && " + RUN,
+    "Set-Content ops.json '{}'; " + RUN,
+    "echo x > ops.json; " + RUN,
+    "Copy-Item other.json ops.json; " + RUN,
+])
+def test_a_folder_change_or_a_write_of_the_file_warns(tmp_path, cmd):
+    _ops_file(tmp_path)
+    verdict, reason = tg.update_verdict(cmd, str(tmp_path))
+    assert verdict == "ask" and "read it before you answer" in reason
+    assert "Operations:" not in reason

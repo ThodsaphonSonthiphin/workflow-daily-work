@@ -28,7 +28,7 @@ Decided 2026-12-08 by Pon: "a" (question 4).
 
 | command | verdict |
 |---|---|
-| `update-ticket.cs` with `AZDO_DRY_RUN=true` set in the command before the run | not checked (writes nothing) |
+| `update-ticket.cs` with `AZDO_DRY_RUN=true` set for the run and not mentioned elsewhere in the command | not checked (writes nothing) |
 | any other `update-ticket.cs` run | `permissionDecision: "ask"`, the reason lists the operations |
 | ADO REST `PATCH` to `_apis/wit/workitems/<id>`, `POST …/comments`, `az boards work-item update`, `az boards work-item relation add/remove` | deny: "change a ticket through update-ticket.cs" |
 | GitHub: `gh issue edit`, `gh issue comment`, `gh issue close` | unchanged in this design (the GitHub twin of the script is later work) |

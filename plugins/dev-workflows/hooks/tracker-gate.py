@@ -69,16 +69,41 @@ ADO_INPUT = re.compile(r"create-backlog\.cs[\"']?\s+(?:--\s+)?" + ARG, re.I)
 GH_INPUT = re.compile(r"--input\s+" + ARG)
 
 # ADR 0476: an existing ticket is changed only through update-ticket.cs, and its real run asks the person.
+UPDATE_NAME = re.compile(r"update-ticket\.cs", re.I)
 UPDATE_RUN = re.compile(
     CMD_START + AT + ENV_PREFIX + LAUNCH_PREFIX + r"dotnet(?:\.exe)?[\"']?\s+run\b"
     + SEGMENT + r"update-ticket\.cs", re.I)
-DIRECT_UPDATE = [
-    re.compile(CMD_START + AT + r"az(?:\.exe)?\s+boards\s+work-item\s+(?:update|relation\s+(?:add|remove))\b", re.I),
-]
-WORKITEM_ID_URL = re.compile(r"_apis/wit/workitems/\d+(?![\d/])", re.I)
+DRY_NAME = re.compile(r"AZDO_DRY_RUN", re.I)
+# The two plain dry forms: the run segment's own prefix, or an earlier top-level segment.
+DRY_PREFIX = re.compile(
+    CMD_START + AT + r"AZDO_DRY_RUN=[\"']?true[\"']?\s+" + ENV_PREFIX + LAUNCH_PREFIX
+    + r"dotnet(?:\.exe)?[\"']?\s+run\b" + SEGMENT + r"update-ticket\.cs", re.I)
+DRY_SEGMENT = re.compile(
+    CMD_START + AT + r"(?:\$env:AZDO_DRY_RUN\s*=\s*[\"']?true[\"']?|export\s+AZDO_DRY_RUN=[\"']?true[\"']?)"
+    r"[ \t]*(?:;|&&|\n)", re.I)
+CHANGE_DIR = re.compile(CMD_START + AT + r"(?:cd|chdir|Set-Location|sl|Push-Location|pushd)\b", re.I)
+_TYPES = (r"(?:Task|Bug|Epic|Feature|User|Product|Issue|Test|Impediment|Risk|Change|Code|Shared|"
+          r"Feedback|Requirement|Review)")
+# a work item path part that is not a create type name (those are the create gate's)
+WORKITEM_URL = re.compile(r"_apis/wit/workitems/(?!`?(?:\$|%24)" + _TYPES + r"\b)", re.I)
+BATCH_URL = re.compile(r"_apis/wit/`?(?:\$|%24)batch", re.I)
 COMMENTS_URL = re.compile(r"_apis/wit/workitems/\d+/comments", re.I)
-PATCH_METHOD = re.compile(r"(?:-Method|--method|--request|-X)\s*['\"]?patch\b|\.patch\(", re.I)
-POST_METHOD = re.compile(r"(?:-Method|--method|--request|-X)\s*['\"]?post\b|\.post\(|\s(?:-d|--data(?:-raw|-binary)?)\s", re.I)
+_VERB = r"['\"]?(?:%s)\b"
+_METHOD_KEY = r"(?:-Method|--method|--request|--http-method|-X|\bMethod)"
+CHANGE_METHOD = re.compile(_METHOD_KEY + r"\s*[:=\s]\s*" + _VERB % "patch|delete"
+                           + r"|\.(?:patch|delete)\(", re.I)
+NONGET_METHOD = re.compile(_METHOD_KEY + r"\s*[:=\s]\s*" + _VERB % "post|put|patch|delete"
+                           + r"|\.(?:post|put|patch|delete)\(|\s(?:-d|--data(?:-raw|-binary)?)\s", re.I)
+POST_METHOD = re.compile(_METHOD_KEY + r"\s*[:=\s]\s*" + _VERB % "post"
+                         + r"|\.post\(|\s(?:-d|--data(?:-raw|-binary)?)\s", re.I)
+URI_VAR = re.compile(r"(?:-Uri|--uri|--url|-Url)[\s:=]+['\"]?(\$\w+)|\bUri\s*=\s*(\$\w+)", re.I)
+DIRECT_UPDATE = [
+    re.compile(CMD_START + AT + r"az(?:\.cmd|\.exe)?\s+boards\s+work-item\s+(?:update|delete|relation\s+(?:add|remove))\b", re.I),
+]
+# the same az commands inside a quoted shell -c / -Command argument
+QUOTED_AZ_UPDATE = re.compile(
+    r"(?:-c|-Command|/c)\s+[\"']\s*az(?:\.cmd|\.exe)?\s+boards\s+work-item\s+(?:update|delete|relation\s+(?:add|remove))\b", re.I)
+DEVOPS_INVOKE = re.compile(r"\baz(?:\.cmd|\.exe)?\s+devops\s+invoke\b", re.I)
 UPDATE_DENY = ("Tracker gate (ADR 0476): an existing ticket is changed only through update-ticket.cs "
                "(ado-backlog), so the person sees the change and says yes first. Run it with "
                "AZDO_DRY_RUN=true to show the change, then for real once the person said yes.")
@@ -486,29 +511,82 @@ def update_operations(input_path, cwd):
         return []
     try:
         plan = _load_plan(input_path, cwd or os.getcwd())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return []
     ops = plan.get("operations") if isinstance(plan, dict) else None
     return [f"{o.get('op')} #{o.get('ticket')}" for o in ops if isinstance(o, dict)] if isinstance(ops, list) else []
 
 
+def _segments(command, spans):
+    """(start, end) of each shell segment: split at ; & | and newlines outside quotes and
+    outside an @{...} hashtable, so a splat's keys stay together."""
+    out, start, depth = [], 0, 0
+    for i, ch in enumerate(command):
+        if any(a <= i < b for a, b in spans):
+            continue
+        if ch == "{" and i and command[i - 1] == "@":
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+        elif ch in ";&|\n" and not depth:
+            out.append((start, i))
+            start = i + 1
+    out.append((start, len(command)))
+    return out
+
+
+def _direct_update(command, spans):
+    segs = [command[a:b] for a, b in _segments(command, spans)]
+    for seg in segs:
+        if COMMENTS_URL.search(seg) and POST_METHOD.search(seg):
+            return True
+        if CHANGE_METHOD.search(seg):
+            if WORKITEM_URL.search(seg):
+                return True
+            for m in URI_VAR.finditer(seg):
+                var = m.group(1) or m.group(2)
+                assign = re.compile(re.escape(var) + r"\s*=")
+                if any(assign.search(o) and WORKITEM_URL.search(o) for o in segs):
+                    return True
+        if BATCH_URL.search(seg) and NONGET_METHOD.search(seg):
+            return True
+        if (DEVOPS_INVOKE.search(seg) and re.search(r"--area\s+wit\b", seg, re.I)
+                and re.search(r"--http-method\s+['\"]?(?!get\b)\w", seg, re.I)):
+            return True
+    return False
+
+
 def update_verdict(command, cwd=None):
-    """('deny', reason) for a direct change to an existing ticket, ('ask', reason) for an
-    update-ticket.cs run that may be real (the reason lists its operations), else None."""
+    """('deny', reason) for a direct change to an existing ticket, ('ask', reason) for any
+    command that runs update-ticket.cs unless it is plainly a dry run (the reason lists its
+    operations), else None. Lean toward asking: a wrong ask costs one prompt."""
     spans = quiet_spans(command)
-    http = HTTP_CLIENT.search(command)
-    if any(_loud(rx, command, spans) for rx in DIRECT_UPDATE) or (http and (
-            (WORKITEM_ID_URL.search(command) and PATCH_METHOD.search(command))
-            or (COMMENTS_URL.search(command) and POST_METHOD.search(command)))):
+    if (any(_loud(rx, command, spans) for rx in DIRECT_UPDATE) or QUOTED_AZ_UPDATE.search(command)
+            or _direct_update(command, spans)):
         return ("deny", UPDATE_DENY)
-    for m in _loud(UPDATE_RUN, command, spans):
-        script = m.end() - len("update-ticket.cs")
-        dry = assigned(command, "AZDO_DRY_RUN", before=script)
-        if dry is None or dry.lower() != "true":
-            im = UPDATE_INPUT.match(command, script)
-            ops = update_operations(first_group(im) if im else None, cwd)
-            return ("ask", UPDATE_ASK + (" Operations: " + "; ".join(ops) + "." if ops else ""))
-    return None
+    if not (UPDATE_NAME.search(command) and re.search(r"\bdotnet\b", command, re.I)):
+        return None
+    if len(UPDATE_NAME.findall(command)) == 1 and len(DRY_NAME.findall(command)) == 1:
+        if _loud(DRY_PREFIX, command, spans):
+            return None
+        name_at = UPDATE_NAME.search(command).start()
+        if _loud(UPDATE_RUN, command, spans) and any(
+                m.end() <= name_at for m in _loud(DRY_SEGMENT, command, spans)):
+            return None
+    im = UPDATE_INPUT.search(command)
+    path = first_group(im) if im else None
+    if path:
+        base = os.path.basename(path.replace("\\", "/"))
+        others = [command[x:y] for x, y in _segments(command, spans)
+                  if not UPDATE_NAME.search(command[x:y])]
+        if _loud(CHANGE_DIR, command, spans) or any(base in o for o in others):
+            return ("ask", UPDATE_ASK + " Warning: the operations file is written or the folder "
+                    "changes in the same command: read it before you answer.")
+    ops = update_operations(path, cwd)
+    if not ops:
+        return ("ask", UPDATE_ASK)
+    full = os.path.abspath(path if os.path.isabs(path) else os.path.join(cwd or os.getcwd(), path))
+    return ("ask", UPDATE_ASK + " Operations: " + "; ".join(ops) + ". Input file read: " + full + ".")
 
 
 def decide(decision, reason):
