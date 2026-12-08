@@ -104,9 +104,8 @@ Before showing a draft, open the raw copy behind the wiki page and confirm the w
 **The pick (D-014, D-015).** The first rule with a candidate wins:
 
 1. a work deadline due today or tomorrow, or marked urgent;
-2. a pull request waiting on the user's review, not a draft (D-023: the board's *waiting on me*
-   also lists a draft the user reviewed that got a push since; write `PR #66 is a draft, not
-   waiting on review` and go on);
+2. a pull request waiting on the user's review, never a draft (D-023: the board lists a draft
+   under *also*, marked `(draft)`, even after a push or a review request);
 3. the user's pull request with changes requested or failing checks; a ticket whose pull request is merged and that is still open;
 4. Active tickets of any sprint, nearest work deadline first;
 5. New tickets by `Pick-up order:` (else sprint, priority, id); a ticket that unblocks another wins a tie.
