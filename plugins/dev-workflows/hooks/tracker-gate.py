@@ -535,9 +535,16 @@ def _segments(command, spans):
     return out
 
 
+# a segment whose command word is git (a commit message may describe the very request the gate
+# denies); quoted text in general is NOT skipped: a quoted -Uri is the normal form of a real call
+GIT_SEGMENT = re.compile(r"\s*(?:\w+=\S*\s+)*[\"']?git(?:\.exe)?[\"']?(?:\s|$)", re.I)
+
+
 def _direct_update(command, spans):
     segs = [command[a:b] for a, b in _segments(command, spans)]
     for seg in segs:
+        if GIT_SEGMENT.match(seg):
+            continue
         if COMMENTS_URL.search(seg) and POST_METHOD.search(seg):
             return True
         if CHANGE_METHOD.search(seg):

@@ -972,3 +972,20 @@ def test_a_folder_change_or_a_write_of_the_file_warns(tmp_path, cmd):
     verdict, reason = tg.update_verdict(cmd, str(tmp_path))
     assert verdict == "ask" and "read it before you answer" in reason
     assert "Operations:" not in reason
+
+
+# ---- final fix wave F8: a git command describing the gate is not a direct update -----------
+
+@pytest.mark.parametrize("cmd", [
+    'git commit -m "fix(dev-workflows): deny -Method Patch to _apis/wit/workitems/ outside update-ticket.cs"',
+    "git add -A; git commit -q -m 'the gate denies Invoke-RestMethod -Method Patch -Uri .../_apis/wit/workitems/406'",
+    'git -C repo commit -m "curl -X PATCH https://dev.azure.com/o/_apis/wit/workitems/406"',
+])
+def test_a_git_command_that_names_a_direct_update_is_not_denied(cmd):
+    assert tg.update_verdict(cmd) is None
+
+
+def test_a_quoted_uri_on_a_direct_update_is_still_denied():
+    cmd = 'Invoke-RestMethod -Method Patch -Uri "https://dev.azure.com/o/p/_apis/wit/workitems/406?api-version=7.1"'
+    assert tg.update_verdict(cmd)[0] == "deny"
+    assert tg.update_verdict('git status; ' + cmd)[0] == "deny"
