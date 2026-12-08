@@ -226,7 +226,7 @@ Installation as the tracker gate (ADR 0459): `plugins/ado-backlog/hooks/hooks.js
   ] }
 ```
 
-Operations: `add-tag`, `remove-tag`, `add-comment`, `remove-predecessor`, `set-state`. Dry run unless `AZDO_DRY_RUN` is the literal `false`; the dry run prints before and after per ticket. The real run reads each ticket's revision first and stops on a difference. `--fixture` and `AZDO_PRINT_PATCH` as `create-backlog.cs` has, for the tests.
+Operations: `add-tag`, `remove-tag`, `add-comment`, `remove-predecessor`, `set-state`. Dry run unless `AZDO_DRY_RUN` is the literal `false`; the dry run prints before and after per ticket. The real run reads each ticket's revision first and stops on a difference. `--fixture` as `create-backlog.cs` has, for the tests; the dry run prints each patch body.
 
 `tracker-gate.py` gains (table in ADR 0476): `ask` on the script's real run; `deny` on a direct update command (REST `PATCH _apis/wit/workitems/<id>`, `POST …/comments`, `az boards work-item update`, `az boards work-item relation add|remove`). The create rules are unchanged.
 

@@ -22,7 +22,7 @@ Decided 2026-12-08 by Pon: "a" (question 4).
 
 ## The rule
 
-- `plugins/ado-backlog/scripts/update-ticket.cs` takes an input file of operations on existing tickets: add or remove a tag, add a comment, remove a Predecessor link, set State. It prints the before and after of each ticket and writes nothing unless `AZDO_DRY_RUN` is the literal `false`, as `create-backlog.cs` does.
+- `plugins/ado-backlog/scripts/update-ticket.cs` takes an input file of operations on existing tickets: add or remove a tag, add a comment, remove a Predecessor link, set State. It prints the before and after of each ticket (the dry run prints each patch body) and writes nothing unless `AZDO_DRY_RUN` is the literal `false`, as `create-backlog.cs` does.
 - Each operation carries the ticket's revision as read when the draft was made. The real run reads the revision again and stops on a difference: the ticket moved, draft again.
 - `tracker-gate.py` (PreToolUse, `Bash|PowerShell`):
 
