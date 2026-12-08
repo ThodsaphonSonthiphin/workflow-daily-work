@@ -426,3 +426,63 @@ def test_git_that_cannot_run_falls_back_to_the_boards_state(day, monkeypatch):
 ])
 def test_is_board_run_needs_dotnet_on_the_script_and_a_whole_full_token(cmd, expected):
     assert cmw.is_board_run({"command": cmd}) is expected
+
+
+# ---- final fix wave (F2, F3, F4, F6) ------------------------------------------------------
+
+SKILL_STEP_1 = ('$env:UseAppHost = "false"; dotnet run --no-cache -p:UseAppHost=false '
+                '"C:/Users/First Last/.claude/plugins/cache/wdw/ado-backlog/0.6.0/scripts/my-work.cs" -- --full')
+
+
+@pytest.mark.parametrize("cmd,expected", [
+    ('dotnet run -p:UseAppHost=false "C:/Users/First Last/x/my-work.cs" -- --full', True),
+    (SKILL_STEP_1, True),
+    ("dotnet run -p:UseAppHost=false 'C:/Users/First Last/x/my-work.cs' -- --full", True),
+    ("dotnet run my-work.cs -- --fixture C:/f --full", False),
+    ("dotnet run plugins/ado-backlog/scripts/my-work.cs -- --fixture examples/my-work-fixture "
+     "--today 2026-12-04 --full --temp-root C:/t", False),
+])
+def test_is_board_run_reads_quoted_paths_colon_options_and_skips_fixture_runs(cmd, expected):
+    assert cmw.is_board_run({"command": cmd}) is expected
+
+
+@pytest.mark.parametrize("template", ["cd {kb}; ls", "git -C {kb}&& git log", "ls {kb}|head", "(ls {kb})",
+                                      "ls {kb}, {kb}2", "ls {kb}>out.txt"])
+def test_a_folder_followed_by_a_shell_separator_counts(day, tmp_path, template):
+    kb = str(kb_of(day))
+    assert _kb_forms_pass(day, tmp_path, "Bash", {"command": template.format(kb=kb)})
+
+
+@pytest.mark.parametrize("tool,cmd", [
+    ("Bash", "echo '{{\"source\": \"kb\", \"key\": \"{kb}/wiki/a.md\"}}' >> '{day}/readings.jsonl'"),
+    ("PowerShell", r"Add-Content -Path '{day}\readings.jsonl' -Value 'read {kb}\wiki\a.md'"),
+])
+def test_a_command_that_writes_readings_jsonl_is_not_a_read(day, tmp_path, tool, cmd):
+    kb = str(kb_of(day))
+    t = _transcript(tmp_path, [BOARD_RUN, (tool, {"command": cmd.format(kb=kb, day=str(day))})])
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))
+
+
+@pytest.mark.skipif(shutil.which("dotnet") is None, reason="needs the .NET 10 SDK")
+def test_a_record_built_from_a_real_full_board_passes(tmp_path):
+    # contract: the fields the checker reads are the fields my-work.cs --full writes
+    sys.path.insert(0, str(HERE))
+    from test_my_work import run
+    root = tmp_path / "temp"
+    run(extra_args=("--full", "--temp-root", str(root)))
+    (day,) = (root / "my-work" / "fixture-org").iterdir()
+    b = json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))
+    revs = {t["id"]: t["rev"] for t in b["tickets"]}
+    pick_up = [r["id"] for p in b["projects"] for r in p["pickUp"]]
+    blocked = [r["id"] for p in b["projects"] for r in p["blocked"]]
+    assert pick_up and blocked and b["knowledgeBase"]["unavailable"]
+    f = {
+        "run": datetime.datetime.now().astimezone().isoformat(), "board": "raw/board.json",
+        "knowledgeBase": {"unavailable": b["knowledgeBase"]["unavailable"]},
+        "items": [],
+        "blocks": [{"ticket": i, "rev": revs[i], "verdict": "still-blocked"} for i in blocked],
+        "pick": {"kind": "ticket", "id": pick_up[0], "rule": 4, "reason": "first in Pick up next"},
+        "drafts": [],
+    }
+    (day / "findings.json").write_text(json.dumps(f), encoding="utf-8")
+    assert cmw.check(str(day)) == []

@@ -1,15 +1,17 @@
 """Tests of the my-work gate Stop hook (ADR 0475)."""
-import json, os, pathlib, subprocess, sys
+import datetime, json, os, pathlib, subprocess, sys, time
 import pytest
 
 HOOKS = pathlib.Path(__file__).resolve().parent.parent / "hooks"
 GATE = HOOKS / "my-work-gate.py"
 
 
-def transcript(tmp_path, day=None, run_board=True, name="t.jsonl"):
+def transcript(tmp_path, day=None, run_board=True, name="t.jsonl", timestamp=None):
     """A turn: the typed prompt, then (run_board) the --full run whose result prints `day folder: <day>`;
     with day=None the result has no `day folder:` line at all."""
     lines = [{"type": "user", "uuid": "u1", "message": {"role": "user", "content": "what do I work on?"}}]
+    if timestamp:
+        lines[0]["timestamp"] = timestamp
     if run_board:
         text = "... table ...\n" + (f"  day folder: {day}\n" if day is not None else "")
         lines.append({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "b1", "name": "PowerShell",
@@ -25,9 +27,12 @@ def append(t, entry):
     t.write_text(t.read_text(encoding="utf-8") + "\n" + json.dumps(entry), encoding="utf-8")
 
 
-def run_gate(tmp_path, t):
+def run_gate(tmp_path, t, temp=None):
     # the state file is named explicitly: TMPDIR / TEMP differences cannot share it between runs
     env = dict(os.environ, MY_WORK_GATE_STATE=str(tmp_path / "gate-state.json"))
+    # the temp folder my-work.cs writes day folders under (the gate's fallback looks there)
+    temp = str(temp or tmp_path / "empty-temp")
+    env.update(TMPDIR=temp, TEMP=temp, TMP=temp)
     payload = {"session_id": "s1", "transcript_path": str(t), "hook_event_name": "Stop", "stop_hook_active": False}
     p = subprocess.run([sys.executable, "-I", str(GATE)], input=json.dumps(payload).encode(), capture_output=True, env=env)
     assert p.returncode == 0, p.stderr
@@ -46,10 +51,47 @@ def test_an_incomplete_record_blocks_the_turn(tmp_path):
     assert out["decision"] == "block" and "no findings.json" in out["reason"]
 
 
-def test_a_missing_day_folder_line_blocks(tmp_path):
-    # the --full run's result has no `day folder:` line at all
+NO_DAY_LINE = ("my-work gate: the --full run printed no day folder line (the board run failed or its output "
+               "was cut); the turn was not checked.")
+
+
+def test_a_missing_day_folder_line_warns_and_does_not_block(tmp_path):
+    # the --full run's result has no `day folder:` line at all, and no board was written in this turn
     out = run_gate(tmp_path, transcript(tmp_path, day=None))
-    assert out["decision"] == "block" and "printed no 'day folder:' line" in out["reason"]
+    assert out == {"systemMessage": NO_DAY_LINE}
+
+
+def _iso(t):
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def test_a_missing_day_folder_line_falls_back_to_todays_board_written_in_this_turn(tmp_path):
+    temp = tmp_path / "temp"
+    today = datetime.date.today().isoformat()
+    day = temp / "my-work" / "fixture-org" / today
+    (day / "raw").mkdir(parents=True)
+    bj = day / "raw" / "board.json"
+    bj.write_text(json.dumps({"projects": [], "tickets": []}), encoding="utf-8")
+    now = time.time()
+    t = transcript(tmp_path, day=None, timestamp=_iso(now - 60))
+    os.utime(bj, (now - 120, now - 120))         # written before the turn: not this turn's board
+    assert run_gate(tmp_path, t, temp) == {"systemMessage": NO_DAY_LINE}
+    os.utime(bj, (now, now))                     # written in this turn: its day folder is checked
+    out = run_gate(tmp_path, t, temp)
+    assert out["decision"] == "block" and "no findings.json" in out["reason"]
+
+
+def test_a_transcript_without_my_work_cs_is_not_read(tmp_path):
+    # fast path: no `my-work.cs` bytes in the transcript, so the checker is not even loaded
+    import shutil
+    hd = tmp_path / "lonely" / "hooks"
+    hd.mkdir(parents=True)
+    shutil.copyfile(GATE, hd / "my-work-gate.py")
+    t = transcript(tmp_path, run_board=False)
+    env = dict(os.environ, MY_WORK_GATE_STATE=str(tmp_path / "gate-state.json"))
+    p = subprocess.run([sys.executable, "-I", str(hd / "my-work-gate.py")],
+                       input=json.dumps({"transcript_path": str(t)}).encode(), capture_output=True, env=env)
+    assert p.returncode == 0 and p.stdout.strip() == b""
 
 
 def test_a_complete_record_lets_the_turn_end(tmp_path):

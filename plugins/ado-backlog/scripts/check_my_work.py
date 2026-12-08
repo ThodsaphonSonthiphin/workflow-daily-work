@@ -117,16 +117,20 @@ def tool_uses(entries):
 
 
 # `dotnet [run] [options] <path>my-work.cs`: my-work.cs is the script argument of dotnet
-# (a quoted path or a dotnet.exe path is fine); a grep or git log that only names the file is not a run
-_DOTNET_RUN = re.compile(r"""(?<![\w-])dotnet(?:\.exe)?["']?\s+(?:run\s+)?(?:--?[\w-]+(?:[ =]\S+)?\s+)*"""
-                         r"""["']?\S*my-work\.cs["']?(?=\s|$)""")
+# (a quoted path - spaces allowed inside the quotes - or a dotnet.exe path is fine; an option may hold
+# a colon, as -p:UseAppHost=false); a grep or git log that only names the file is not a run
+_DOTNET_RUN = re.compile(r"""(?<![\w-])dotnet(?:\.exe)?["']?\s+(?:run\s+)?(?:--?[\w:.-]+(?:[ =]\S+)?\s+)*"""
+                         r"""(?:"[^"]*my-work\.cs"|'[^']*my-work\.cs'|["']?\S*my-work\.cs["']?)(?=\s|$)""")
 _FULL = re.compile(r"(?<![\w-])--full(?![\w-])")
+_FIXTURE = re.compile(r"(?<![\w-])--fixture(?![\w-])")
 
 
 def is_board_run(tool_input):
-    """True for a dotnet run of my-work.cs with --full as a whole token, in one command segment."""
+    """True for a dotnet run of my-work.cs with --full as a whole token, in one command segment.
+    A run on --fixture (a dev session testing my-work.cs) is not a board run."""
     cmd = str((tool_input or {}).get("command", ""))
-    return any(_DOTNET_RUN.search(seg) and _FULL.search(seg) for seg in re.split(r"[;&|\n]+", cmd))
+    return any(_DOTNET_RUN.search(seg) and _FULL.search(seg) and not _FIXTURE.search(seg)
+               for seg in re.split(r"[;&|\n]+", cmd))
 
 
 # the fields of a tool use that can be a read of the knowledge base; a Write or Edit never counts
@@ -177,6 +181,9 @@ def folder_forms(folder):
     return {_norm(f).rstrip("/") for f in forms if f}
 
 
+_AFTER = "/\"'`;)|,>&"     # a path ends at a separator, a quote or a shell separator (or a space)
+
+
 def names_folder(text, forms):
     """True when text holds one of the folder forms with a path boundary on both sides."""
     t = _norm(text)
@@ -184,13 +191,16 @@ def names_folder(text, forms):
         for m in re.finditer(re.escape(f), t):
             before = t[m.start() - 1] if m.start() else ""
             after = t[m.end()] if m.end() < len(t) else ""
-            if (not before or not re.match(r"[\w.\-]", before)) and (not after or after == "/" or after in "\"'`" or after.isspace()):
+            if (not before or not re.match(r"[\w.\-]", before)) and (not after or after in _AFTER or after.isspace()):
                 return True
     return False
 
 
 def reads_folder(tool_input_name, tool_input, forms):
-    """True when this tool use is a read-type use whose read fields name the folder."""
+    """True when this tool use is a read-type use whose read fields name the folder. A shell
+    command that names readings.jsonl is never a read: the agent can write that file itself."""
+    if tool_input_name in ("Bash", "PowerShell") and "readings.jsonl" in str(tool_input.get("command", "")).lower():
+        return False
     fields = READ_FIELDS.get(tool_input_name)
     return bool(fields) and any(names_folder(tool_input.get(k, ""), forms)
                                 for k in fields if isinstance(tool_input.get(k, ""), str))

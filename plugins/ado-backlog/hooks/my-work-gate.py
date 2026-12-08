@@ -5,7 +5,10 @@ my-work-gate.py - ado-backlog Stop hook (ADR 0475).
 On a turn that ran `my-work.cs --full`, the turn may end only when the check record
 (findings.json in the day folder the run printed) passes check_my_work.py. A failed check
 answers {"decision": "block", "reason": ...}; after three blocks in one turn it lets the turn
-end with a warning (D-021). A turn with no --full run is not checked.
+end with a warning (D-021). A turn with no --full run is not checked; a transcript without the
+bytes `my-work.cs` is not even parsed. A --full run that printed no `day folder:` line is checked
+against today's board.json written in this turn under the temp folder; with none, it warns and
+does not block.
 
 The transcript is read by check_my_work's parser (one parser for the checker and the gate).
 Without check_my_work.py beside the hook or in ../scripts the gate cannot read the turn: it
@@ -20,6 +23,8 @@ Standard library only: it runs as `python -I`.
 Environment: MY_WORK_GATE_STATE names the block-count file (tests); default
 <temp>/my-work/gate-state.json.
 """
+import datetime
+import glob
 import json
 import os
 import re
@@ -33,6 +38,8 @@ HOOK_NAME = "my-work-gate.py"
 CHECKER = "check_my_work.py"
 MAX_BLOCKS = 3
 DAY = 24 * 3600
+NO_DAY_LINE = ("my-work gate: the --full run printed no day folder line (the board run failed or its output "
+               "was cut); the turn was not checked.")
 DAY_LINE = re.compile(r"day folder: ([^\r\n]+)")
 DAY_FIELD = re.compile(r'"dayFolder":\s*"((?:[^"\\]|\\.)*)"')
 
@@ -108,18 +115,42 @@ def bump(session, marker):
     return n
 
 
+def board_of_this_turn(cmw, first):
+    """The day folder of the newest <temp>/my-work/*/<today>/raw/board.json written after the
+    turn's first entry (the temp folder my-work.cs writes under by default); None when there is
+    none or the entry has no time."""
+    since = cmw._time(first.get("timestamp"))
+    if since is None or since.tzinfo is None:
+        return None
+    today = datetime.date.today().isoformat()
+    found = []
+    for bj in glob.glob(os.path.join(tempfile.gettempdir(), "my-work", "*", today, "raw", "board.json")):
+        try:
+            m = os.path.getmtime(bj)
+        except OSError:
+            continue
+        if m > since.timestamp():
+            found.append((m, os.path.dirname(os.path.dirname(bj))))
+    return max(found)[1] if found else None
+
+
 def gate(payload):
     transcript = payload.get("transcript_path")
     if not transcript or not os.path.exists(transcript):
         return None
+    with open(transcript, "rb") as fh:  # fast path: no my-work.cs anywhere, no board run to check
+        if b"my-work.cs" not in fh.read():
+            return None
     cmw = load_checker()      # missing: main() turns the error into a warning, never a block
     turn, first = cmw.this_turn(cmw.read_entries(transcript))
     ran, day = full_run(cmw, turn)
     if not ran:
         return None
+    day = day or board_of_this_turn(cmw, first)
+    if not day:     # AZDO_ORG unset, an expired token, no ticket, or the output was cut: warn only
+        return {"systemMessage": NO_DAY_LINE}
     try:
-        problems = (["the my-work.cs --full run printed no 'day folder:' line"] if not day
-                    else cmw.check(day, transcript))
+        problems = cmw.check(day, transcript)
     except Exception as e:  # a broken checker counts as a failed check
         problems = [f"the check could not run ({type(e).__name__}: {e})"]
     if not problems:
