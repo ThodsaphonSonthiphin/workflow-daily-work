@@ -113,8 +113,46 @@ string[] fields =
     "Microsoft.VSTS.Common.ClosedDate", "Microsoft.VSTS.Common.ResolvedDate", "System.Rev",
 ];
 var tickets = new List<Ticket>();
+// the board of the run before, same day: a ticket whose revision did not move is not read again (ADR 0477)
+JsonDocument? prevBoard = null;
+if (day is not null && day.Reused("board") is string prevText) prevBoard = JsonDocument.Parse(prevText);
+var prevPrTimes = new Dictionary<string, string>();
+if (prevBoard is not null && prevBoard.RootElement.TryGetProperty("prs", out var pps))
+    foreach (var p in pps.EnumerateArray()) prevPrTimes[Util.Str(p, "url")] = Util.Str(p, "updatedAtTime");
+
+int[] fetchIds = ids;
+var unchanged = new HashSet<int>();
+if (prevBoard is not null)
+{
+    var prevRev = prevBoard.RootElement.GetProperty("tickets").EnumerateArray()
+        .ToDictionary(t => t.GetProperty("id").GetInt32(), t => t.TryGetProperty("rev", out var r) ? r.GetInt32() : -1);
+    int revChunk = 0;
+    foreach (int[] chunk in ids.Chunk(200))
+    {
+        string key = revChunk++ == 0 ? "batch-rev" : $"batch-rev-{revChunk - 1}";
+        using var rd = JsonDocument.Parse(await src.AdoPostAsync(key, $"/_apis/wit/workitemsbatch?api-version={Api}",
+            new { ids = chunk, fields = new[] { "System.Id", "System.Rev" }, errorPolicy = "Omit" }));
+        foreach (var wi in rd.RootElement.GetProperty("value").EnumerateArray())
+        {
+            if (wi.ValueKind != JsonValueKind.Object) continue;
+            int id = wi.GetProperty("id").GetInt32();
+            if (prevRev.TryGetValue(id, out int pr) && pr == (Util.Int(wi.GetProperty("fields"), "System.Rev") ?? -2)
+                && day!.Reused($"ticket-{id}") is not null)
+                unchanged.Add(id);
+        }
+    }
+    foreach (int id in unchanged)
+    {
+        string text = day!.Reused($"ticket-{id}")!;
+        day.Log("ado", $"ticket-{id}", "reused: revision unchanged", text, true);
+        using var td = JsonDocument.Parse(text);
+        tickets.Add(Util.TicketFrom(td.RootElement));
+    }
+    fetchIds = ids.Where(i => !unchanged.Contains(i)).ToArray();
+}
+var fetchSet = new HashSet<int>(fetchIds);
 int chunkNo = 0;
-foreach (int[] chunk in ids.Chunk(200))
+foreach (int[] chunk in fetchIds.Chunk(200))
 {
     string key = chunkNo == 0 ? "batch-mine" : $"batch-mine-{chunkNo}";
     chunkNo++;
@@ -122,17 +160,15 @@ foreach (int[] chunk in ids.Chunk(200))
         new { ids = chunk, fields, errorPolicy = "Omit" }));
     foreach (var wi in doc.RootElement.GetProperty("value").EnumerateArray())
     {
-        if (wi.ValueKind != JsonValueKind.Object) continue;
-        var f = wi.GetProperty("fields");
+        if (wi.ValueKind != JsonValueKind.Object || !fetchSet.Contains(wi.GetProperty("id").GetInt32())) continue;
+        tickets.Add(Util.TicketFrom(wi));
         day?.SaveRaw($"ticket-{wi.GetProperty("id").GetInt32()}", wi.GetRawText());
-        tickets.Add(new Ticket(
-            wi.GetProperty("id").GetInt32(),
-            Util.Str(f, "System.WorkItemType"), Util.Str(f, "System.Title"), Util.Str(f, "System.State"),
-            Util.Str(f, "System.TeamProject"), Util.Int(f, "Microsoft.VSTS.Common.Priority"),
-            Util.Int(f, "System.Parent"), Util.Str(f, "System.IterationPath"), Util.Str(f, "System.Tags"),
-            Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ClosedDate"), Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ResolvedDate"),
-            Util.Int(f, "System.Rev") ?? 0));
     }
+}
+if (unchanged.Count > 0)   // keep the order of the query
+{
+    var order = ids.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+    tickets = tickets.OrderBy(t => order.GetValueOrDefault(t.Id, int.MaxValue)).ToList();
 }
 
 var children = new Dictionary<int, List<int>>();
@@ -197,15 +233,23 @@ var blockInfo = new Dictionary<int, BlockInfo>();
 foreach (var t in tickets.Where(t => Util.HasTag(t.Tags, "Blocked") && !finishedStates.Any(s => Util.Eq(t.State, s))))
     blockInfo[t.Id] = await ReadBlockInfo(t);
 
+async Task<string> AdoGetOrReuse(string key, string path, bool canReuse)
+{
+    if (canReuse && day?.Reused(key) is string t) { day.Log("ado", key, "reused: " + path, t, true); return t; }
+    return await src.AdoGetAsync(key, path);
+}
+
 async Task<BlockInfo> ReadBlockInfo(Ticket t)
 {
+    // a ticket whose revision did not move, with both reads kept: nothing to ask again
+    bool canReuse = unchanged.Contains(t.Id) && day?.Reused($"updates-{t.Id}") is not null && day.Reused($"comments-{t.Id}") is not null;
     DateOnly? tagAdded = null, commentDate = null;
     string comment = "", commentBy = "";
     string project = Uri.EscapeDataString(t.Project);
     try
     {
-        using var u = JsonDocument.Parse(await src.AdoGetAsync($"updates-{t.Id}",
-            $"/{project}/_apis/wit/workItems/{t.Id}/updates?api-version={Api}"));
+        using var u = JsonDocument.Parse(await AdoGetOrReuse($"updates-{t.Id}",
+            $"/{project}/_apis/wit/workItems/{t.Id}/updates?api-version={Api}", canReuse));
         foreach (var up in u.RootElement.GetProperty("value").EnumerateArray())
         {
             if (!up.TryGetProperty("fields", out var uf) || !uf.TryGetProperty("System.Tags", out var tg)) continue;
@@ -216,8 +260,8 @@ async Task<BlockInfo> ReadBlockInfo(Ticket t)
     catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { /* no history: no date */ }
     try
     {
-        using var c = JsonDocument.Parse(await src.AdoGetAsync($"comments-{t.Id}",
-            $"/{project}/_apis/wit/workItems/{t.Id}/comments?$top=1&order=desc&api-version=7.1-preview.4"));
+        using var c = JsonDocument.Parse(await AdoGetOrReuse($"comments-{t.Id}",
+            $"/{project}/_apis/wit/workItems/{t.Id}/comments?$top=1&order=desc&api-version=7.1-preview.4", canReuse));
         if (c.RootElement.TryGetProperty("comments", out var cs) && cs.ValueKind == JsonValueKind.Array && cs.GetArrayLength() > 0)
         {
             var c0 = cs[0];
@@ -259,15 +303,20 @@ try
                 Util.Str(p.GetProperty("author"), "login"), Util.Str(p, "title"),
                 p.TryGetProperty("isDraft", out var d) && d.ValueKind == JsonValueKind.True,
                 Util.Str(p, "state"), Util.DateOnlyOf(p, "createdAt") ?? today, Util.DateOnlyOf(p, "updatedAt") ?? today,
-                Util.DateOnlyOf(p, "closedAt"), Merged: key == "gh-search-merged"));
+                Util.DateOnlyOf(p, "closedAt"), Merged: key == "gh-search-merged") { UpdatedAtTime = Util.DateTimeOf(p, "updatedAt") });
         }
     }
     for (int i = 0; i < prs.Count; i++)
     {
         var pr = prs[i];
         if (!pr.Merged && pr.UpdatedAt < staleBefore) { prs[i] = pr with { Stale = true }; continue; }
-        using var doc = JsonDocument.Parse(await src.GhAsync($"gh-pr-{Util.Slug(pr.Repo)}-{pr.Number}", "pr", "view", pr.Url,
-            "--json", "headRefName,body,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state"));
+        string viewKey = $"gh-pr-{Util.Slug(pr.Repo)}-{pr.Number}";
+        string iso = pr.UpdatedAtTime?.ToString("o") ?? "";
+        string viewText = day is not null && prevPrTimes.GetValueOrDefault(pr.Url) == iso && day.Reused(viewKey) is string vt
+            ? Reuse(viewKey, vt)
+            : await src.GhAsync(viewKey, "pr", "view", pr.Url,
+                "--json", "headRefName,body,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state");
+        using var doc = JsonDocument.Parse(viewText);
         var r = doc.RootElement;
         var reviews = r.TryGetProperty("latestReviews", out var lr) && lr.ValueKind == JsonValueKind.Array
             ? lr.EnumerateArray().Select(x => new Review(Util.Str(x.GetProperty("author"), "login"), Util.Str(x, "state"), Util.DateTimeOf(x, "submittedAt"))).ToArray()
@@ -290,6 +339,8 @@ try
     }
 }
 catch (GhUnavailableException e) { ghProblem = e.Message; prs.Clear(); }
+
+string Reuse(string key, string text) { day!.Log("github", key, "reused: updatedAt unchanged", text, true); return text; }
 
 // ── 4) ticket ↔ pull request (D-004) ──────────────────────────────────────────
 var matches = new Dictionary<int, Pr>();
@@ -386,11 +437,15 @@ object RowJson(Row r) => new
     unblocks = (IEnumerable<int>?)unblocksAll.GetValueOrDefault(r.T.Id)?.OrderBy(x => x) ?? Array.Empty<int>(),
 };
 
+var since = new List<string>();      // "#400 closed", "PR #57 merged", ...; [] on a first run
+string sinceTime = "";               // HH:mm of the run before
+
 object BuildJson() => new
 {
         org,
         generatedAt = DateTimeOffset.Now.ToString("o"),
         dayFolder = full ? dayDir : null,
+        since,
         date = today.ToString("yyyy-MM-dd"),
         tickets = tickets.Select(t => new
         {
@@ -412,6 +467,7 @@ object BuildJson() => new
             p.Repo, p.Number, p.Url, p.Author, p.Title, p.Draft, p.State, p.Merged, p.Stale, p.Detailed, p.Branch,
             p.ReviewDecision, p.Requested, p.ChecksBad,
             createdAt = p.CreatedAt.ToString("yyyy-MM-dd"), updatedAt = p.UpdatedAt.ToString("yyyy-MM-dd"),
+            updatedAtTime = p.UpdatedAtTime?.ToString("o"),
             mergedAt = (p.MergedAt ?? p.ClosedAt)?.ToString("yyyy-MM-dd"),
             lastCommit = p.LastCommit?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
             reviews = p.Reviews.Select(r => new { r.Login, r.State, at = r.At?.ToString("yyyy-MM-ddTHH:mm:ssZ") }),
@@ -470,6 +526,24 @@ object BuildJson() => new
         requests = src.Requests.Select(r => new { r.Key, path = r.Path, body = r.Body }),
 };
 
+if (prevBoard is not null)
+{
+    using var cur = JsonDocument.Parse(JsonSerializer.Serialize(BuildJson(), Util.JsonOptions));
+    var (pb, pst) = Util.BlockMap(prevBoard.RootElement);
+    var (cb, cst) = Util.BlockMap(cur.RootElement);
+    foreach (var (id, state) in cst.OrderBy(k => k.Key))
+    {
+        if (!pst.TryGetValue(id, out var was)) { since.Add($"#{id} new"); continue; }
+        if (!Util.Eq(was, state) && (finishedStates.Any(s => Util.Eq(state, s)) || Util.Eq(state, "Resolved")))
+            since.Add($"#{id} {(Util.Eq(state, "Resolved") ? "resolved" : "closed")}");
+        else if (cb.GetValueOrDefault(id) is { Length: > 0 } nb && nb != pb.GetValueOrDefault(id))
+            since.Add($"#{id} now in {nb}");
+    }
+    var merged = Util.MergedPrs(prevBoard.RootElement);
+    foreach (int n in Util.MergedPrs(cur.RootElement).Except(merged).OrderBy(n => n)) since.Add($"PR #{n} merged");
+    sinceTime = DateTimeOffset.Parse(Util.Str(prevBoard.RootElement, "generatedAt"), CultureInfo.InvariantCulture).ToString("HH:mm");
+}
+
 string boardJson = JsonSerializer.Serialize(BuildJson(), Util.JsonOptions);
 if (full)
 {
@@ -488,6 +562,8 @@ Console.WriteLine();
 Console.WriteLine(Paint("1;36", "┌" + new string('─', hw) + "┐"));
 Console.WriteLine(Paint("1;36", "│") + Bold(ttl) + new string(' ', hw - ttl.Length - dt.Length) + Dim(dt) + Paint("1;36", "│"));
 Console.WriteLine(Paint("1;36", "└" + new string('─', hw) + "┘"));
+if (prevBoard is not null)
+    Console.WriteLine(Dim(Util.Trunc($"  since {sinceTime}: " + (since.Count == 0 ? "no change" : string.Join(" · ", since)), 109)));   // D-008
 if (ghProblem is not null) Console.WriteLine(Paint("33", $"  GitHub: unavailable ({ghProblem})"));
 if (kb.Folder is not null)
     Console.WriteLine(kb.Unavailable is not null
@@ -815,6 +891,7 @@ record Pr(string Repo, int Number, string Url, string Author, string Title, bool
     public DateTime? LastCommit { get; init; }
     public bool ChecksBad { get; init; }
     public DateOnly? MergedAt { get; init; }
+    public DateTime? UpdatedAtTime { get; init; }
 }
 record Row(Ticket T, Pr? Pr, string Kind, List<Blocker> BlockedBy);
 record ProjectBoard(string Name, Sprint? Current, Sprint? Next, List<Row> PickUp, List<Row> Waiting, List<Row> Blocked,
@@ -825,6 +902,42 @@ record Kb(string? Folder, string? Commit, DateOnly? LastChange, int? WorkingDays
 
 static class Util
 {
+    public static Ticket TicketFrom(JsonElement wi)
+    {
+        var f = wi.GetProperty("fields");
+        return new Ticket(
+            wi.GetProperty("id").GetInt32(),
+            Str(f, "System.WorkItemType"), Str(f, "System.Title"), Str(f, "System.State"),
+            Str(f, "System.TeamProject"), Int(f, "Microsoft.VSTS.Common.Priority"),
+            Int(f, "System.Parent"), Str(f, "System.IterationPath"), Str(f, "System.Tags"),
+            DateOnlyOf(f, "Microsoft.VSTS.Common.ClosedDate"), DateOnlyOf(f, "Microsoft.VSTS.Common.ResolvedDate"),
+            Int(f, "System.Rev") ?? 0);
+    }
+
+    // id -> the board block it is in ("Pick up next", "Waiting for review", "Blocked", "Later", "Containers", "" when finished),
+    // id -> State.
+    public static (Dictionary<int, string>, Dictionary<int, string>) BlockMap(JsonElement root)
+    {
+        var block = new Dictionary<int, string>();
+        var state = root.GetProperty("tickets").EnumerateArray().ToDictionary(t => t.GetProperty("id").GetInt32(), t => Str(t, "state"));
+        foreach (var p in root.GetProperty("projects").EnumerateArray())
+            foreach (var (prop, name) in new[] { ("pickUp", "Pick up next"), ("waitingForReview", "Waiting for review"), ("blocked", "Blocked") })
+                foreach (var r in p.GetProperty(prop).EnumerateArray()) block[r.GetProperty("id").GetInt32()] = name;
+        foreach (var p in root.GetProperty("projects").EnumerateArray())
+        {
+            foreach (var id in p.GetProperty("later").EnumerateArray()) block[id.GetInt32()] = "Later";
+            foreach (var id in p.GetProperty("containers").EnumerateArray()) block[id.GetInt32()] = "Containers";
+        }
+        return (block, state);
+    }
+
+    public static HashSet<int> MergedPrs(JsonElement root)
+        => root.TryGetProperty("prs", out var prs)
+            ? prs.EnumerateArray().Where(p => p.TryGetProperty("merged", out var m) && m.ValueKind == JsonValueKind.True
+                                              || Str(p, "mergedAt").Length > 0 && Str(p, "state") != "OPEN" && Str(p, "state") != "open")
+                 .Select(p => p.GetProperty("number").GetInt32()).ToHashSet()
+            : [];
+
     static readonly Regex AbRef = new(@"AB#(\d+)", RegexOptions.Compiled);
     static readonly Regex TitlePrefix = new(@"^\[Sprint [\d.]+\]\s*(?:[A-Za-z][A-Za-z ]*?\s*\(AB#\d+\):\s*)?", RegexOptions.Compiled);
     static readonly Regex SprintName = new(@"^Sprint (\d+)$", RegexOptions.Compiled);

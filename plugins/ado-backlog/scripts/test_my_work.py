@@ -652,3 +652,44 @@ def test_json_out_writes_the_board_while_the_table_prints(tmp_path):
     out = run(as_json=False, extra_args=("--json-out", str(target)))
     assert "pick up next" in out
     assert json.loads(target.read_text(encoding="utf-8"))["org"] == "fixture-org"
+
+
+def test_a_second_run_reads_only_what_moved_and_says_so(tmp_path):
+    root = tmp_path / "temp"
+    run(extra_args=("--full", "--temp-root", str(root)))
+    second = tmp_path / "second"
+    shutil.copytree(FIXTURE, second)
+    batch = json.loads((second / "batch-mine.json").read_text(encoding="utf-8"))
+    for wi in batch["value"]:
+        if wi["id"] == 400:
+            wi["fields"].update({"System.State": "Closed", "System.Rev": 6,
+                                 "Microsoft.VSTS.Common.ClosedDate": "2026-12-04T05:00:00Z"})
+    (second / "batch-mine.json").write_text(json.dumps(batch), encoding="utf-8")
+    (second / "batch-rev.json").write_text(json.dumps({"count": len(batch["value"]), "value": [
+        {"id": wi["id"], "fields": {"System.Id": wi["id"], "System.Rev": wi["fields"]["System.Rev"]}}
+        for wi in batch["value"]]}), encoding="utf-8")
+    search = json.loads((second / "gh-search-open.json").read_text(encoding="utf-8"))
+    for p in search:
+        if p["number"] == 69:
+            p["updatedAt"] = "2026-12-04T12:00:00Z"
+    (second / "gh-search-open.json").write_text(json.dumps(search), encoding="utf-8")
+
+    b = run(second, extra_args=("--full", "--temp-root", str(root)))
+    keys = [r["key"] for r in b["requests"]]
+    assert "batch-rev" in keys
+    assert json.loads(next(r["body"] for r in b["requests"] if r["key"] == "batch-mine"))["ids"] == [400]
+    assert "updates-406" not in keys and "comments-406" not in keys     # 406 did not move
+    views = sorted(k for k in keys if k.startswith("gh-pr-"))
+    assert views == ["gh-pr-acme-shop-69"]                                # only the PR that moved
+    assert b["prs"] and {p["number"] for p in b["prs"]} == {72, 69, 63, 71, 62, 13, 68, 64, 60, 48}
+    assert "#400 closed" in b["since"]
+    day = root / "my-work" / "fixture-org" / TODAY
+    reused = [json.loads(l) for l in (day / "readings.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert any(r["key"] == "gh-pr-acme-shop-72" and r["reused"] for r in reused)
+
+
+def test_the_since_line_prints_under_the_header(tmp_path):
+    root = tmp_path / "temp"
+    run(extra_args=("--full", "--temp-root", str(root)))
+    out = run(as_json=False, extra_args=("--full", "--temp-root", str(root)), env_extra={})
+    assert "since " in out and "no change" in out
