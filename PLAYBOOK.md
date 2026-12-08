@@ -166,6 +166,7 @@ and are reached by name, never through `/daily` (ADR 0307).
 | When… | Reach for |
 |---|---|
 | a day of phone footage in Meta's Edits app should become a vlog cut on the beat of a song — or a vlog it cut needs a correction ("make the beach shot longer") | `cut-vlog` (`/media-workflows:cut-vlog <edits project name>`) — your style rules first (`~/Movies/cut-vlog/style.md`), then a song list to pick from, a shot plan sheet to approve, every edit read back and compared with the plan by tested scripts, and every export a new numbered file checked with ffprobe. Mac + Edits only; stops if the Edits tools do not load (ADRs 0290–0314) |
+| a trip's footage sits in a trip folder (one subfolder per device) and should become the day-by-day vlogs, or one day of it should be made again | `trip-vlog` (`/media-workflows:trip-vlog <trip folder>`) — SPAutoCut stitches the 360 clips, cuts one 9:16 and one 16:9 video per day into `<trip>/_vlog/`, reads AutoCut's QA and fixes a video with an error, keeps `run.log`, and sends one push when the run ends; you watch and upload by hand. Mac + an SPAutoCut checkout (ADR 0474) |
 
 ## /daily usage
 
