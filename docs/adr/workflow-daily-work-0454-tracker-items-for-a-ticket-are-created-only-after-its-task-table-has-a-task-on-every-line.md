@@ -1,5 +1,7 @@
 # Tracker items for a ticket are created only after its Task table has a Task on every line
 
+> **Amended 2026-12-08 by ADR 0476:** changes to existing items (tags, comments, links, State) are now in scope: through update-ticket.cs, whose real run asks the person; direct update commands are denied.
+
 ```mermaid
 flowchart TD
     Q{"when may the agent create tracker items

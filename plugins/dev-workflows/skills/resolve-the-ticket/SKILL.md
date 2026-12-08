@@ -617,7 +617,7 @@ holds needs one read-only query - write the exact query and ask once per query, 
 > `<the query>`
 > Run it? On no, the row shows "change date not checked".
 
-Never write to a live system. A yes is for that one query.
+Never write to a live system. A yes is for that one query. When the user asks you to change a tag, a comment, a Predecessor link or the State of an existing ticket, do it only through `update-ticket.cs` (ado-backlog, ADR 0476): dry run first, then the real run, which the tracker gate asks the user to approve.
 
 **Differs.** Compare what the ticket says with what was built (the code, the flow
 definition, a snapshot, the runbook's design). Something built that the ticket does not state - an extra

@@ -52,6 +52,8 @@ Three inputs are opt-in; an input without them behaves as it always has
 use it to show the person exactly what will be written. It does not validate anything
 and does not replace the dry run: always do the dry run before a real run.
 
+This skill creates new items only. To change an existing item (tag, comment, Predecessor link, State) use `update-ticket.cs` in the same plugin (ADR 0476).
+
 ## Prerequisites
 
 - **Auth** — sign in once: `az login` (the script fetches an Entra token for the
