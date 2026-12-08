@@ -99,7 +99,7 @@ def test_every_ticket_lands_in_one_block(board):
     acme = board["projects"][0]
     assert acme["name"] == "Acme"
     assert acme["sprint"] == {"current": "Sprint 3", "endsIn": 0, "next": "Sprint 4", "nextStarts": "2026-12-07"}
-    assert [r["id"] for r in acme["pickUp"]] == [400, 399]
+    assert [r["id"] for r in acme["pickUp"]] == [399, 400]
     assert [r["id"] for r in acme["waitingForReview"]] == [394]
     assert [r["id"] for r in acme["blocked"]] == [406]
     assert acme["later"] == [466]
@@ -111,7 +111,8 @@ def test_every_ticket_lands_in_one_block(board):
 def test_rows_carry_the_github_cell_and_the_reason(board):
     acme = board["projects"][0]
     pick = {r["id"]: r for r in acme["pickUp"]}
-    assert pick[400] == {"id": 400, "state": "New", "sprint": "S3", "type": "Task", "title": "Find the API endpoint", "github": "–"}
+    assert pick[400] == {"id": 400, "state": "New", "sprint": "S3", "type": "Task",
+                         "title": "Find the API endpoint", "github": "–", "unblocks": []}
     wait = acme["waitingForReview"][0]
     assert wait["github"] == "PR #72 · review required · waiting: dev-two, lead-one"
     assert wait["pr"] == 72 and wait["waiting"] == ["dev-two", "lead-one"] and wait["since"] == "2026-12-04"
@@ -142,7 +143,7 @@ def test_a_pull_request_that_needs_work_sends_the_ticket_back_to_pick_up(tmp_pat
     acme = run(fixture)["projects"][0]
     assert acme["waitingForReview"] == []
     assert 394 in [r["id"] for r in acme["pickUp"]]
-    assert [r["id"] for r in acme["pickUp"]] == [394, 400, 399]
+    assert [r["id"] for r in acme["pickUp"]] == [394, 399, 400]
 
 
 def test_github_block_sorts_pull_requests_by_who_must_act(board):
@@ -164,7 +165,7 @@ def test_gh_unavailable_keeps_the_ado_board(tmp_path):
     assert b["github"] == {"available": False, "reason": "gh: command not found", "me": "", "repos": [], "stale": []}
     assert b["matches"] == {}
     acme = b["projects"][0]
-    assert [r["id"] for r in acme["pickUp"]] == [394, 400, 399]
+    assert [r["id"] for r in acme["pickUp"]] == [394, 399, 400]
     assert acme["waitingForReview"] == []
     assert acme["pickUp"][0]["github"] == "?"
     assert [r["id"] for r in acme["blocked"]] == [406]
@@ -315,3 +316,40 @@ def test_a_push_after_my_review_waits_on_me(tmp_path):
     assert 69 not in shop["waitingOnThem"]
     out = run(fixture, as_json=False)
     assert "#69 289-switch (dev-two) · pushed after your review" in out
+
+
+def test_every_ticket_carries_its_revision(board):
+    by_id = {t["id"]: t for t in board["tickets"]}
+    assert by_id[406]["rev"] == 9
+    assert by_id[400]["rev"] == 5
+
+
+def test_active_work_of_an_earlier_sprint_sorts_above_new_work(tmp_path):
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", set_field(399, "System.IterationPath", "Acme\\Sprint 2"))
+    acme = run(fixture)["projects"][0]
+    assert [r["id"] for r in acme["pickUp"]] == [399, 400]
+    assert {r["id"]: r for r in acme["pickUp"]}[399]["sprint"] == "S2"
+
+
+def test_active_work_of_the_current_sprint_sorts_first(tmp_path):
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", set_field(400, "System.State", "Active"))
+    acme = run(fixture)["projects"][0]
+    assert [r["id"] for r in acme["pickUp"]] == [400, 399]
+
+
+def test_my_own_predecessor_is_marked_as_unblocking(tmp_path):
+    fixture = tmp_path / "fixture"
+    shutil.copytree(FIXTURE, fixture)
+    links = json.loads((fixture / "links.json").read_text(encoding="utf-8"))
+    links["workItemRelations"].append(
+        {"rel": "System.LinkTypes.Dependency-Reverse", "source": {"id": 399}, "target": {"id": 400}})
+    (fixture / "links.json").write_text(json.dumps(links), encoding="utf-8")
+    blockers = json.loads((fixture / "batch-blockers.json").read_text(encoding="utf-8"))
+    blockers["value"].append({"id": 400, "fields": {"System.Id": 400, "System.Title": "Find the API endpoint",
+                              "System.State": "New", "System.AssignedTo": {"displayName": "Me Person"}}})
+    (fixture / "batch-blockers.json").write_text(json.dumps(blockers), encoding="utf-8")
+    acme = run(fixture)["projects"][0]
+    assert 399 in [r["id"] for r in acme["blocked"]]
+    pick = {r["id"]: r for r in acme["pickUp"]}
+    assert pick[400]["unblocks"] == [399]
+    assert "unblocks #399" in run(fixture, as_json=False)

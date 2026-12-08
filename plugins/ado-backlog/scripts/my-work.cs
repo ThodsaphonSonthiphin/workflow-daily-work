@@ -79,7 +79,7 @@ string[] fields =
 [
     "System.Id", "System.WorkItemType", "System.Title", "System.State", "System.TeamProject",
     "Microsoft.VSTS.Common.Priority", "System.Parent", "System.IterationPath", "System.Tags",
-    "Microsoft.VSTS.Common.ClosedDate", "Microsoft.VSTS.Common.ResolvedDate",
+    "Microsoft.VSTS.Common.ClosedDate", "Microsoft.VSTS.Common.ResolvedDate", "System.Rev",
 ];
 var tickets = new List<Ticket>();
 int chunkNo = 0;
@@ -98,7 +98,8 @@ foreach (int[] chunk in ids.Chunk(200))
             Util.Str(f, "System.WorkItemType"), Util.Str(f, "System.Title"), Util.Str(f, "System.State"),
             Util.Str(f, "System.TeamProject"), Util.Int(f, "Microsoft.VSTS.Common.Priority"),
             Util.Int(f, "System.Parent"), Util.Str(f, "System.IterationPath"), Util.Str(f, "System.Tags"),
-            Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ClosedDate"), Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ResolvedDate")));
+            Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ClosedDate"), Util.DateOnlyOf(f, "Microsoft.VSTS.Common.ResolvedDate"),
+            Util.Int(f, "System.Rev") ?? 0));
     }
 }
 
@@ -234,6 +235,8 @@ var doneStates = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     { "Done", "Closed", "Resolved", "Removed", "Completed", "Inactive" };
 bool InCurrent(Ticket t) => CurrentSprint(t.Project) is { } c && t.Iteration.Equals(c.Path, StringComparison.OrdinalIgnoreCase);
 
+var mineIds = new HashSet<int>(tickets.Select(t => t.Id));
+var unblocksAll = new Dictionary<int, List<int>>();
 var board = new List<ProjectBoard>();
 foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Count()).ThenBy(g => g.Key))
 {
@@ -252,8 +255,7 @@ foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Cou
         var blockedBy = (predecessors.GetValueOrDefault(t.Id) ?? [])
             .Select(id => blockers.GetValueOrDefault(id))
             .Where(b => b is not null && !doneStates.Contains(b.State)).Select(b => b!).ToList();
-        bool tagBlocked = t.Tags.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Any(x => Util.Eq(x, "Blocked"));
+        bool tagBlocked = Util.HasTag(t.Tags, "Blocked");
         if (tagBlocked || blockedBy.Count > 0) { blocked.Add(new Row(t, pr, "blocked", blockedBy)); continue; }
         bool prWaits = pr is { Detailed: true, Draft: false, Merged: false, MergedAt: null }
                        && pr.ReviewDecision is "REVIEW_REQUIRED" or "APPROVED" or "";
@@ -263,8 +265,16 @@ foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Cou
         if (active || InCurrent(t) || (noSprints && noIteration)) pickUp.Add(new Row(t, pr, "pick-up", []));
         else later.Add(t);
     }
-    pickUp = pickUp.OrderBy(r => InCurrent(r.T) ? 0 : 1).ThenBy(r => Util.StateRank(r.T.State))
-                   .ThenBy(r => r.T.Priority ?? 99).ThenBy(r => r.T.Id).ToList();
+    foreach (var r in blocked)
+        foreach (var b in r.BlockedBy.Where(b => mineIds.Contains(b.Id)))
+        {
+            if (!unblocksAll.TryGetValue(b.Id, out var l)) unblocksAll[b.Id] = l = new List<int>();
+            if (!l.Contains(r.T.Id)) l.Add(r.T.Id);
+        }
+    pickUp = pickUp.OrderBy(r => Util.StateRank(r.T.State)).ThenBy(r => InCurrent(r.T) ? 0 : 1)
+                   .ThenBy(r => r.T.Priority ?? 99)
+                   .ThenByDescending(r => unblocksAll.GetValueOrDefault(r.T.Id)?.Count ?? 0)
+                   .ThenBy(r => r.T.Id).ToList();
     waiting = waiting.OrderBy(r => r.T.Id).ToList();
     blocked = blocked.OrderBy(r => r.T.Id).ToList();
     later = later.OrderBy(t => t.Iteration, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Id).ToList();
@@ -301,6 +311,7 @@ object RowJson(Row r) => new
 {
     id = r.T.Id, state = r.T.State, sprint = Util.SprintLabel(r.T.Iteration), type = r.T.Type == "User Story" ? "US" : r.T.Type,
     title = Util.CleanTitle(r.T.Title), github = Util.Cell(r.Pr, ghProblem is null),
+    unblocks = (IEnumerable<int>?)unblocksAll.GetValueOrDefault(r.T.Id)?.OrderBy(x => x) ?? Array.Empty<int>(),
 };
 
 if (jsonOut)
@@ -311,7 +322,7 @@ if (jsonOut)
         date = today.ToString("yyyy-MM-dd"),
         tickets = tickets.Select(t => new
         {
-            t.Id, t.Type, t.Title, t.State, t.Project, t.Priority, t.Parent, iteration = t.Iteration, t.Tags,
+            t.Id, t.Type, t.Title, t.State, t.Project, t.Priority, t.Parent, iteration = t.Iteration, t.Tags, rev = t.Rev,
             closedDate = t.ClosedDate?.ToString("yyyy-MM-dd"), resolvedDate = t.ResolvedDate?.ToString("yyyy-MM-dd"),
         }),
         children = children.ToDictionary(k => k.Key.ToString(), v => v.Value),
@@ -506,6 +517,8 @@ void PrintRows(List<Row> rows)
             "waiting-for-review" => $"waiting: {Util.Waiting(r.Pr!)} · since {Util.Day(r.Pr!.CreatedAt)}",
             "blocked" => string.Join(" · ", new[] { r.T.Tags.Length > 0 ? $"tag \"{r.T.Tags}\"" : "" }
                 .Concat(r.BlockedBy.Select(x => $"after #{x.Id} {x.Title} ({x.Owner}, {x.State})")).Where(s => s.Length > 0)),
+            "pick-up" when unblocksAll.TryGetValue(r.T.Id, out var ub) =>
+                "unblocks " + string.Join(" ", ub.OrderBy(x => x).Select(x => "#" + x)),
             _ => null,
         };
         if (second is not null) Console.WriteLine(Dim($"│ {new string(' ', wId)} │ {second}"));
@@ -635,7 +648,7 @@ sealed class FixtureSource : ISource
 sealed class GhUnavailableException(string message) : Exception(message);
 
 record Ticket(int Id, string Type, string Title, string State, string Project, int? Priority,
-              int? Parent, string Iteration, string Tags, DateOnly? ClosedDate, DateOnly? ResolvedDate);
+              int? Parent, string Iteration, string Tags, DateOnly? ClosedDate, DateOnly? ResolvedDate, int Rev);
 record Blocker(int Id, string Title, string State, string Owner);
 record Sprint(string Name, string Path, DateOnly? Start, DateOnly? End, string TimeFrame);
 record Review(string Login, string State, DateTime? At);
@@ -684,6 +697,8 @@ static class Util
         };
     }
 
+    public static bool HasTag(string tags, string tag)
+        => tags.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Any(x => Eq(x, tag));
     public static int? Int(JsonElement e, string name)
         => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.Number
            ? el.GetInt32() : null;
