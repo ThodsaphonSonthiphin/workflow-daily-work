@@ -12,7 +12,7 @@
       "name": "ado-backlog",
       "source": "./plugins/ado-backlog",
       "description": "Turn findings from any input (spreadsheet, doc, pasted text) into an Azure DevOps backlog: extract, triage, classify by your project's process, create with a dry-run gate, and write ticket links back to the source. my-work lays the knowledge base over the board and names one pick; update-ticket.cs changes an existing ticket; the my-work gate (Stop hook) checks the steps (ADRs 0474-0477).",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "author": {
         "name": "ThodsaphonSonthiphin",
         "url": "https://github.com/ThodsaphonSonthiphin"

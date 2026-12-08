@@ -323,6 +323,23 @@ def test_a_push_after_my_review_waits_on_me(tmp_path):
     assert "#69 289-switch (dev-two) · pushed after your review" in out
 
 
+@pytest.mark.parametrize("change", [
+    pytest.param(lambda d: d["commits"].append({"committedDate": "2026-12-04T09:00:00Z"}), id="pushed-after-review"),
+    pytest.param(lambda d: d.update(reviewRequests=[{"login": "me-dev"}]), id="review-requested"),
+])
+def test_a_draft_never_waits_on_me(tmp_path, change):
+    # D-023: a draft is not waiting on review, even after a push or a review request; it is
+    # listed under also, marked draft, so rule 2 of the pick cannot take it.
+    fixture = mutate_fixture(tmp_path, "gh-pr-acme-shop-69.json", lambda d: (change(d), d.update(isDraft=True)))
+    shop = {r["name"]: r for r in run(fixture)["github"]["repos"]}["acme/shop"]
+    assert 69 not in shop["waitingOnMe"]
+    assert 69 not in shop["waitingOnThem"]
+    assert 69 in shop["also"]
+    out = run(fixture, as_json=False)
+    assert "#69 (draft)" in out
+    assert "#69 289-switch (dev-two) · pushed after your review" not in out
+
+
 def test_every_ticket_carries_its_revision(board):
     by_id = {t["id"]: t for t in board["tickets"]}
     assert by_id[406]["rev"] == 9

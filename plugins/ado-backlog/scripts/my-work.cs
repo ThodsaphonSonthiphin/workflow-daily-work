@@ -422,6 +422,7 @@ foreach (var g in prs.Where(p => !p.Merged && p.MergedAt is null).GroupBy(p => p
         var myReview = p.Reviews.Where(r => r.Login == me).OrderByDescending(r => r.At).FirstOrDefault();
         bool pushedAfterMyReview = myReview?.At is DateTime at && p.LastCommit is DateTime lc && lc > at;
         if (p.Author == me) rb.Mine.Add(p);
+        else if (p.Draft) rb.Also.Add(p);   // D-023: a draft waits on nobody's review, even after a push or a request
         else if (p.Requested.Contains(me) || (myReview is not null && pushedAfterMyReview)) rb.WaitingOnMe.Add(p);
         else if (myReview is { State: "CHANGES_REQUESTED" or "COMMENTED" }) rb.WaitingOnThem.Add(p);
         else rb.Also.Add(p);
@@ -625,7 +626,7 @@ if (ghProblem is null)
                 + (p.Requested.Contains(me) ? "review requested" : "pushed after your review") + (p.ChecksBad ? " · ✗ checks" : "")))));
         Console.WriteLine("    " + Dim("waiting on them ... ") + (r.WaitingOnThem.Count == 0 ? Dim("none")
             : Lines(r.WaitingOnThem.Select(p => $"#{p.Number} {p.Branch} ({p.Author}) · {MyReviewWord(p)}, nothing pushed since"))));
-        if (r.Also.Count > 0) Console.WriteLine("    " + Dim("also commented on / mentioned in: " + string.Join(" ", r.Also.Select(p => "#" + p.Number))));
+        if (r.Also.Count > 0) Console.WriteLine("    " + Dim("also commented on / mentioned in: " + string.Join(" ", r.Also.Select(p => "#" + p.Number + (p.Draft ? " (draft)" : "")))));
     }
     if (stale.Count > 0)
         Console.WriteLine("  " + Dim("stale (>30 days) ... " + string.Join(" · ", stale.GroupBy(p => p.Repo)
