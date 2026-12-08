@@ -426,3 +426,45 @@ def test_the_table_shows_the_tag_date_and_the_comment(board):
     assert "since 4 Dec" in out
     assert "last comment 4 Dec: Blocked: Lead One must release" in out
     assert max(len(line) for line in out.splitlines()) < 110
+
+
+LONG_COMMENT = "Blocked: Lead One must release develop to Staging (#460) before we can test the sync, "                "and the release window is only open on Thursday evenings."
+
+
+def with_long_comment(data):
+    data["comments"][0]["text"] = f"<div>{LONG_COMMENT}</div>"
+
+
+def test_a_long_comment_is_cut_on_the_row_and_whole_in_the_json(tmp_path):
+    assert len(LONG_COMMENT) > 90
+    fixture = mutate_fixture(tmp_path, "comments-406.json", with_long_comment)
+    row = run(fixture)["projects"][0]["blocked"][0]
+    assert row["comment"] == LONG_COMMENT
+    line = next(l for l in run(fixture, as_json=False).splitlines() if "last comment" in l)
+    shown = line[line.index("last comment"):]
+    assert shown.endswith("…") and len(shown) == 90
+    assert shown[:-1] == f"last comment 4 Dec: {LONG_COMMENT}"[:89]
+
+
+def tag_update(uid, old, new, date):
+    fields = {"System.ChangedDate": {"newValue": date}}
+    tags = {"newValue": new}
+    if old is not None:
+        tags["oldValue"] = old
+    fields["System.Tags"] = tags
+    return {"id": uid, "rev": uid, "fields": fields}
+
+
+def test_a_later_tag_edit_that_keeps_blocked_does_not_move_the_date(tmp_path):
+    def change(data):
+        data["value"].append(tag_update(4, "Blocked; Waiting on Lead", "Blocked; Waiting on Lead; Me", "2026-12-05T03:00:00Z"))
+    fixture = mutate_fixture(tmp_path, "updates-406.json", change)
+    assert run(fixture)["projects"][0]["blocked"][0]["tagAdded"] == "2026-12-04"
+
+
+def test_a_tag_removed_and_added_again_dates_from_the_last_add(tmp_path):
+    def change(data):
+        data["value"].append(tag_update(4, "Blocked; Waiting on Lead", "Waiting on Lead", "2026-12-05T03:00:00Z"))
+        data["value"].append(tag_update(5, "Waiting on Lead", "Blocked; Waiting on Lead", "2026-12-06T04:00:00Z"))
+    fixture = mutate_fixture(tmp_path, "updates-406.json", change)
+    assert run(fixture)["projects"][0]["blocked"][0]["tagAdded"] == "2026-12-06"
