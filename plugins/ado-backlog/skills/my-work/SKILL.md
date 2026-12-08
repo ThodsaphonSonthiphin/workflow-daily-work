@@ -165,9 +165,11 @@ denied by the tracker gate.
    `<day folder>\drafts.json` =
    `{"operations": [{"ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked",
    "comment": "Unblocked: … (<source>, <date>)."}]}`. `op` is `add-tag`, `remove-tag`,
-   `add-comment` (needs `comment`), `remove-predecessor` (needs `predecessor`) or `set-state`
-   (needs `state`); write the comment as plain text: update-ticket.cs escapes it and turns
-   line breaks into `<br>`.
+   `add-comment` (needs `comment`), `remove-predecessor` (needs `predecessor`), `set-state`
+   (needs `state`), `set-description` or `set-acceptance-criteria` (each needs `html`, or
+   `htmlFile`: a path relative to the operations file; it replaces the whole field, once per
+   ticket); write the comment as plain text: update-ticket.cs escapes it and turns
+   line breaks into `<br>`. The HTML of the two text fields is sent as written.
 2. Show the dry run, with `AZDO_DRY_RUN` appearing exactly once in the command, as `true`:
 
    ```powershell

@@ -135,3 +135,48 @@ def test_a_failed_write_lists_what_landed(tmp_path):
 def test_bad_input_is_refused(tmp_path, op):
     code, _, _ = run(tmp_path, [op])
     assert code == 1
+
+
+# set-description / set-acceptance-criteria: a ticket's requirement text, as HTML, inline or from a file
+DESC_ITEM = dict(ITEM, fields=dict(ITEM["fields"], **{"System.Description": "<p>old</p>"}))
+
+
+def test_set_description_replaces_the_field_after_a_revision_test(tmp_path):
+    op = {"ticket": 430, "rev": 4, "op": "set-description", "html": "<p>new</p>"}
+    code, out, _ = run(tmp_path, [op], real=True, files={"item-430.json": json.dumps(DESC_ITEM)})
+    assert code == 0 and out["mode"] == "real"
+    patch = next(r for r in out["requests"] if r["method"] == "PATCH")
+    assert json.loads(patch["body"]) == [{"op": "test", "path": "/rev", "value": 4},
+                                         {"op": "add", "path": "/fields/System.Description", "value": "<p>new</p>"}]
+    assert out["changes"] == [{"ticket": 430, "op": "set-description", "before": "<p>old</p>", "after": "<p>new</p>"}]
+
+
+def test_set_acceptance_criteria_reads_the_html_file_beside_the_input(tmp_path):
+    (tmp_path / "ac.html").write_text("<ul><li>one</li></ul>", encoding="utf-8")
+    op = {"ticket": 430, "rev": 4, "op": "set-acceptance-criteria", "htmlFile": "ac.html"}
+    code, out, _ = run(tmp_path, [op], real=True)
+    assert code == 0
+    patch = next(r for r in out["requests"] if r["method"] == "PATCH")
+    assert json.loads(patch["body"])[1] == {"op": "add", "path": "/fields/Microsoft.VSTS.Common.AcceptanceCriteria",
+                                            "value": "<ul><li>one</li></ul>"}
+    assert out["changes"][0]["before"] == ""
+
+
+def test_dry_run_of_set_description_writes_nothing_and_prints_both_texts(tmp_path):
+    op = {"ticket": 430, "rev": 4, "op": "set-description", "html": "<p>new</p>"}
+    code, out, text = run(tmp_path, [op], files={"item-430.json": json.dumps(DESC_ITEM)})
+    assert code == 0 and out["mode"] == "dry-run"
+    assert [r["method"] for r in out["requests"]] == ["GET"]
+    assert "<p>old</p>" in text and "<p>new</p>" in text
+
+
+@pytest.mark.parametrize("extra", [{}, {"html": "  "}, {"html": "<p>a</p>", "htmlFile": "a.html"}, {"htmlFile": "missing.html"}])
+def test_set_description_needs_exactly_one_html_source(tmp_path, extra):
+    code, out, text = run(tmp_path, [dict({"ticket": 430, "rev": 4, "op": "set-description"}, **extra)], real=True)
+    assert code == 1 and out is None and "PATCH" not in text
+
+
+def test_set_description_twice_on_one_ticket_is_refused(tmp_path):
+    op = {"ticket": 430, "rev": 4, "op": "set-description", "html": "<p>a</p>"}
+    code, out, text = run(tmp_path, [op, dict(op, html="<p>b</p>")], real=True)
+    assert code == 1 and "twice" in text and out is None
