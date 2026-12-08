@@ -31,7 +31,7 @@ The hook acts only on a turn whose transcript holds a `my-work.cs --full` run. I
 | 1 tracker first | `raw/board.json` of this run exists and is newer than the turn's start |
 | 2 knowledge base | `findings.json` names the knowledge base's commit (or newest file time); the transcript holds a read under that folder after the board run, or the commit equals the one of an earlier run today whose findings are reused |
 | 3 match | every work deadline has a ticket id that is on the board, or `no ticket` with a draft; every source file exists in the knowledge base and has a date |
-| 4 blocks and pick | every ticket in the board's Blocked block has a verdict row; exactly one pick, in Pick up next or the GitHub "waiting on me" list, with a reason and its rule number of the pick order |
+| 4 blocks and pick | every ticket in the board's Blocked block has a verdict row; exactly one pick, with a reason and its rule number of the pick order: a ticket in Pick up next or Waiting for review, a pull request in the GitHub "waiting on me" list (rule 2) or the person's own (rule 3), a work deadline with no ticket yet and its draft (rule 1), or none when there is no pick-up work and no review waiting on the person |
 
 A failed check blocks the end of the turn; the reason names the step and the rows.
 

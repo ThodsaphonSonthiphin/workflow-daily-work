@@ -112,6 +112,15 @@ One pick, by the first rule that has a candidate (D-014):
 4. Active tickets of any sprint, nearest work deadline first;
 5. New tickets by the team's order: the `Pick-up order:` line, else sprint, priority, id. A ticket that unblocks another wins a tie.
 
+The pick in `findings.json` (§8) takes one of four forms, each with `rule`, `reason` and `then`:
+
+| form | rule |
+|---|---|
+| `{"kind": "deadline", "item": <index in items>}` | 1: a work deadline with no ticket yet (`ticket: null` and a `draft`) |
+| `{"kind": "pr", "repo": "<owner/name>", "number": n}` | 2: in the GitHub block's "waiting on me"; 3: in "mine" |
+| `{"kind": "ticket", "id": n}` | 1, 3, 4 or 5: a ticket in Pick up next or Waiting for review |
+| `{"kind": "none"}` | no rule has a candidate |
+
 Output under the board:
 
 ```
@@ -137,6 +146,7 @@ The "After listing" section of the SKILL changes: the pick, not the first row of
 | `raw/<key>.json` | script | the raw answer of each query, keyed as the test fixtures are (`wiql-mine`, `batch-mine`, `gh-pr-<repo>-<n>`, …) |
 | `raw/board.json`, `raw/board.prev.json` | script | the classified board of this run and of the run before |
 | `findings.json` | agent | the check record, §8 |
+| `findings.prev.json` | script | the check record of the run before: a `--full` run moves `findings.json` here at its start, as it moves `board.json` to `board.prev.json` |
 | `board.md` | agent | the board as last shown |
 
 Second run of the day:
@@ -160,7 +170,7 @@ sequenceDiagram
     M-->>M: print table + "since <time>: …" + "knowledge base: unchanged since <time>" or the changed pages
 ```
 
-The agent, on a second run: reads `findings.json`; reads again only the changed knowledge-base pages; works out again only the verdicts whose ticket revision or cited page changed; does not show again a draft the person answered, unless its evidence changed.
+The agent, on a second run: reads `findings.prev.json`; reads again only the changed knowledge-base pages; works out again only the verdicts whose ticket revision or cited page changed; does not show again a draft the person answered, unless its evidence changed.
 
 A missing folder is a normal first run. Nothing in it is committed anywhere; it holds no token.
 
@@ -194,11 +204,11 @@ A missing folder is a normal first run. Nothing in it is committed anywhere; it 
 | step | check |
 |---|---|
 | 1 | `raw/board.json` exists; `findings.run` is not older than it |
-| 2 | `knowledgeBase.commit` equals the folder's current commit; with `--transcript`, the transcript holds a read (file read or search) under the folder after the board run, or `reused` is true and an earlier `findings.json` state of the day had the same commit; or `unavailable` holds a reason and the folder is in fact not set or not readable |
+| 2 | `knowledgeBase.commit` equals the folder's current commit (with no git: `lastChange` equals its newest file's date, read as §3 reads it); with `--transcript`, the transcript holds a read (file read or search) under the folder after the board run, or `reused` is true and `findings.prev.json` (the check record of the day's run before, §7) names the same commit; or `unavailable` holds a reason and the folder is in fact not set or not readable |
 | 3 | every `work-deadline` has a `ticket` that is in `board.json`, or `null` with a `draft`; every `source` exists under the folder; every `sourceDate` parses |
-| 4 | every ticket in the board's Blocked block has a `blocks` row with the board's revision; `pick` is one item that is in Pick up next or "waiting on me"; `rule` is 1-5; `reason` is not empty |
+| 4 | every ticket in the board's Blocked block has a `blocks` row with the board's revision; `pick` is one of the forms of §6: a `ticket` in Pick up next or Waiting for review, a `pr` in "waiting on me" (rule 2) or "mine" (rule 3), a `deadline` naming a `work-deadline` item with no ticket and a draft (rule 1), or `none` only when there is no pick-up work and no review waiting on the person; `rule` is 1-5; `reason` is not empty |
 
-`plugins/ado-backlog/hooks/my-work-gate.py` (Stop): acts only when the turn's transcript holds a `my-work.cs` command with `--full`; finds the day folder from `AZDO_ORG` and the date; runs the checker; on failure answers `decision: "block"` with the failed checks. After three blocks in one turn it lets the turn end and prints the missing steps (D-021). A checker crash counts as a failure.
+`plugins/ado-backlog/hooks/my-work-gate.py` (Stop): acts only when the turn's transcript holds a `my-work.cs` command with `--full`; finds the day folder from the `day folder:` line (or the JSON `dayFolder` field) that run printed in the transcript, since the hook's environment may lack `AZDO_ORG`; runs the checker; on failure answers `decision: "block"` with the failed checks. After three blocks in one turn it lets the turn end and prints the missing steps (D-021). A checker crash counts as a failure.
 
 Installation as the tracker gate (ADR 0459): `plugins/ado-backlog/hooks/hooks.json` for plugin installs; `scripts/install-my-work-gate.ps1`, called by `sync-personal-skills.ps1`, copies the hook and the checker to `~/.claude/hooks/` and adds one `Stop` entry to `~/.claude/settings.json`, never duplicated; the SKILL's first step checks the entry exists and stops with the install command when it does not.
 

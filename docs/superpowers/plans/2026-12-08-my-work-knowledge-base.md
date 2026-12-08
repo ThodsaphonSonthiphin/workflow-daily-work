@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-08-my-work-knowledge-base-design.md` (ADRs `workflow-daily-work-0474` to `0477`, decision log D-012 to D-021). Read it before any task.
 
+**Amended after the pre-flight scan (rulings P1-P13, D1-D3, R1-R2)** - `.superpowers/sdd/2026-12-08-my-work-knowledge-base/preflight-scan.md` and the rulings in `progress.md` of the same folder.
+
 ## Global Constraints
 
 - Work only in the worktree `C:\Repo\workflow-daily-work\.claude\worktrees\my-work-knowledge-base`, branch `my-work-knowledge-base`. Never commit on `main`.
@@ -20,7 +22,7 @@
 - No real person's name, organization or login in any committed file (spec header rule); fixtures use `Acme`, `me-dev`, `Lead One`, `fixture-org`.
 - Versions are minted from the global max across every branch and worktree (ADR 0056). Measured 2026-12-08: ado-backlog `0.5.0`, dev-workflows `0.83.0`. Re-measure in Task 11 before writing.
 - ADR numbers 0474-0477 are taken by this design; decision ids D-012 to D-021 are taken.
-- Table output stays under 110 columns (D-008).
+- Table output stays under 110 columns (D-008). A line that can grow (`since HH:mm: …`, `Pick-up order: …`) is cut with `Util.Trunc(line, 109)` (ends in "…"); the `day folder:` line and the `Knowledge base: unavailable (…)` line are exempt, so a path stays copyable.
 - `skills/` is generated: never hand-edit it; regenerate with `python scripts/generate_skills_tree.py` and check with `python scripts/check_skills_tree.py`.
 
 ## File map
@@ -115,11 +117,15 @@ p.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8
 EOF
 ```
 
-- [ ] **Step 2: Write the failing tests.** In `test_my_work.py` change the pick-up order assertion and the row equality, and add three tests:
+- [ ] **Step 2: Write the failing tests.** In `test_my_work.py` change the four pick-up order assertions and the row equality, and add four tests:
 
 ```python
 # in test_every_ticket_lands_in_one_block: Active (399, Sprint 4) now sorts above New (400, Sprint 3)
     assert [r["id"] for r in acme["pickUp"]] == [399, 400]
+
+# in test_a_pull_request_that_needs_work_sends_the_ticket_back_to_pick_up (~line 145) and in
+# test_gh_unavailable_keeps_the_ado_board (~line 167): 394 and 399 are Active, 400 is New (ADR 0474 amendment 2)
+    assert [r["id"] for r in acme["pickUp"]] == [394, 399, 400]
 
 # in test_rows_carry_the_github_cell_and_the_reason: rows carry "unblocks"
     assert pick[400] == {"id": 400, "state": "New", "sprint": "S3", "type": "Task",
@@ -133,7 +139,16 @@ def test_every_ticket_carries_its_revision(board):
 
 
 def test_active_work_of_an_earlier_sprint_sorts_above_new_work(tmp_path):
-    # 400 (New, Sprint 3, the current sprint) becomes Active: it now sorts first (current sprint)
+    # 399 (Active) moves to Sprint 2, a past sprint; 400 is New in Sprint 3, the current one.
+    # The old sort (current sprint first) gave [400, 399].
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", set_field(399, "System.IterationPath", "Acme\\Sprint 2"))
+    acme = run(fixture)["projects"][0]
+    assert [r["id"] for r in acme["pickUp"]] == [399, 400]
+    assert {r["id"]: r for r in acme["pickUp"]}[399]["sprint"] == "S2"
+
+
+def test_active_work_of_the_current_sprint_sorts_first(tmp_path):
+    # 400 (New, Sprint 3, the current sprint) becomes Active: it now sorts above 399 (Active, Sprint 4)
     fixture = mutate_fixture(tmp_path, "batch-mine.json", set_field(400, "System.State", "Active"))
     acme = run(fixture)["projects"][0]
     assert [r["id"] for r in acme["pickUp"]] == [400, 399]
@@ -161,7 +176,7 @@ Also change `test_a_done_ticket_is_finished_work` only if it fails for the new o
 
 - [ ] **Step 3: Run to see them fail.**
 Run: `python -m pytest plugins/ado-backlog/scripts/test_my_work.py -q`
-Expected: FAIL in the order assertion, the row equality, `rev`, and `unblocks` (KeyError).
+Expected: FAIL in the four order assertions (the two existing tests now expect `[394, 399, 400]`), the earlier-sprint test, the row equality, `rev`, and `unblocks` (KeyError).
 
 - [ ] **Step 4: Implement.** In `my-work.cs`:
 
@@ -227,7 +242,7 @@ git commit -m "feat(ado-backlog): my-work sorts Active work above New in every s
 
 **Interfaces:**
 - Consumes: `Util.HasTag` (Task 2).
-- Produces: `record BlockInfo(DateOnly? TagAdded, string Comment, DateOnly? CommentDate, string CommentBy)`; `blockInfo: Dictionary<int, BlockInfo>`; fixture keys `updates-<id>`, `comments-<id>`; JSON blocked rows gain `tagAdded`, `comment`, `commentDate`, `commentBy`; JSON root gains `blockInfo` (id → the same four fields) for Task 6.
+- Produces: `record BlockInfo(DateOnly? TagAdded, string Comment, DateOnly? CommentDate, string CommentBy)`; `blockInfo: Dictionary<int, BlockInfo>` (in memory; Task 5's `BuildJson` reads it for the blocked rows); fixture keys `updates-<id>`, `comments-<id>`; JSON blocked rows gain `tagAdded`, `comment`, `commentDate`, `commentBy`. (No JSON root `blockInfo`: nothing reads it.)
 
 - [ ] **Step 1: Write the fixture files.** The paths are the ones the live API answered on 2026-12-08 (project in the path; comments api-version `7.1-preview.4`).
 
@@ -278,9 +293,15 @@ def test_the_table_shows_the_tag_date_and_the_comment(board):
     assert max(len(line) for line in out.splitlines()) < 110
 ```
 
+And in the existing `test_table_names_every_block_and_the_pull_request` (~line 196), the Blocked row's second line now carries the tag date (D-016):
+
+```python
+    assert 'tag "Blocked; Waiting on Lead" since 4 Dec · after #460 Release develop to Staging (Lead One, Active)' in out
+```
+
 - [ ] **Step 3: Run to see them fail.**
 Run: `python -m pytest plugins/ado-backlog/scripts/test_my_work.py -q -k "blocked_row or no_recorded or tag_date"`
-Expected: FAIL (KeyError `tagAdded`).
+Expected: FAIL (KeyError `tagAdded`). The edited assertion of `test_table_names_every_block_and_the_pull_request` fails too (run it with `-k table_names`).
 
 - [ ] **Step 4: Implement.** After the sprints section (after `Sprint? NextSprint…`):
 
@@ -334,7 +355,7 @@ async Task<BlockInfo> ReadBlockInfo(Ticket t)
 
 Record: `record BlockInfo(DateOnly? TagAdded, string Comment, DateOnly? CommentDate, string CommentBy);`
 
-JSON blocked rows: add `tagAdded = blockInfo.GetValueOrDefault(r.T.Id)?.TagAdded?.ToString("yyyy-MM-dd"), comment = blockInfo.GetValueOrDefault(r.T.Id)?.Comment ?? "", commentDate = blockInfo.GetValueOrDefault(r.T.Id)?.CommentDate?.ToString("yyyy-MM-dd"), commentBy = blockInfo.GetValueOrDefault(r.T.Id)?.CommentBy ?? "",`. JSON root: `blockInfo = blockInfo.ToDictionary(k => k.Key.ToString(), v => new { tagAdded = v.Value.TagAdded?.ToString("yyyy-MM-dd"), comment = v.Value.Comment, commentDate = v.Value.CommentDate?.ToString("yyyy-MM-dd"), commentBy = v.Value.CommentBy }),`.
+JSON blocked rows: add `tagAdded = blockInfo.GetValueOrDefault(r.T.Id)?.TagAdded?.ToString("yyyy-MM-dd"), comment = blockInfo.GetValueOrDefault(r.T.Id)?.Comment ?? "", commentDate = blockInfo.GetValueOrDefault(r.T.Id)?.CommentDate?.ToString("yyyy-MM-dd"), commentBy = blockInfo.GetValueOrDefault(r.T.Id)?.CommentBy ?? "",`. The JSON root gets no `blockInfo` member.
 
 `PrintRows`, the `"blocked"` case of `second` becomes:
 
@@ -459,10 +480,19 @@ def test_no_line_and_a_missing_folder_are_reported(tmp_path):
     home = _home_with(tmp_path, "Knowledge base: C:\\does-not-exist-xyz\n")
     assert run(claude_home=home)["knowledgeBase"]["unavailable"].startswith("folder not found")
     assert "Knowledge base: unavailable (folder not found" in run(claude_home=home, as_json=False)
+
+
+def test_a_long_pick_up_order_line_is_cut_at_110_columns(tmp_path):
+    # D-008: the line is cut with "…"; the JSON keeps the whole rule
+    home = _home_with(tmp_path, "Pick-up order: " + "sprint, then what I told the team, " * 6 + "then priority\n")
+    out = run(claude_home=home, as_json=False)
+    line = next(l for l in out.splitlines() if "Pick-up order:" in l)
+    assert len(line) == 109 and line.endswith("…")
+    assert run(claude_home=home)["pickUpOrder"].endswith("then priority")
 ```
 
 - [ ] **Step 3: Run to see them fail.**
-Run: `python -m pytest plugins/ado-backlog/scripts/test_my_work.py -q -k "knowledge or newest_file or project_line or no_line"`
+Run: `python -m pytest plugins/ado-backlog/scripts/test_my_work.py -q -k "knowledge or newest_file or project_line or no_line or pick_up_order"`
 Expected: FAIL: `unknown argument '--claude-home'`.
 
 - [ ] **Step 4: Implement.** Arguments: `string? claudeHome = null;` and `case "--claude-home": claudeHome = args[++i]; break;` (add it to the unknown-argument message). After the `today`/culture lines:
@@ -563,8 +593,10 @@ if (kb.Folder is not null)
         : kb.WorkingDaysAgo > 1
             ? Paint("33", $"  ⚠ Knowledge base: last change {kb.LastChange:yyyy-MM-dd} ({kb.WorkingDaysAgo} working days ago)")
             : Dim($"  Knowledge base: last change {kb.LastChange:yyyy-MM-dd} ({kb.WorkingDaysAgo} working days ago)"));
-if (pickUpOrder is not null) Console.WriteLine(Dim($"  Pick-up order: {pickUpOrder}"));
+if (pickUpOrder is not null) Console.WriteLine(Dim(Util.Trunc($"  Pick-up order: {pickUpOrder}", 109)));   // D-008
 ```
+
+(The `Knowledge base: unavailable (…)` line is not cut: its path must stay copyable.)
 
 - [ ] **Step 5: Run the whole file.**
 Run: `python -m pytest plugins/ado-backlog/scripts/test_my_work.py -q`
@@ -587,7 +619,7 @@ git commit -m "feat(ado-backlog): my-work reads the Knowledge base and Pick-up o
 
 **Interfaces:**
 - Consumes: `kb`, `pickUpOrder` (Task 4), `blockInfo` (Task 3).
-- Produces: arguments `--full`, `--temp-root <dir>`, `--json-out <file>`; `string dayDir = <tempRoot>/my-work/<slug(org)>/<yyyy-MM-dd>`; `sealed class DayFolderSource : ISource` with `string? Reused(string key)` (returns the text of `raw/<key>.json` or null; used by Task 6); files `readings.jsonl` (one JSON object per line: `time`, `source` = `ado`|`github`, `key`, `query`, `count`, `fingerprint`, `reused`), `raw/<key>.json`, `raw/ticket-<id>.json` (one work item each), `raw/board.json`, `raw/board.prev.json`; JSON root `generatedAt` (ISO with offset) and `dayFolder` (null without `--full`); the last table line `  day folder: <dayDir>`. Tasks 9 and 10 read `raw/board.json` and the `day folder:` line / `dayFolder` field.
+- Produces: arguments `--full`, `--temp-root <dir>`, `--json-out <file>`; `string dayDir = <tempRoot>/my-work/<slug(org)>/<yyyy-MM-dd>`; `sealed class DayFolderSource : ISource` with `string? Reused(string key)` (returns the text of `raw/<key>.json` or null; used by Task 6); files `readings.jsonl` (one JSON object per line: `time`, `source` = `ado`|`github`, `key`, `query`, `count`, `fingerprint`, `reused`), `raw/<key>.json`, `raw/ticket-<id>.json` (one work item each), `raw/board.json`, `raw/board.prev.json`, `findings.prev.json` (at the start of a `--full` run an existing `findings.json` - the agent's check record of the run before - is moved there, as `board.json` is moved to `board.prev.json`); JSON root `generatedAt` (ISO with offset) and `dayFolder` (null without `--full`); the last table line `  day folder: <dayDir>`. Tasks 9 and 10 read `raw/board.json`, `findings.prev.json` (Task 9's `reused` check) and the `day folder:` line / `dayFolder` field.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -610,6 +642,20 @@ def test_full_writes_the_day_folder(tmp_path):
     assert not (day / "raw" / "board.prev.json").exists()
     run(extra_args=("--full", "--temp-root", str(root)))
     assert (day / "raw" / "board.prev.json").exists()
+
+
+def test_a_full_run_moves_the_last_findings_to_findings_prev(tmp_path):
+    # ADR 0475 step 2: "reused" is checked against the check record of the run before, which the agent cannot write
+    root = tmp_path / "temp"
+    run(extra_args=("--full", "--temp-root", str(root)))
+    day = root / "my-work" / "fixture-org" / TODAY
+    assert not (day / "findings.prev.json").exists()
+    (day / "findings.json").write_text('{"knowledgeBase": {"commit": null, "lastChange": "2026-12-04"}}',
+                                       encoding="utf-8")
+    run(extra_args=("--full", "--temp-root", str(root)))
+    assert not (day / "findings.json").exists()
+    prev = json.loads((day / "findings.prev.json").read_text(encoding="utf-8"))
+    assert prev["knowledgeBase"]["lastChange"] == "2026-12-04"
 
 
 def test_full_prints_the_day_folder_last(tmp_path):
@@ -659,6 +705,9 @@ if (full)
                 && dd < today.AddDays(-7))
                 Directory.Delete(d, recursive: true);
     Directory.CreateDirectory(Path.Combine(dayDir, "raw"));
+    // the agent's check record of the run before: the checker's "reused" evidence (ADR 0475 step 2)
+    string findingsPath = Path.Combine(dayDir, "findings.json");
+    if (File.Exists(findingsPath)) File.Move(findingsPath, Path.Combine(dayDir, "findings.prev.json"), overwrite: true);
     src = day = new DayFolderSource(src, dayDir);
 }
 ```
@@ -911,14 +960,19 @@ Section 3: the `Pr` record gains `public DateTime? UpdatedAtTime { get; init; }`
 
 with `string Reuse(string key, string text) { day!.Log("github", key, "reused: updatedAt unchanged", text, true); return text; }`. The JSON `prs` projection gains `updatedAtTime = p.UpdatedAtTime?.ToString("o"),`.
 
-The "since" line, computed after `boardJson` is built and before it is written:
+The "since" list. Declare its two variables once, just above `object BuildJson() => new { … }` (Task 5), and add the member `since,` to `BuildJson`:
 
 ```csharp
-var since = new List<string>();
-string sinceTime = "";
+var since = new List<string>();      // "#400 closed", "PR #57 merged", ...; [] on a first run
+string sinceTime = "";               // HH:mm of the run before
+```
+
+Then fill it just above Task 5's line `string boardJson = JsonSerializer.Serialize(BuildJson(), Util.JsonOptions);`. The first `BuildJson()` call below still sees an empty `since`, so the comparison is not circular; Task 5's line, which runs after this block, serializes the filled list:
+
+```csharp
 if (prevBoard is not null)
 {
-    using var cur = JsonDocument.Parse(boardJson);
+    using var cur = JsonDocument.Parse(JsonSerializer.Serialize(BuildJson(), Util.JsonOptions));
     var (pb, pst) = Util.BlockMap(prevBoard.RootElement);
     var (cb, cst) = Util.BlockMap(cur.RootElement);
     foreach (var (id, state) in cst.OrderBy(k => k.Key))
@@ -963,9 +1017,14 @@ if (prevBoard is not null)
             : [];
 ```
 
-Since `since` must be in the JSON, build `boardJson` twice: first without `since` for the comparison is circular; instead compute the block map of the current board from the in-memory `board` lists. Simplest correct order: build `boardJson0 = Serialize(BuildJson())` with `since = Array.Empty<string>()`, compute `since` from it, then `boardJson = Serialize(BuildJson())` again with the filled list (`BuildJson` reads the captured `since` variable). Declare `var since = new List<string>(); string sinceTime = "";` before `BuildJson`, and add `since,` to its members.
+The order in the file is: the two declarations, `object BuildJson() => new { …, since, … };`, the `if (prevBoard is not null) { … }` block above, then Task 5's `string boardJson = …` and the writes of `raw/board.json` / `--json-out` / `--json`. `since` and `sinceTime` are declared nowhere else.
 
-Rendering, under the header box (before the GitHub-unavailable line): `if (prevBoard is not null) Console.WriteLine(Dim($"  since {sinceTime}: " + (since.Count == 0 ? "no change" : string.Join(" · ", since))));`
+Rendering, under the header box (before the GitHub-unavailable line), cut to 110 columns (D-008):
+
+```csharp
+if (prevBoard is not null)
+    Console.WriteLine(Dim(Util.Trunc($"  since {sinceTime}: " + (since.Count == 0 ? "no change" : string.Join(" · ", since)), 109)));
+```
 
 - [ ] **Step 5: Run the whole file.**
 Run: `python -m pytest plugins/ado-backlog/scripts/test_my_work.py -q`
@@ -1300,11 +1359,11 @@ git commit -m "feat(ado-backlog): update-ticket.cs changes an existing ticket's 
 **Files:**
 - Modify: `plugins/dev-workflows/hooks/tracker-gate.py` (patterns after `GH_INPUT` ~line 64; new `update_verdict`; `main` ~536)
 - Modify: `plugins/dev-workflows/scripts/test_tracker_gate.py` (new section at the end)
-- Modify: ADR 0476 table row: "`update-ticket.cs` with `AZDO_DRY_RUN=true` set in the command before the run: not checked; any other run: `ask`" (the hook reads the command, as for create runs)
+- Modify: ADR 0476 table row: "`update-ticket.cs` with `AZDO_DRY_RUN=true` set in the command before the run: not checked; any other run: `ask`" (the hook reads the command, as for create runs). Row 32 ("the reason lists the operations") stays true: the ask reason lists them.
 
 **Interfaces:**
-- Consumes: the script name `update-ticket.cs` (Task 7); `quiet_spans`, `_loud`, `assigned`, `HTTP_CLIENT`, `CMD_START`, `AT`, `ENV_PREFIX`, `LAUNCH_PREFIX`, `SEGMENT` (existing).
-- Produces: `update_verdict(command) -> tuple[str, str] | None` (`("deny", reason)` / `("ask", reason)`); `decide(decision, reason)` printing `hookSpecificOutput` with `permissionDecision` = decision.
+- Consumes: the script name `update-ticket.cs` and its input format `{"operations": [{"ticket", "op", …}]}` (Task 7); `quiet_spans`, `_loud`, `assigned`, `first_group`, `_load_plan`, `ARG`, `HTTP_CLIENT`, `CMD_START`, `AT`, `ENV_PREFIX`, `LAUNCH_PREFIX`, `SEGMENT` (existing).
+- Produces: `update_verdict(command, cwd=None) -> tuple[str, str] | None` (`("deny", reason)` / `("ask", reason)`; the ask reason is `UPDATE_ASK` followed by ` Operations: <op> #<ticket>; …` read from the input file the command names, relative paths against `cwd`, or `UPDATE_ASK` alone when that file cannot be read); `update_operations(input_path, cwd) -> list[str]`; `decide(decision, reason)` printing `hookSpecificOutput` with `permissionDecision` = decision.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -1348,6 +1407,26 @@ def test_direct_updates_are_denied(cmd):
     assert verdict == "deny" and "update-ticket.cs" in reason
 
 
+def _ops_file(folder):
+    (folder / "ops.json").write_text(json.dumps({"operations": [
+        {"ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked", "comment": "Unblocked: x."},
+        {"ticket": 399, "rev": 12, "op": "add-tag", "tag": "Blocked"}]}), encoding="utf-8")
+
+
+def test_the_ask_reason_lists_the_operations(tmp_path):
+    # ADR 0476: the person approves the operations, not a script name
+    _ops_file(tmp_path)
+    verdict, reason = tg.update_verdict("dotnet run update-ticket.cs -- ops.json", str(tmp_path))
+    assert verdict == "ask" and reason.startswith(tg.UPDATE_ASK)
+    assert "Operations: remove-tag #430; add-tag #399." in reason
+
+
+def test_an_unreadable_input_still_asks_with_the_fixed_text(tmp_path):
+    assert tg.update_verdict("dotnet run update-ticket.cs -- missing.json", str(tmp_path)) == ("ask", tg.UPDATE_ASK)
+    (tmp_path / "bad.json").write_text("not json", encoding="utf-8")
+    assert tg.update_verdict("dotnet run update-ticket.cs -- bad.json", str(tmp_path)) == ("ask", tg.UPDATE_ASK)
+
+
 def _hook(command, home):
     payload = {"tool_name": "PowerShell", "tool_input": {"command": command}, "cwd": str(home)}
     env = dict(os.environ, USERPROFILE=str(home), HOME=str(home))
@@ -1362,10 +1441,17 @@ def test_the_hook_answers_ask_and_deny(tmp_path):
     out = _hook("az boards work-item update --id 406 --state Closed", tmp_path)
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert _hook('$env:AZDO_DRY_RUN = "true"; ' + UPD, tmp_path) is None
+
+
+def test_the_hook_reads_the_input_from_the_payload_cwd(tmp_path):
+    _ops_file(tmp_path)
+    out = _hook("dotnet run update-ticket.cs -- ops.json", tmp_path)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert "remove-tag #430; add-tag #399" in out["hookSpecificOutput"]["permissionDecisionReason"]
 ```
 
 - [ ] **Step 2: Run to see them fail.**
-Run: `python -m pytest plugins/dev-workflows/scripts/test_tracker_gate.py -q -k "update or ask_and_deny or reads_and_dry"`
+Run: `python -m pytest plugins/dev-workflows/scripts/test_tracker_gate.py -q -k "update or ask_and_deny or reads_and_dry or operations or unreadable or payload_cwd"`
 Expected: FAIL: `module 'tracker_gate' has no attribute 'update_verdict'`.
 
 - [ ] **Step 3: Implement.** After `GH_INPUT`:
@@ -1387,11 +1473,26 @@ UPDATE_DENY = ("Tracker gate (ADR 0476): an existing ticket is changed only thro
                "AZDO_DRY_RUN=true to show the change, then for real once the person said yes.")
 UPDATE_ASK = ("Tracker gate (ADR 0476): update-ticket.cs may write to the tracker. Approve only if you "
               "said yes to these changes in this conversation.")
+# The input file: the first argument after update-ticket.cs (and an optional --).
+UPDATE_INPUT = re.compile(r"update-ticket\.cs[\"']?\s+(?:--\s+)?" + ARG, re.I)
 
 
-def update_verdict(command):
+def update_operations(input_path, cwd):
+    """'<op> #<ticket>' for each operation of update-ticket.cs's input file; [] when the file
+    cannot be read (best effort: the ask then falls back to the fixed text)."""
+    if not input_path:
+        return []
+    try:
+        plan = _load_plan(input_path, cwd or os.getcwd())
+    except (OSError, ValueError):
+        return []
+    ops = plan.get("operations") if isinstance(plan, dict) else None
+    return [f"{o.get('op')} #{o.get('ticket')}" for o in ops if isinstance(o, dict)] if isinstance(ops, list) else []
+
+
+def update_verdict(command, cwd=None):
     """('deny', reason) for a direct change to an existing ticket, ('ask', reason) for an
-    update-ticket.cs run that may be real, else None."""
+    update-ticket.cs run that may be real (the reason lists its operations), else None."""
     spans = quiet_spans(command)
     http = HTTP_CLIENT.search(command)
     if any(_loud(rx, command, spans) for rx in DIRECT_UPDATE) or (http and (
@@ -1402,7 +1503,9 @@ def update_verdict(command):
         script = m.end() - len("update-ticket.cs")
         dry = assigned(command, "AZDO_DRY_RUN", before=script)
         if dry is None or dry.lower() != "true":
-            return ("ask", UPDATE_ASK)
+            im = UPDATE_INPUT.match(command, script)
+            ops = update_operations(first_group(im) if im else None, cwd)
+            return ("ask", UPDATE_ASK + (" Operations: " + "; ".join(ops) + "." if ops else ""))
     return None
 
 
@@ -1424,7 +1527,7 @@ def decide(decision, reason):
         reason = gate(payload, home)
         verdict = None
         if not reason and payload.get("tool_name") in ("Bash", "PowerShell"):
-            verdict = update_verdict(payload["tool_input"]["command"])
+            verdict = update_verdict(payload["tool_input"]["command"], payload.get("cwd") or os.getcwd())
     except Exception as e:  # fail closed (ADR 0458)
         reason, verdict = (f"Tracker gate: the gate script failed ({type(e).__name__}: {e}), "
                            "so the command is stopped (fail closed, ADR 0458)."), None
@@ -1435,7 +1538,7 @@ def decide(decision, reason):
     return 0
 ```
 
-Update the module docstring: add a third bullet "- a change to an existing ticket goes only through update-ticket.cs: a direct update command is denied, a real update-ticket.cs run answers "ask" (ADR 0476)", and change "the hook never answers "allow"" to "the hook never answers "allow"; it answers "ask" only for update-ticket.cs".
+Update the module docstring: add a third bullet "- a change to an existing ticket goes only through update-ticket.cs: a direct update command is denied, a real update-ticket.cs run answers "ask" and its reason lists the operations of the input file (ADR 0476)", and change "the hook never answers "allow"" to "the hook never answers "allow"; it answers "ask" only for update-ticket.cs".
 
 - [ ] **Step 4: Run the whole test file.**
 Run: `python -m pytest plugins/dev-workflows/scripts/test_tracker_gate.py -q`
@@ -1445,7 +1548,7 @@ Expected: all PASS (the create tests unchanged).
 
 ```bash
 git add plugins/dev-workflows/hooks/tracker-gate.py plugins/dev-workflows/scripts/test_tracker_gate.py docs/adr/workflow-daily-work-0476-a-change-to-an-existing-tracker-item-goes-through-one-script-and-always-asks-the-person.md
-git commit -m "feat(dev-workflows): the tracker gate asks before update-ticket.cs writes and stops a direct change to an existing ticket (ADR 0476)"
+git commit -m "feat(dev-workflows): the tracker gate asks before update-ticket.cs writes, listing its operations, and stops a direct change to an existing ticket (ADR 0476)"
 ```
 
 ---
@@ -1457,14 +1560,14 @@ git commit -m "feat(dev-workflows): the tracker gate asks before update-ticket.c
 - Create: `plugins/ado-backlog/scripts/test_check_my_work.py`
 
 **Interfaces:**
-- Consumes: `raw/board.json` (Tasks 2-6: `generatedAt`, `tickets[].rev`, `projects[].pickUp|waitingForReview|blocked`, `github.repos[].name|waitingOnMe`, `knowledgeBase`), `readings.jsonl` (`source`, `fingerprint`); the transcript shape measured in Task 1.
-- Produces: `check(day: str, transcript: str | None = None) -> list[str]` (empty = complete); CLI `python check_my_work.py <day> [--transcript <path>]` exit 0/1; `VERDICTS`, `KINDS`. The check record format (`findings.json`) is spec §8, with `blocks[].verdict` one of `cleared`, `your-move`, `still-blocked`, `ask-owner`, `yours`, `not-marked`; `items[].kind` one of `work-deadline`, `reminder`, `other-deadline`; `pick.kind` one of `ticket` (`id`), `pr` (`repo`, `number`), `none`.
+- Consumes: `raw/board.json` (Tasks 2-6: `generatedAt`, `tickets[].rev`, `projects[].pickUp|waitingForReview|blocked`, `github.repos[].name|waitingOnMe|mine`, `knowledgeBase`); `findings.prev.json` (Task 5: the check record of the day's run before); the knowledge base folder itself (its current state, read the way `my-work.cs` reads it in Task 4: `git log -1 --format=%H` when the folder has `.git`, else the date of its newest file); the transcript shape measured in Task 1 (a Stop hook feedback entry is a `type: "user"` entry with string `message.content` starting "Stop hook feedback:", `isMeta: true`, `hookText: true`).
+- Produces: `check(day: str, transcript: str | None = None) -> list[str]` (empty = complete); CLI `python check_my_work.py <day> [--transcript <path>]` exit 0/1; `VERDICTS`, `KINDS`, `PICK_KINDS`; `kb_state(folder) -> str | None`; `same_state(a, b) -> bool`. The one transcript parser, imported by Task 10's gate (D3): `read_entries(path) -> list[dict]`, `blocks_of(entry) -> list[dict]`, `is_typed(entry) -> bool` (a prompt the person typed; never an `isMeta` entry), `this_turn(entries) -> (list, dict)`, `text_of(content) -> str`, `tool_uses(entries) -> list[(id, name, input)]`, `is_board_run(input) -> bool`. The check record format (`findings.json`) is spec §8, with `blocks[].verdict` one of `cleared`, `your-move`, `still-blocked`, `ask-owner`, `yours`, `not-marked`; `items[].kind` one of `work-deadline`, `reminder`, `other-deadline`; `pick.kind` one of `ticket` (`id`: in Pick up next or Waiting for review), `pr` (`repo`, `number`: rule 2 in `waitingOnMe`, rule 3 in `mine`), `deadline` (`item`: the index in `items` of a `work-deadline` with `ticket: null` and a `draft`; rule 1), `none`.
 
 - [ ] **Step 1: Write the failing tests.**
 
 ```python
 """Tests of check_my_work.py (ADR 0475, spec section 8)."""
-import importlib.util, json, os, pathlib, subprocess, sys
+import datetime, importlib.util, json, os, pathlib, shutil, subprocess, sys
 import pytest
 
 HERE = pathlib.Path(__file__).parent
@@ -1472,14 +1575,18 @@ _spec = importlib.util.spec_from_file_location("check_my_work", HERE / "check_my
 cmw = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cmw)
 
+# The knowledge base of the fixture has no git: its state is the date of its newest file.
+KB_TIME = datetime.datetime(2026, 12, 8, 9, 0).timestamp()
+
 
 def board(kb_folder):
     return {
         "generatedAt": "2026-12-08T09:00:00+07:00",
-        "tickets": [{"id": 399, "rev": 12}, {"id": 400, "rev": 5}, {"id": 406, "rev": 9}],
-        "projects": [{"pickUp": [{"id": 399}, {"id": 400}], "waitingForReview": [], "blocked": [{"id": 406}]}],
-        "github": {"repos": [{"name": "acme/shop", "waitingOnMe": [57]}]},
-        "knowledgeBase": {"folder": str(kb_folder), "commit": "abc123", "lastChange": "2026-12-08",
+        "tickets": [{"id": 394, "rev": 7}, {"id": 399, "rev": 12}, {"id": 400, "rev": 5}, {"id": 406, "rev": 9}],
+        "projects": [{"pickUp": [{"id": 399}, {"id": 400}], "waitingForReview": [{"id": 394}],
+                      "blocked": [{"id": 406}]}],
+        "github": {"repos": [{"name": "acme/shop", "mine": [72], "waitingOnMe": [57]}]},
+        "knowledgeBase": {"folder": str(kb_folder), "commit": None, "lastChange": "2026-12-08",
                           "workingDaysAgo": 0, "unavailable": None},
     }
 
@@ -1487,7 +1594,7 @@ def board(kb_folder):
 def findings():
     return {
         "run": "2026-12-08T09:05:00+07:00", "board": "raw/board.json",
-        "knowledgeBase": {"folder": "", "commit": "abc123", "lastChange": "2026-12-08", "reused": False, "unavailable": None},
+        "knowledgeBase": {"folder": "", "commit": None, "lastChange": "2026-12-08", "reused": False, "unavailable": None},
         "items": [
             {"kind": "work-deadline", "what": "export", "due": "2026-12-12", "ticket": 399,
              "source": "wiki/a.md", "sourceDate": "2026-12-07", "mark": "reported"},
@@ -1502,11 +1609,14 @@ def findings():
     }
 
 
-@pytest.fixture
-def day(tmp_path):
+def make_day(tmp_path):
+    """A day folder whose findings.json passes, and its knowledge base (no git, newest file 2026-12-08).
+    Task 10's gate tests import it."""
     kb = tmp_path / "kb"
     (kb / "wiki").mkdir(parents=True)
-    (kb / "wiki" / "a.md").write_text("x", encoding="utf-8")
+    page = kb / "wiki" / "a.md"
+    page.write_text("x", encoding="utf-8")
+    os.utime(page, (KB_TIME, KB_TIME))
     d = tmp_path / "day"
     (d / "raw").mkdir(parents=True)
     (d / "raw" / "board.json").write_text(json.dumps(board(kb)), encoding="utf-8")
@@ -1514,6 +1624,15 @@ def day(tmp_path):
     f["knowledgeBase"]["folder"] = str(kb)
     (d / "findings.json").write_text(json.dumps(f), encoding="utf-8")
     return d
+
+
+@pytest.fixture
+def day(tmp_path):
+    return make_day(tmp_path)
+
+
+def kb_of(day):
+    return pathlib.Path(json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))["knowledgeBase"]["folder"])
 
 
 def edit(day, change):
@@ -1542,7 +1661,38 @@ def test_findings_older_than_the_board_fail(day):
 
 
 def test_another_knowledge_base_state_fails_step_2(day):
-    edit(day, lambda f: f["knowledgeBase"].update(commit="old999"))
+    edit(day, lambda f: f["knowledgeBase"].update(lastChange="2026-12-01"))
+    assert any(p.startswith("step 2") for p in cmw.check(str(day)))
+
+
+def test_a_knowledge_base_that_changed_after_the_findings_fails_step_2(day):
+    # spec section 8 step 2: compared with the folder's CURRENT state, not the board's
+    newer = kb_of(day) / "wiki" / "b.md"
+    newer.write_text("y", encoding="utf-8")
+    t = datetime.datetime(2026, 12, 9, 8, 0).timestamp()
+    os.utime(newer, (t, t))
+    assert any(p.startswith("step 2") and "2026-12-09" in p for p in cmw.check(str(day)))
+
+
+def _git(*args, cwd):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                   cwd=cwd, check=True, capture_output=True)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_git_knowledge_base_is_compared_with_its_current_commit(day):
+    kb = kb_of(day)
+    _git("init", "-q", cwd=kb)
+    _git("add", "-A", cwd=kb)
+    _git("commit", "-q", "-m", "one", cwd=kb)
+    head = subprocess.run(["git", "-C", str(kb), "rev-parse", "HEAD"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+    assert cmw.kb_state(str(kb)) == head
+    edit(day, lambda f: f["knowledgeBase"].update(commit=head[:7]))     # a short hash names the same commit
+    assert cmw.check(str(day)) == []
+    (kb / "wiki" / "b.md").write_text("y", encoding="utf-8")
+    _git("add", "-A", cwd=kb)
+    _git("commit", "-q", "-m", "two", cwd=kb)
     assert any(p.startswith("step 2") for p in cmw.check(str(day)))
 
 
@@ -1572,11 +1722,29 @@ def test_a_verdict_for_an_old_revision_fails_step_4(day):
 
 
 @pytest.mark.parametrize("pick", [
+    {"kind": "ticket", "id": 399, "rule": 4, "reason": "Active work"},                      # Pick up next
+    {"kind": "ticket", "id": 394, "rule": 4, "reason": "its review came back"},             # Waiting for review
+    {"kind": "pr", "repo": "acme/shop", "number": 72, "rule": 3, "reason": "your PR, changes requested"},
+    {"kind": "deadline", "item": 1, "rule": 1, "reason": "due tomorrow, no ticket yet"},    # spec section 6 rule 1
+])
+def test_every_kind_of_pick_the_rules_allow_passes(day, pick):
+    edit(day, lambda f: f.update(pick=pick))
+    assert cmw.check(str(day)) == []
+
+
+@pytest.mark.parametrize("pick", [
     {"kind": "ticket", "id": 406, "rule": 4, "reason": "x"},        # blocked, not pick-up
     {"kind": "pr", "repo": "acme/shop", "number": 58, "rule": 2, "reason": "x"},
+    {"kind": "pr", "repo": "acme/shop", "number": 72, "rule": 2, "reason": "x"},   # mine: rule 3, not a review
+    {"kind": "pr", "repo": "acme/shop", "number": 57, "rule": 3, "reason": "x"},   # waiting on me: rule 2
+    {"kind": "deadline", "item": 0, "rule": 1, "reason": "x"},     # that deadline has a ticket
+    {"kind": "deadline", "item": 2, "rule": 1, "reason": "x"},     # a reminder
+    {"kind": "deadline", "item": 7, "rule": 1, "reason": "x"},     # no such item
+    {"kind": "deadline", "item": 1, "rule": 4, "reason": "x"},     # a deadline pick is rule 1
     {"kind": "ticket", "id": 399, "rule": 9, "reason": "x"},
     {"kind": "ticket", "id": 399, "rule": 4, "reason": " "},
     {"kind": "none", "reason": "nothing"},                            # there is work
+    {"kind": "task", "id": 399, "rule": 4, "reason": "x"},
 ])
 def test_a_wrong_pick_fails_step_4(day, pick):
     edit(day, lambda f: f.update(pick=pick))
@@ -1617,13 +1785,41 @@ def test_the_transcript_must_show_a_knowledge_base_read_after_the_board(day, tmp
     assert cmw.check(str(day), t) == []
 
 
-def test_reused_findings_pass_when_an_earlier_run_read_the_same_commit(day, tmp_path):
+def test_reused_findings_pass_only_against_the_run_before(day, tmp_path):
+    # ADR 0475 step 2: the evidence is findings.prev.json, which my-work.cs --full moved there (Task 5)
     edit(day, lambda f: f["knowledgeBase"].update(reused=True))
     t = _transcript(tmp_path, [("PowerShell", {"command": "dotnet run my-work.cs -- --full"})])
-    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))
-    (day / "readings.jsonl").write_text(json.dumps({"source": "kb", "key": "overview", "fingerprint": "abc123"}) + "\n",
-                                       encoding="utf-8")
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))      # no findings.prev.json
+    (day / "readings.jsonl").write_text(json.dumps({"source": "kb", "key": "overview", "fingerprint": "2026-12-08"})
+                                        + "\n", encoding="utf-8")
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))      # a line the agent wrote is not evidence
+    prev = findings()
+    prev["knowledgeBase"]["lastChange"] = "2026-12-01"
+    (day / "findings.prev.json").write_text(json.dumps(prev), encoding="utf-8")
+    assert any(p.startswith("step 2") for p in cmw.check(str(day), t))      # the run before read another state
+    prev["knowledgeBase"]["lastChange"] = "2026-12-08"
+    (day / "findings.prev.json").write_text(json.dumps(prev), encoding="utf-8")
     assert cmw.check(str(day), t) == []
+
+
+FEEDBACK = {"type": "user", "isMeta": True, "hookText": True, "uuid": "f1",
+            "message": {"role": "user", "content": "Stop hook feedback:\nmy-work gate (ADR 0475): ..."}}
+TYPED = {"type": "user", "uuid": "u1", "message": {"role": "user", "content": "what do I work on?"}}
+
+
+def test_stop_hook_feedback_is_not_a_typed_prompt():
+    # measured in Task 1's probe: the feedback of a Stop block is a user entry with isMeta true
+    assert cmw.is_typed(TYPED) and not cmw.is_typed(FEEDBACK)
+    tool_result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "b1", "content": "ok"}]}}
+    assert not cmw.is_typed(tool_result)
+    entries = [{"type": "user", "uuid": "u0", "message": {"content": "earlier"}}, TYPED,
+               {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "b1", "name": "PowerShell",
+                                                               "input": {"command": "dotnet run my-work.cs -- --full"}}]}},
+               tool_result, FEEDBACK]
+    turn, first = cmw.this_turn(entries)
+    assert first is TYPED and len(turn) == 4
+    assert [(i, n) for i, n, _ in cmw.tool_uses(turn)] == [("b1", "PowerShell")]
+    assert cmw.is_board_run(cmw.tool_uses(turn)[0][2])
 
 
 def test_the_cli_exits_1_and_lists_the_problems(day):
@@ -1644,19 +1840,25 @@ Expected: FAIL (module missing).
 
   python check_my_work.py <day folder> [--transcript <path>]
 
-Compares findings.json with raw/board.json of the same day folder and, given a transcript,
-that the knowledge base was read after the board run. Prints one line per problem and exits 1,
-or prints "check record complete" and exits 0. Standard library only (it runs as python -I).
+Compares findings.json with raw/board.json of the same day folder and with the knowledge
+base's current state and, given a transcript, that the knowledge base was read after the board
+run. Prints one line per problem and exits 1, or prints "check record complete" and exits 0.
+It also holds the one transcript parser; my-work-gate.py imports it, so the two cannot drift.
+Standard library only (it runs as python -I).
 """
 import argparse
 import json
 import os
+import re
+import subprocess
 import sys
 from datetime import date, datetime
 
 KINDS = {"work-deadline", "reminder", "other-deadline"}
 VERDICTS = {"cleared", "your-move", "still-blocked", "ask-owner", "yours", "not-marked"}
+PICK_KINDS = ("ticket", "pr", "deadline", "none")
 RULES = {1, 2, 3, 4, 5}
+HEX = re.compile(r"[0-9a-f]{7,40}")
 
 
 def _load(path):
@@ -1683,47 +1885,118 @@ def _slash(text):
     return str(text).replace("\\\\", "/").replace("\\", "/").lower()
 
 
-def _tool_uses(transcript):
-    """(name, input) of every tool_use block in the transcript, in order."""
+# ---- the transcript (shape measured in Task 1; my-work-gate.py imports these) -------------
+
+def read_entries(path):
+    """Every JSON object line of a transcript, in order."""
     out = []
-    with open(transcript, encoding="utf-8-sig", errors="replace") as fh:
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:
         for line in fh:
             try:
-                entry = json.loads(line)
+                e = json.loads(line)
             except ValueError:
                 continue
-            content = (entry.get("message") or {}).get("content") if isinstance(entry, dict) else None
-            for block in content if isinstance(content, list) else []:
-                if isinstance(block, dict) and block.get("type") == "tool_use":
-                    out.append((block.get("name"), block.get("input") or {}))
+            if isinstance(e, dict):
+                out.append(e)
     return out
+
+
+def blocks_of(entry):
+    c = (entry.get("message") or {}).get("content")
+    return [b for b in c if isinstance(b, dict)] if isinstance(c, list) else []
+
+
+def is_typed(entry):
+    """A prompt the person typed. Not a tool result, and not an isMeta entry: the feedback of
+    a Stop hook block is a user entry with string content and isMeta true (Task 1 probe), and
+    must not start a new turn."""
+    if entry.get("type") != "user" or entry.get("isMeta"):
+        return False
+    c = (entry.get("message") or {}).get("content")
+    if isinstance(c, str):
+        return True
+    bl = blocks_of(entry)
+    return bool(bl) and not any(b.get("type") == "tool_result" for b in bl)
+
+
+def this_turn(entries):
+    """(the entries from the last typed prompt on, that prompt's entry)."""
+    start = max((i for i, e in enumerate(entries) if is_typed(e)), default=0)
+    return entries[start:], (entries[start] if entries else {})
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(text_of(x.get("text", x.get("content", ""))) if isinstance(x, dict) else str(x)
+                         for x in content)
+    return ""
+
+
+def tool_uses(entries):
+    """(id, name, input) of every tool_use block, in order."""
+    return [(b.get("id"), b.get("name"), b.get("input") if isinstance(b.get("input"), dict) else {})
+            for e in entries for b in blocks_of(e) if b.get("type") == "tool_use"]
+
+
+def is_board_run(tool_input):
+    cmd = str((tool_input or {}).get("command", ""))
+    return "my-work.cs" in cmd and "--full" in cmd
 
 
 def kb_read_after_board(transcript, folder):
     """True when a tool call after the last `my-work.cs --full` run names a path under the folder."""
-    uses = _tool_uses(transcript)
-    last = max((i for i, (_, inp) in enumerate(uses)
-                if "my-work.cs" in str(inp.get("command", "")) and "--full" in str(inp.get("command", ""))),
-               default=None)
+    uses = tool_uses(read_entries(transcript))
+    last = max((i for i, (_, _, inp) in enumerate(uses) if is_board_run(inp)), default=None)
     if last is None:
         return False
     want = _slash(folder).rstrip("/")
-    return any(want in _slash(json.dumps(inp)) for _, inp in uses[last + 1:])
+    return any(want in _slash(json.dumps(inp)) for _, _, inp in uses[last + 1:])
 
 
-def earlier_kb_reading(day, fingerprint):
-    path = os.path.join(day, "readings.jsonl")
-    if not fingerprint or not os.path.exists(path):
+# ---- the knowledge base's state ---------------------------------------------------------
+
+def kb_state(folder):
+    """The folder's current state, read as my-work.cs reads it (Task 4): the last commit's full
+    hash when it has .git, else the date (yyyy-MM-dd, local) of its newest file outside .git;
+    None when it cannot be read or holds no file."""
+    if os.path.isdir(os.path.join(folder, ".git")):
+        try:
+            r = subprocess.run(["git", "-C", folder, "log", "-1", "--format=%H"],
+                               capture_output=True, text=True, timeout=30)
+            if r.returncode == 0 and r.stdout.strip():
+                return r.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    newest = None
+    try:
+        for root, dirs, files in os.walk(folder):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for name in files:
+                m = os.path.getmtime(os.path.join(root, name))
+                newest = m if newest is None or m > newest else newest
+    except OSError:
+        return None
+    return None if newest is None else datetime.fromtimestamp(newest).date().isoformat()
+
+
+def same_state(a, b):
+    """Equal, or two hashes of which one is the start of the other (a short hash names the commit)."""
+    a, b = str(a or "").lower(), str(b or "").lower()
+    if not a or not b:
         return False
-    with open(path, encoding="utf-8-sig") as fh:
-        for line in fh:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            if r.get("source") == "kb" and r.get("fingerprint") == fingerprint:
-                return True
-    return False
+    return a == b or bool(HEX.fullmatch(a) and HEX.fullmatch(b) and (a.startswith(b) or b.startswith(a)))
+
+
+def earlier_state(day):
+    """The knowledge base state named by findings.prev.json, the check record of the day's run
+    before (my-work.cs --full moves findings.json there, Task 5); None when there is none."""
+    try:
+        kb = _load(os.path.join(day, "findings.prev.json")).get("knowledgeBase") or {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    return (kb.get("commit") or kb.get("lastChange")) if isinstance(kb, dict) else None
 
 
 def check(day, transcript=None):
@@ -1751,18 +2024,21 @@ def check(day, transcript=None):
             problems.append("step 2: the board has no knowledge base "
                             f"({bkb.get('unavailable')}); findings.knowledgeBase.unavailable must say why")
     else:
-        state_b = bkb.get("commit") or bkb.get("lastChange")
-        state_f = fkb.get("commit") or fkb.get("lastChange")
-        if state_b != state_f:
-            problems.append(f"step 2: findings name knowledge base state {state_f}, the board read {state_b} - "
-                            "read the pages that changed")
-        elif transcript is not None:
-            if fkb.get("reused"):
-                if not earlier_kb_reading(day, state_b):
-                    problems.append("step 2: findings say reused, but no earlier knowledge base reading of "
-                                    f"{state_b} is in readings.jsonl")
-            elif not kb_read_after_board(transcript, bkb["folder"]):
-                problems.append("step 2: no read under the knowledge base folder after the board run in this turn")
+        # spec section 8 step 2: the folder's CURRENT state, not the one the board recorded
+        current = kb_state(bkb["folder"])
+        recorded = fkb.get("commit") or fkb.get("lastChange")
+        if current is None:
+            problems.append(f"step 2: the knowledge base folder {bkb['folder']} cannot be read now")
+        elif not same_state(recorded, current):
+            problems.append(f"step 2: findings name knowledge base state {recorded}, the folder is now at "
+                            f"{current} - read the pages that changed")
+        elif fkb.get("reused"):
+            # only the run before can be evidence: the agent writes readings.jsonl itself (ADR 0475)
+            if not same_state(earlier_state(day), current):
+                problems.append("step 2: findings say reused, but findings.prev.json (the run before today) "
+                                f"does not name knowledge base state {current} - read the knowledge base")
+        elif transcript is not None and not kb_read_after_board(transcript, bkb["folder"]):
+            problems.append("step 2: no read under the knowledge base folder after the board run in this turn")
 
     # step 3
     revs = {t.get("id"): t.get("rev") for t in board.get("tickets") or []}
@@ -1795,7 +2071,9 @@ def check(day, transcript=None):
         waiting_ids |= {r["id"] for r in p.get("waitingForReview") or []}
         for r in p.get("blocked") or []:
             blocked[r["id"]] = revs.get(r["id"])
-    prs = {(r.get("name"), n) for r in (board.get("github") or {}).get("repos") or [] for n in r.get("waitingOnMe") or []}
+    gh_repos = (board.get("github") or {}).get("repos") or []
+    waiting_on_me = {(r.get("name"), n) for r in gh_repos for n in r.get("waitingOnMe") or []}
+    mine = {(r.get("name"), n) for r in gh_repos for n in r.get("mine") or []}
     rows = {b.get("ticket"): b for b in f.get("blocks") or []}
     for tid, rev in sorted(blocked.items()):
         b = rows.get(tid)
@@ -1805,21 +2083,33 @@ def check(day, transcript=None):
             problems.append(f"step 4: the verdict of #{tid} is for revision {b.get('rev')}, the board has {rev}")
         elif b.get("verdict") not in VERDICTS:
             problems.append(f"step 4: #{tid} has verdict {b.get('verdict')!r} (one of {sorted(VERDICTS)})")
+    # the pick, by the rules of spec section 6
     pick = f.get("pick") or {}
-    kind = pick.get("kind")
+    kind, rule = pick.get("kind"), pick.get("rule")
     if kind == "ticket":
         if pick.get("id") not in pick_ids | waiting_ids:
             problems.append(f"step 4: the pick #{pick.get('id')} is not in Pick up next or Waiting for review")
     elif kind == "pr":
-        if (pick.get("repo"), pick.get("number")) not in prs:
-            problems.append(f"step 4: the pick PR {pick.get('repo')}#{pick.get('number')} is not waiting on you")
+        key = (pick.get("repo"), pick.get("number"))
+        if not ((rule == 2 and key in waiting_on_me) or (rule == 3 and key in mine)):
+            problems.append(f"step 4: the pick PR {key[0]}#{key[1]} is neither waiting on you (rule 2) "
+                            "nor yours (rule 3)")
+    elif kind == "deadline":
+        i = pick.get("item")
+        it = items[i] if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(items) else None
+        if not (isinstance(it, dict) and it.get("kind") == "work-deadline"
+                and it.get("ticket") is None and it.get("draft")):
+            problems.append(f"step 4: the pick names items[{i}], which is not a work deadline with no ticket "
+                            "and a draft")
+        elif rule != 1:
+            problems.append(f"step 4: a deadline pick is rule 1, not {rule!r}")
     elif kind == "none":
-        if pick_ids or prs:
+        if pick_ids or waiting_on_me:
             problems.append("step 4: the pick is none, but there is pick-up work or a review waiting on you")
     else:
-        problems.append(f"step 4: pick.kind is {kind!r} (ticket, pr or none)")
-    if kind in ("ticket", "pr") and pick.get("rule") not in RULES:
-        problems.append(f"step 4: the pick's rule is {pick.get('rule')!r} (1-5, spec section 6)")
+        problems.append(f"step 4: pick.kind is {kind!r} (one of {', '.join(PICK_KINDS)})")
+    if kind in ("ticket", "pr", "deadline") and rule not in RULES:
+        problems.append(f"step 4: the pick's rule is {rule!r} (1-5, spec section 6)")
     if not str(pick.get("reason", "")).strip():
         problems.append("step 4: the pick has no reason")
     return problems
@@ -1864,8 +2154,8 @@ git commit -m "feat(ado-backlog): check_my_work.py checks the check record again
 - Create: `plugins/ado-backlog/scripts/test_my_work_gate.py`
 
 **Interfaces:**
-- Consumes: `check_my_work.check(day, transcript)` (Task 9); the `day folder: <path>` line / `"dayFolder"` JSON field (Task 5); the Stop payload names measured in Task 1 (`transcript_path`, `session_id`).
-- Produces: hook output `{"decision": "block", "reason": "my-work gate (ADR 0475): …"}`, or after 3 blocks in one turn `{"systemMessage": "my-work gate: …"}`; `my-work-gate.py --install`; state file `<temp>/my-work/gate-state.json`. The SKILL's self-check (Task 11) looks for `my-work-gate.py` in `~/.claude/settings.json` `hooks.Stop`.
+- Consumes: from `check_my_work` (Task 9), imported, never copied (one transcript parser): `check(day, transcript)`, `read_entries`, `this_turn`, `blocks_of`, `text_of`, `tool_uses`, `is_board_run`; `make_day(tmp_path)` from `test_check_my_work.py` (tests); the `day folder: <path>` line / `"dayFolder"` JSON field (Task 5) - the day folder is found from the printed line, not from `AZDO_ORG` (the hook's environment may lack it; spec §8 says so); the Stop payload names measured in Task 1 (`transcript_path`, `session_id`) and the Stop hook feedback entry (`type: "user"`, string `message.content` starting "Stop hook feedback:", `isMeta: true`), which `is_typed` skips so a block does not start a new turn.
+- Produces: hook output `{"decision": "block", "reason": "my-work gate (ADR 0475): …"}`, or after 3 blocks in one turn `{"systemMessage": "my-work gate: …"}`; `my-work-gate.py --install`; state file at the path in env `MY_WORK_GATE_STATE` when set (the tests set it), else `<temp>/my-work/gate-state.json`. The SKILL's self-check (Task 11) looks for `my-work-gate.py` in `~/.claude/settings.json` `hooks.Stop`.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -1879,20 +2169,27 @@ GATE = HOOKS / "my-work-gate.py"
 
 
 def transcript(tmp_path, day=None, run_board=True, name="t.jsonl"):
+    """A turn: the typed prompt, then (run_board) the --full run whose result prints `day folder: <day>`;
+    with day=None the result has no `day folder:` line at all."""
     lines = [{"type": "user", "uuid": "u1", "message": {"role": "user", "content": "what do I work on?"}}]
     if run_board:
+        text = "... table ...\n" + (f"  day folder: {day}\n" if day is not None else "")
         lines.append({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "b1", "name": "PowerShell",
                       "input": {"command": "$env:UseAppHost='false'; dotnet run my-work.cs -- --full"}}]}})
         lines.append({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "b1",
-                      "content": [{"type": "text", "text": f"... table ...\n  day folder: {day}\n"}]}]}})
+                      "content": [{"type": "text", "text": text}]}]}})
     p = tmp_path / name
     p.write_text("\n".join(json.dumps(l) for l in lines), encoding="utf-8")
     return p
 
 
+def append(t, entry):
+    t.write_text(t.read_text(encoding="utf-8") + "\n" + json.dumps(entry), encoding="utf-8")
+
+
 def run_gate(tmp_path, t):
-    env = dict(os.environ, TEMP=str(tmp_path / "tmp"), TMP=str(tmp_path / "tmp"))
-    (tmp_path / "tmp").mkdir(exist_ok=True)
+    # the state file is named explicitly: TMPDIR / TEMP differences cannot share it between runs
+    env = dict(os.environ, MY_WORK_GATE_STATE=str(tmp_path / "gate-state.json"))
     payload = {"session_id": "s1", "transcript_path": str(t), "hook_event_name": "Stop", "stop_hook_active": False}
     p = subprocess.run([sys.executable, "-I", str(GATE)], input=json.dumps(payload).encode(), capture_output=True, env=env)
     assert p.returncode == 0, p.stderr
@@ -1912,23 +2209,19 @@ def test_an_incomplete_record_blocks_the_turn(tmp_path):
 
 
 def test_a_missing_day_folder_line_blocks(tmp_path):
-    out = run_gate(tmp_path, transcript(tmp_path, day=None).with_name("t.jsonl"))
-    assert out["decision"] == "block"
+    # the --full run's result has no `day folder:` line at all
+    out = run_gate(tmp_path, transcript(tmp_path, day=None))
+    assert out["decision"] == "block" and "printed no 'day folder:' line" in out["reason"]
 
 
-def test_a_complete_record_lets_the_turn_end(tmp_path, monkeypatch):
-    # reuse the checker's own passing fixture
+def test_a_complete_record_lets_the_turn_end(tmp_path):
     sys.path.insert(0, str(pathlib.Path(__file__).parent))
-    import test_check_my_work as t
-    day = t.day.__wrapped__(tmp_path) if hasattr(t.day, "__wrapped__") else None
-    if day is None:
-        pytest.skip("fixture helper not importable")
-    tr = transcript(tmp_path, day)
+    from test_check_my_work import make_day
+    day = make_day(tmp_path)
     kb = json.loads((day / "raw" / "board.json").read_text(encoding="utf-8"))["knowledgeBase"]["folder"]
-    lines = tr.read_text(encoding="utf-8").splitlines()
-    lines.append(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "r1", "name": "Read",
-                 "input": {"file_path": kb + "/wiki/a.md"}}]}}))
-    tr.write_text("\n".join(lines), encoding="utf-8")
+    tr = transcript(tmp_path, day)
+    append(tr, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "r1", "name": "Read",
+                "input": {"file_path": kb + "/wiki/a.md"}}]}})
     assert run_gate(tmp_path, tr) is None
 
 
@@ -1938,6 +2231,22 @@ def test_after_three_blocks_the_turn_may_end_with_a_warning(tmp_path):
     (day / "raw" / "board.json").write_text("{}", encoding="utf-8")
     t = transcript(tmp_path, day)
     assert [run_gate(tmp_path, t)["decision"] for _ in range(3)] == ["block"] * 3
+    out = run_gate(tmp_path, t)
+    assert "decision" not in out and "my-work gate" in out["systemMessage"]
+
+
+def test_stop_hook_feedback_does_not_start_a_new_turn(tmp_path):
+    # Task 1 probe: each block comes back as a user entry with string content and isMeta true.
+    # Read as a typed prompt, it would hide the --full run and reset the three-block count.
+    day = tmp_path / "day"
+    (day / "raw").mkdir(parents=True)
+    (day / "raw" / "board.json").write_text("{}", encoding="utf-8")
+    t = transcript(tmp_path, day)
+    for i in range(3):
+        out = run_gate(tmp_path, t)
+        assert out["decision"] == "block"
+        append(t, {"type": "user", "isMeta": True, "hookText": True, "uuid": f"f{i}",
+                   "message": {"role": "user", "content": "Stop hook feedback:\n" + out["reason"]}})
     out = run_gate(tmp_path, t)
     assert "decision" not in out and "my-work gate" in out["systemMessage"]
 
@@ -1958,29 +2267,6 @@ def test_plugin_hooks_json_registers_the_gate_on_stop():
     assert "my-work-gate.py" in hooks["Stop"][0]["hooks"][0]["command"]
 ```
 
-Replace `test_a_complete_record_lets_the_turn_end`'s fixture trick with a direct build if `pytest` fixtures cannot be called: copy the `board()` / `findings()` helpers from `test_check_my_work.py` by import (`from test_check_my_work import board, findings`) and write the two files as that test's `day` fixture does. Use this body:
-
-```python
-def test_a_complete_record_lets_the_turn_end(tmp_path):
-    sys.path.insert(0, str(pathlib.Path(__file__).parent))
-    from test_check_my_work import board, findings
-    kb = tmp_path / "kb"
-    (kb / "wiki").mkdir(parents=True)
-    (kb / "wiki" / "a.md").write_text("x", encoding="utf-8")
-    day = tmp_path / "day"
-    (day / "raw").mkdir(parents=True)
-    (day / "raw" / "board.json").write_text(json.dumps(board(kb)), encoding="utf-8")
-    f = findings()
-    f["knowledgeBase"]["folder"] = str(kb)
-    (day / "findings.json").write_text(json.dumps(f), encoding="utf-8")
-    tr = transcript(tmp_path, day)
-    lines = tr.read_text(encoding="utf-8").splitlines()
-    lines.append(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "r1", "name": "Read",
-                 "input": {"file_path": str(kb / "wiki" / "a.md")}}]}}))
-    tr.write_text("\n".join(lines), encoding="utf-8")
-    assert run_gate(tmp_path, tr) is None
-```
-
 - [ ] **Step 2: Run to see them fail.**
 Run: `python -m pytest plugins/ado-backlog/scripts/test_my_work_gate.py -q`
 Expected: FAIL (hook missing).
@@ -1997,12 +2283,18 @@ On a turn that ran `my-work.cs --full`, the turn may end only when the check rec
 answers {"decision": "block", "reason": ...}; after three blocks in one turn it lets the turn
 end with a warning (D-021). A turn with no --full run is not checked.
 
+The transcript is read by check_my_work's parser (one parser for the checker and the gate).
+Without check_my_work.py beside the hook or in ../scripts the gate cannot read the turn: it
+warns (systemMessage) and does not block. Once the turn is known to hold a --full run, a
+checker that crashes counts as a failed check.
+
 Standard library only: it runs as `python -I`.
   (no argument)  the hook: reads the Stop payload on stdin
   --install      copies this file and check_my_work.py to ~/.claude/hooks/ and registers
                  one Stop entry in ~/.claude/settings.json
+Environment: MY_WORK_GATE_STATE names the block-count file (tests); default
+<temp>/my-work/gate-state.json.
 """
-import importlib.util
 import json
 import os
 import re
@@ -2018,82 +2310,47 @@ DAY_LINE = re.compile(r"day folder: ([^\r\n]+)")
 DAY_FIELD = re.compile(r'"dayFolder":\s*"((?:[^"\\]|\\.)*)"')
 
 
-def load_checker():
-    for p in (os.path.join(HERE, CHECKER), os.path.join(HERE, "..", "scripts", CHECKER)):
-        if os.path.exists(p):
-            spec = importlib.util.spec_from_file_location("check_my_work", p)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            return mod
+def checker_dir():
+    """Beside the hook (~/.claude/hooks, after --install) or ../scripts (the plugin)."""
+    for d in (HERE, os.path.normpath(os.path.join(HERE, "..", "scripts"))):
+        if os.path.exists(os.path.join(d, CHECKER)):
+            return d
     raise FileNotFoundError(f"{CHECKER} is not beside the hook or in ../scripts")
 
 
-def read_entries(path):
-    out = []
-    with open(path, encoding="utf-8-sig", errors="replace") as fh:
-        for line in fh:
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(e, dict):
-                out.append(e)
-    return out
+def load_checker():
+    # python -I keeps the script's folder and PYTHONPATH off sys.path; an explicit insert works.
+    d = checker_dir()
+    if d not in sys.path:
+        sys.path.insert(0, d)
+    import check_my_work
+    return check_my_work
 
 
-def blocks_of(entry):
-    c = (entry.get("message") or {}).get("content")
-    return [b for b in c if isinstance(b, dict)] if isinstance(c, list) else []
-
-
-def is_typed(entry):
-    if entry.get("type") != "user":
-        return False
-    c = (entry.get("message") or {}).get("content")
-    if isinstance(c, str):
-        return True
-    bl = blocks_of(entry)
-    return bool(bl) and not any(b.get("type") == "tool_result" for b in bl)
-
-
-def this_turn(entries):
-    start = max((i for i, e in enumerate(entries) if is_typed(e)), default=0)
-    return entries[start:], entries[start] if entries else {}
-
-
-def text_of(content):
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(text_of(x.get("text", x.get("content", ""))) if isinstance(x, dict) else str(x) for x in content)
-    return ""
-
-
-def full_run(turn):
+def full_run(cmw, turn):
     """(ran, day folder or None) for the last my-work.cs --full run of the turn."""
-    ids = []
-    for e in turn:
-        for b in blocks_of(e):
-            cmd = str((b.get("input") or {}).get("command", "")) if b.get("type") == "tool_use" else ""
-            if "my-work.cs" in cmd and "--full" in cmd:
-                ids.append(b.get("id"))
+    ids = [i for i, _, inp in cmw.tool_uses(turn) if cmw.is_board_run(inp)]
     if not ids:
         return False, None
     day = None
     for e in turn:
-        for b in blocks_of(e):
+        for b in cmw.blocks_of(e):
             if b.get("type") == "tool_result" and b.get("tool_use_id") == ids[-1]:
-                text = text_of(b.get("content"))
+                text = cmw.text_of(b.get("content"))
                 m = DAY_LINE.findall(text) or [json.loads('"' + x + '"') for x in DAY_FIELD.findall(text)]
                 if m:
                     day = m[-1].strip()
     return True, day
 
 
+def state_path():
+    return (os.environ.get("MY_WORK_GATE_STATE")
+            or os.path.join(tempfile.gettempdir(), "my-work", "gate-state.json"))
+
+
 def bump(session, marker):
-    state_dir = os.path.join(tempfile.gettempdir(), "my-work")
-    os.makedirs(state_dir, exist_ok=True)
-    path = os.path.join(state_dir, "gate-state.json")
+    path = state_path()
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     try:
         with open(path, encoding="utf-8") as fh:
             state = json.load(fh)
@@ -2111,13 +2368,14 @@ def gate(payload):
     transcript = payload.get("transcript_path")
     if not transcript or not os.path.exists(transcript):
         return None
-    turn, first = this_turn(read_entries(transcript))
-    ran, day = full_run(turn)
+    cmw = load_checker()      # missing: main() turns the error into a warning, never a block
+    turn, first = cmw.this_turn(cmw.read_entries(transcript))
+    ran, day = full_run(cmw, turn)
     if not ran:
         return None
     try:
         problems = (["the my-work.cs --full run printed no 'day folder:' line"] if not day
-                    else load_checker().check(day, transcript))
+                    else cmw.check(day, transcript))
     except Exception as e:  # a broken checker counts as a failed check
         problems = [f"the check could not run ({type(e).__name__}: {e})"]
     if not problems:
@@ -2146,11 +2404,12 @@ def is_gate_entry(entry):
 
 
 def install(home):
+    # the same copy / backup / merge / replace steps as tracker-gate.py's install (another plugin):
+    # kept as a copy, as sharing it would need a module both plugins ship
     hooks_dir = os.path.join(home, ".claude", "hooks")
     os.makedirs(hooks_dir, exist_ok=True)
     for name, src in ((HOOK_NAME, os.path.abspath(__file__)),
-                      (CHECKER, os.path.join(HERE, CHECKER) if os.path.exists(os.path.join(HERE, CHECKER))
-                       else os.path.join(HERE, "..", "scripts", CHECKER))):
+                      (CHECKER, os.path.join(checker_dir(), CHECKER))):
         dest = os.path.join(hooks_dir, name)
         if not (os.path.exists(dest) and os.path.samefile(src, dest)):
             shutil.copyfile(src, dest)
@@ -2256,7 +2515,7 @@ if ($PersonalSkills -ne $defaultPersonal) {
 
 - [ ] **Step 4: Run the tests.**
 Run: `python -m pytest plugins/ado-backlog/scripts/test_my_work_gate.py plugins/ado-backlog/scripts/test_check_my_work.py -q`
-Expected: all PASS. `test_a_missing_day_folder_line_blocks` writes `day folder: None`; if the hook reads "None" as a folder, the checker reports "no raw/board.json" - still a block, as the test asserts.
+Expected: all PASS. Run the two files together, as here: `test_a_complete_record_lets_the_turn_end` imports `make_day` from `test_check_my_work.py`.
 
 - [ ] **Step 5: Commit**
 
@@ -2280,7 +2539,7 @@ git commit -m "feat(ado-backlog): the my-work gate holds a turn that ran the ful
 - Regenerate: `skills/`
 
 **Interfaces:**
-- Consumes: everything above: `--full`, `day folder:`, `findings.json` format (Task 9), verdict and kind names, `update-ticket.cs` (Task 7), the gate names (Tasks 8, 10).
+- Consumes: everything above: `--full`, `day folder:`, `findings.prev.json` (Task 5), `findings.json` format (Task 9), verdict, item kind and pick kind names (`ticket`, `pr`, `deadline`, `none`; Task 9), `update-ticket.cs` (Task 7), the gate names (Tasks 8, 10). Every script path in the SKILL is written `${CLAUDE_PLUGIN_ROOT}/scripts/<name>`.
 
 - [ ] **Step 1: Replace `plugins/ado-backlog/skills/my-work/SKILL.md` with:**
 
@@ -2320,14 +2579,15 @@ if ($s -notmatch 'my-work-gate\.py' -or $s -notmatch 'tracker-gate\.py') { "MISS
 
 ```powershell
 $env:UseAppHost = "false"
-dotnet run "${CLAUDE_SKILL_DIR}/scripts/my-work.cs" -- --full
+dotnet run "${CLAUDE_PLUGIN_ROOT}/scripts/my-work.cs" -- --full
 ```
 
 It prints the board and, last, `day folder: <path>`. In that folder (ADR 0477):
 `readings.jsonl` (every read with its query), `raw/` (raw answers, `raw/board.json` the
 classified board), and - yours to write - `findings.json`, the check record. A second run the
-same day reads only what moved and prints `since HH:mm: …`; start from the `findings.json`
-already there and redo only what the change touches.
+same day reads only what moved, prints `since HH:mm: …`, and moves the last `findings.json` to
+`findings.prev.json`: start from that file, redo only what the change touches, and write a new
+`findings.json`.
 
 Two lines in CLAUDE.md (the project's first, else `~/.claude/CLAUDE.md`) steer it:
 `Knowledge base: <folder>` and `Pick-up order: <rule>`. The board prints both and the
@@ -2337,7 +2597,7 @@ knowledge base's last change. With no knowledge base, skip steps 2-3 and write
 ## Step 2 - dated items from the knowledge base (D-012, D-018)
 
 Read, under the knowledge base folder: its overview page and index, the pages changed in the
-last 14 days (on a second run: only the pages changed since the commit in `findings.json`),
+last 14 days (on a second run: only the pages changed since the state in `findings.prev.json`),
 and the pages that name a ticket on the board or its parent. Append one line per read to
 `readings.jsonl`: `{"time": "<iso>", "source": "kb", "key": "<page>", "query": "<search or path>",
 "fingerprint": "<the board's knowledgeBase.commit, else lastChange>", "reused": false}`.
@@ -2384,8 +2644,14 @@ Before showing a draft, open the raw copy behind the wiki page and confirm the w
 4. Active tickets of any sprint, nearest work deadline first;
 5. New tickets by `Pick-up order:` (else sprint, priority, id); a ticket that unblocks another wins a tie.
 
-`"pick": {"kind": "ticket", "id": n}` or `{"kind": "pr", "repo": "<owner/name>", "number": n}`
-(or `{"kind": "none"}` when there is nothing), with `rule`, `reason`, and `then` (the next two).
+`"pick"` is one of, with `rule`, `reason`, and `then` (the next two):
+
+| pick | when |
+|---|---|
+| `{"kind": "deadline", "item": <index in items>}` | rule 1, a work deadline with no ticket yet (`ticket: null`, with its `draft`) |
+| `{"kind": "pr", "repo": "<owner/name>", "number": n}` | rule 2, a pull request waiting on the user; rule 3, the user's own pull request |
+| `{"kind": "ticket", "id": n}` | a ticket in Pick up next or Waiting for review (rules 1, 3, 4, 5) |
+| `{"kind": "none"}` | no rule has a candidate |
 
 ## findings.json (the check record)
 
@@ -2398,8 +2664,10 @@ Before showing a draft, open the raw copy behind the wiki page and confirm the w
   "drafts": [ {"id": "d1", "op": "remove-tag", "ticket": 430, "rev": 4, "answer": null} ] }
 ```
 
-`reused: true` only when the knowledge base's commit equals one an earlier run of the day read.
-Check it yourself before you answer: `python "${CLAUDE_SKILL_DIR}/scripts/check_my_work.py" "<day folder>"`.
+`knowledgeBase.commit` / `lastChange` are the knowledge base's current state (the checker reads
+the folder again). `reused: true` only when `findings.prev.json` - the run before today's -
+names that same state; otherwise read the knowledge base in this turn.
+Check it yourself before you answer: `python "${CLAUDE_PLUGIN_ROOT}/scripts/check_my_work.py" "<day folder>"`.
 The my-work gate (a Stop hook, ADR 0475) runs the same check with the transcript and holds the
 turn until it passes.
 
@@ -2424,7 +2692,7 @@ to that draft. Show it first as a dry run:
 
 ```powershell
 $env:AZDO_DRY_RUN = "true"
-dotnet run "${CLAUDE_SKILL_DIR}/scripts/update-ticket.cs" -- "<day folder>\drafts.json"
+dotnet run "${CLAUDE_PLUGIN_ROOT}/scripts/update-ticket.cs" -- "<day folder>\drafts.json"
 ```
 
 `drafts.json`: `{"operations": [{"ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked",
@@ -2488,7 +2756,7 @@ Use the **my-work** skill: run the board with `--full`, then do its steps 2-4 an
 
 - [ ] **Step 8: Regenerate and check the skills tree.**
 Run: `python scripts/generate_skills_tree.py` then `python scripts/check_skills_tree.py`
-Expected: the checker exits 0; `skills/my-work/scripts/` now holds `my-work.cs`, `update-ticket.cs`, `check_my_work.py`. If `update-ticket.cs` or `check_my_work.py` is missing, the generator follows only files the SKILL names: confirm the SKILL names both with `${CLAUDE_SKILL_DIR}/scripts/…` (it does) and rerun.
+Expected: the checker exits 0; `skills/my-work/scripts/` now holds `my-work.cs`, `update-ticket.cs`, `check_my_work.py`, and the generated `skills/my-work/SKILL.md` names them as `${CLAUDE_SKILL_DIR}/scripts/…` (the generator follows only `${CLAUDE_PLUGIN_ROOT}/…` references - `REF_RE` in `scripts/generate_skills_tree.py` - copies each file and rewrites the reference). The source SKILL keeps `${CLAUDE_PLUGIN_ROOT}/scripts/…`, as the current SKILL and command do: a plugin install has no `skills/my-work/scripts/` folder. If a script is missing from the tree, confirm the source SKILL names it as `${CLAUDE_PLUGIN_ROOT}/scripts/<name>` and rerun.
 
 - [ ] **Step 9: Run every test touched by this plan.**
 Run: `python -m pytest plugins/ado-backlog/scripts plugins/dev-workflows/scripts/test_tracker_gate.py -q`
@@ -2509,13 +2777,27 @@ Done by the controller with the person present; no subagent.
 
 - [ ] **Step 1: Install from the worktree** (the person says yes first; it edits `~/.claude/settings.json`, with a backup): `powershell -ExecutionPolicy Bypass -File scripts/install-my-work-gate.ps1` and `scripts/install-tracker-gate.ps1`. Ask the person to restart Claude Code.
 
-- [ ] **Step 2: Add the line** `Pick-up order: sprint, then what I told the team at the last Developers Meeting, then priority` to the MG-Elevate project's `CLAUDE.md` only if the person says yes (it is their file); `Knowledge base:` is already in the global CLAUDE.md.
+- [ ] **Step 2: Add the line** `Pick-up order: sprint, then what I told the team at the last Developers Meeting, then priority` to the `CLAUDE.md` of the user's project repository only if the person says yes (it is their file); `Knowledge base:` is already in the global CLAUDE.md.
 
-- [ ] **Step 3: Run the board** from the client project folder with the worktree's script: `dotnet run "<worktree>/plugins/ado-backlog/scripts/my-work.cs" -- --full`. Do steps 2-4 by the new SKILL. Expected: the gate blocks if a step is missing; `check_my_work.py "<day folder>"` prints `check record complete`. Record the pick and the number of reads.
+- [ ] **Step 3: Run the board** from the client project folder with the worktree's script (ADR 0439, no apphost):
 
-- [ ] **Step 4: Run it again** within the hour. Expected: `since HH:mm:` line; `readings.jsonl` shows `reused: true` for unchanged tickets and pull requests; the second run is faster (record both times).
+```powershell
+$env:UseAppHost = "false"
+dotnet run -p:UseAppHost=false "<worktree>/plugins/ado-backlog/scripts/my-work.cs" -- --full
+```
 
-- [ ] **Step 5: Interactive `ask`.** Run `update-ticket.cs` with `AZDO_DRY_RUN=false` on a harmless draft only if the person chooses one; otherwise run it with an input whose `rev` is deliberately wrong (exit 2, nothing written) and confirm the permission prompt appeared first. Record in spec §13 that the prompt was seen.
+If Windows answers "Access is denied" (an apphost cached by an earlier build), add `--no-cache` and note it beside the time. Do steps 2-4 by the new SKILL. Expected: the gate blocks if a step is missing; `check_my_work.py "<day folder>"` prints `check record complete`. Record the pick and the number of reads.
+
+- [ ] **Step 4: Run it again** within the hour, with the same command. Expected: `since HH:mm:` line; `findings.prev.json` holds the first run's check record; `readings.jsonl` shows `reused: true` for unchanged tickets and pull requests; the second run is faster (record both times).
+
+- [ ] **Step 5: Interactive `ask` (read-only: nothing is written).** Write a `drafts.json` of one operation on one of the person's tickets whose `rev` is deliberately one below the ticket's revision on the board, then run the real run:
+
+```powershell
+$env:UseAppHost = "false"; $env:AZDO_DRY_RUN = "false"
+dotnet run -p:UseAppHost=false "<worktree>/plugins/ado-backlog/scripts/update-ticket.cs" -- "<day folder>\drafts.json"
+```
+
+Expected: the tracker gate's permission prompt appears before the command runs, and its reason lists the operation (`<op> #<ticket>`). The person answers **No**: the command does not run and nothing is written. (Had the answer been yes by mistake, the wrong `rev` stops the script with exit 2 before any write.) Record in spec §13 that the prompt was seen, in which permission mode, and its reason text.
 
 - [ ] **Step 6: Commit the record**
 
