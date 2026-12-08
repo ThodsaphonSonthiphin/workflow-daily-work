@@ -291,7 +291,9 @@ _Avoid_: task, to-do.
 
 **Pick**:
 The one piece of work the board names to do next, with its reason and the rule of the pick order
-that chose it (D-014). It can be a ticket or a pull request waiting on the person's review.
+that chose it (D-014). It is one of: a ticket; a pull request waiting on the person's review, or
+the person's own pull request that needs work; a work deadline with no ticket yet (its draft); or
+none, when no rule has a candidate.
 _Avoid_: do-next (the old name for the first row of Pick up next, which is no longer the rule).
 
 **Day folder**:

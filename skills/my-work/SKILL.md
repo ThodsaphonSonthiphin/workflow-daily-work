@@ -110,10 +110,16 @@ Before showing a draft, open the raw copy behind the wiki page and confirm the w
 | `{"kind": "ticket", "id": n}` | a ticket in Pick up next or Waiting for review (rules 1, 3, 4, 5 - never 2) |
 | `{"kind": "none"}` | no rule has a candidate |
 
+A candidate these forms cannot hold is NOT the pick; the pick goes to the next rule. That is a
+rule-1 work deadline whose ticket is in Blocked, Later or any block other than Pick up next and
+Waiting for review, and a rule-3 ticket with a merged pull request that sits in Resolved. Show it
+under the board instead: `due <date>, but #n is blocked/later/resolved: <what to do>` (for
+example `due 2026-12-09, but #406 is blocked: ask Lead One about #460`).
+
 ## findings.json (the check record)
 
 ```json
-{ "run": "<iso time, after the board run>", "board": "raw/board.json",
+{ "run": "<ISO time with its UTC offset, after the board run>", "board": "raw/board.json",
   "knowledgeBase": {"folder": "…", "commit": "<the board's>", "lastChange": "<the board's>", "reused": false, "unavailable": null},
   "items":  [ {"kind": "work-deadline", "what": "…", "due": "…", "ticket": 399, "source": "wiki/…", "sourceDate": "…"} ],
   "blocks": [ {"ticket": 406, "rev": 9, "verdict": "still-blocked", "source": "wiki/…", "sourceDate": "…"} ],
@@ -121,6 +127,8 @@ Before showing a draft, open the raw copy behind the wiki page and confirm the w
   "drafts": [ {"id": "d1", "op": "remove-tag", "ticket": 430, "rev": 4, "answer": null} ] }
 ```
 
+`run` is an ISO time WITH a UTC offset, like `2026-12-08T09:05:00+07:00`: the checker refuses
+one without.
 `knowledgeBase.commit` / `lastChange` are the knowledge base's current state (the checker reads
 the folder again). Step 2 passes on one of two proofs: a Read, Grep, Glob, Bash, PowerShell or
 Agent tool use in this turn, after the `--full` run, that names a path under the knowledge base
@@ -128,8 +136,9 @@ folder (writing `readings.jsonl` is not a read); or `reused: true` backed by
 `findings.prev.json` - the run before - naming that same current state. Otherwise read the
 knowledge base in this turn.
 Check it yourself before you answer: `python "${CLAUDE_SKILL_DIR}/scripts/check_my_work.py" "<day folder>"`.
+Run by hand without `--transcript`, it does not check step 2's read in this turn; the gate does.
 The my-work gate (a Stop hook, ADR 0475) runs the same check with the transcript and holds the
-turn until it passes.
+turn until it passes, up to three times (D-021).
 
 ## Output, under the table
 
@@ -157,7 +166,8 @@ denied by the tracker gate.
    `{"operations": [{"ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked",
    "comment": "Unblocked: … (<source>, <date>)."}]}`. `op` is `add-tag`, `remove-tag`,
    `add-comment` (needs `comment`), `remove-predecessor` (needs `predecessor`) or `set-state`
-   (needs `state`); `comment` is sent as HTML.
+   (needs `state`); write the comment as plain text: update-ticket.cs escapes it and turns
+   line breaks into `<br>`.
 2. Show the dry run, with `AZDO_DRY_RUN` appearing exactly once in the command, as `true`:
 
    ```powershell

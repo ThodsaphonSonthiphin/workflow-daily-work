@@ -121,6 +121,8 @@ The pick in `findings.json` (§8) takes one of four forms, each with `rule`, `re
 | `{"kind": "ticket", "id": n}` | 1, 3, 4 or 5: a ticket in Pick up next or Waiting for review |
 | `{"kind": "none"}` | no rule has a candidate |
 
+A candidate that none of these forms can hold is not the pick, and the pick goes to the next rule: a rule-1 work deadline whose ticket is in Blocked, Later or another block outside Pick up next and Waiting for review, and a rule-3 ticket with a merged pull request that sits in Resolved. It is shown under the board instead: `due <date>, but #n is blocked/later/resolved: <what to do>` (the checker of §8 is unchanged).
+
 Output under the board:
 
 ```
@@ -208,7 +210,7 @@ A missing folder is a normal first run. Nothing in it is committed anywhere; it 
 | 3 | every `work-deadline` has a `ticket` that is in `board.json`, or `null` with a `draft`; every `source` exists under the folder; every `sourceDate` parses |
 | 4 | every ticket in the board's Blocked block has a `blocks` row with the board's revision; `pick` is one of the forms of §6: a `ticket` in Pick up next or Waiting for review, a `pr` in "waiting on me" (rule 2) or "mine" (rule 3), a `deadline` naming a `work-deadline` item with no ticket and a draft (rule 1), or `none` only when there is no pick-up work and no review waiting on the person; `rule` is 1-5; `reason` is not empty |
 
-`plugins/ado-backlog/hooks/my-work-gate.py` (Stop): acts only when the turn's transcript holds a `my-work.cs` command with `--full`; finds the day folder from the `day folder:` line (or the JSON `dayFolder` field) that run printed in the transcript, since the hook's environment may lack `AZDO_ORG`; runs the checker; on failure answers `decision: "block"` with the failed checks. After three blocks in one turn it lets the turn end and prints the missing steps (D-021). A checker crash counts as a failure.
+`plugins/ado-backlog/hooks/my-work-gate.py` (Stop): acts only when the turn's transcript holds a `my-work.cs` command with `--full`; finds the day folder from the `day folder:` line (or the JSON `dayFolder` field) that run printed in the transcript, since the hook's environment may lack `AZDO_ORG` (with no such line: the newest `<temp>/my-work/*/<today>/raw/board.json` written after the turn began; with none, it warns and does not block); runs the checker; on failure answers `decision: "block"` with the failed checks. After three blocks in one turn it lets the turn end and prints the missing steps (D-021). A checker crash counts as a failure.
 
 Installation as the tracker gate (ADR 0459): `plugins/ado-backlog/hooks/hooks.json` for plugin installs; `scripts/install-my-work-gate.ps1`, called by `sync-personal-skills.ps1`, copies the hook and the checker to `~/.claude/hooks/` and adds one `Stop` entry to `~/.claude/settings.json`, never duplicated; the SKILL's first step checks the entry exists and stops with the install command when it does not.
 
@@ -241,7 +243,7 @@ resolve-the-ticket and guide-and-verify name `update-ticket.cs` where they tell 
 | `plugins/ado-backlog/scripts/check_my_work.py` (new) | §8 |
 | `plugins/ado-backlog/hooks/my-work-gate.py`, `hooks.json` (new) | §8 |
 | `scripts/install-my-work-gate.ps1` (new), `scripts/sync-personal-skills.ps1` | §8 |
-| `plugins/dev-workflows/hooks/tracker-gate.py`, `scripts/install-tracker-gate.ps1` | §9 |
+| `plugins/dev-workflows/hooks/tracker-gate.py` | §9 |
 | `plugins/ado-backlog/skills/my-work/SKILL.md` | the four steps, the two CLAUDE.md lines, the day folder, the pick, the drafts, the self-check; description no longer says "Read-only" |
 | `plugins/dev-workflows/skills/daily/SKILL.md` | START runs `--full`; the bare path prints the "not laid over" line |
 | `plugins/dev-workflows/skills/resolve-the-ticket/SKILL.md`, `guide-and-verify/SKILL.md` | ticket changes through `update-ticket.cs` |
