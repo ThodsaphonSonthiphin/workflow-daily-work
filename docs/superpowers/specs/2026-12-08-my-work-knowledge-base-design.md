@@ -62,7 +62,7 @@ The steps run when the board is the main work of the turn (D-019):
 ## 3. What the script changes (`my-work.cs`)
 
 - **`--full`**: creates the day folder (§7), logs every read, keeps raw answers, writes `raw/board.json`, compares with the previous run of the day, and prints the "since" line. Without `--full` the script behaves as today, except for the sort and the two lines below.
-- **Sort of Pick up next** (ADR 0474 amendment 2): Active before New; then current sprint before other sprints; then priority; then id. The team's order (D-015) is applied by the agent in step 4, not by the script, because it reads the knowledge base.
+- **Sort of Pick up next** (ADR 0474 amendment 2): Active before New; then current sprint before other sprints; then priority; then a ticket that unblocks another; then id. The team's order (D-015) is applied by the agent in step 4, not by the script, because it reads the knowledge base.
 - **Own-ticket predecessors**: a ticket blocked only by Predecessors assigned to the person stays in Blocked; each such Predecessor that is in Pick up next gets `unblocks #n #m` in its row and in the JSON.
 - **Blocked rows** (D-016): for a ticket tagged `Blocked`, the date the tag was added (`GET _apis/wit/workItems/<id>/updates`, the update where `System.Tags` gains `Blocked`) and the latest comment (`GET …/comments?$top=1&order=desc`, api-version `7.1-preview.4`), first 200 characters on the row, full text in the JSON. Verified 2026-12-08 on one real ticket: 12 updates, tag added in revision 7, 2 comments.
 - **Revision**: `System.Rev` of every ticket, in the JSON; used by §7 and by `update-ticket.cs`.

@@ -265,8 +265,10 @@ foreach (var grp in tickets.GroupBy(t => t.Project).OrderByDescending(g => g.Cou
         if (active || InCurrent(t) || (noSprints && noIteration)) pickUp.Add(new Row(t, pr, "pick-up", []));
         else later.Add(t);
     }
-    foreach (var r in blocked)
-        foreach (var b in r.BlockedBy.Where(b => mineIds.Contains(b.Id)))
+    // a ticket counts only when every open predecessor is mine and it has no Blocked tag (ADR 0474)
+    foreach (var r in blocked.Where(r => r.BlockedBy.Count > 0 && !Util.HasTag(r.T.Tags, "Blocked")
+                                         && r.BlockedBy.All(b => mineIds.Contains(b.Id))))
+        foreach (var b in r.BlockedBy)
         {
             if (!unblocksAll.TryGetValue(b.Id, out var l)) unblocksAll[b.Id] = l = new List<int>();
             if (!l.Contains(r.T.Id)) l.Add(r.T.Id);

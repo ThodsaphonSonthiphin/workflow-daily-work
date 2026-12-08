@@ -353,3 +353,50 @@ def test_my_own_predecessor_is_marked_as_unblocking(tmp_path):
     pick = {r["id"]: r for r in acme["pickUp"]}
     assert pick[400]["unblocks"] == [399]
     assert "unblocks #399" in run(fixture, as_json=False)
+
+
+def link_after(fixture, ticket, *predecessors):
+    """`ticket` waits on each predecessor: a Dependency-Reverse link plus the blockers entry the board reads."""
+    links = json.loads((fixture / "links.json").read_text(encoding="utf-8"))
+    blockers = json.loads((fixture / "batch-blockers.json").read_text(encoding="utf-8"))
+    mine = {w["id"]: w for w in json.loads((fixture / "batch-mine.json").read_text(encoding="utf-8"))["value"]}
+    for p in predecessors:
+        links["workItemRelations"].append(
+            {"rel": "System.LinkTypes.Dependency-Reverse", "source": {"id": ticket}, "target": {"id": p}})
+        if p in mine and not any(b["id"] == p for b in blockers["value"]):
+            f = mine[p]["fields"]
+            blockers["value"].append({"id": p, "fields": {"System.Id": p, "System.Title": f["System.Title"],
+                                      "System.State": f["System.State"],
+                                      "System.AssignedTo": {"displayName": "Me Person"}}})
+    (fixture / "links.json").write_text(json.dumps(links), encoding="utf-8")
+    (fixture / "batch-blockers.json").write_text(json.dumps(blockers), encoding="utf-8")
+
+
+def test_a_predecessor_does_not_unblock_a_ticket_that_also_waits_on_someone_else(tmp_path):
+    # 399 waits on my 400 and on 460 (Lead One's): finishing 400 does not unblock it
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", lambda d: None)
+    link_after(fixture, 399, 400, 460)
+    acme = run(fixture)["projects"][0]
+    assert 399 in [r["id"] for r in acme["blocked"]]
+    assert {r["id"]: r for r in acme["pickUp"]}[400]["unblocks"] == []
+    assert "unblocks" not in run(fixture, as_json=False)
+
+
+def test_a_predecessor_does_not_unblock_a_ticket_tagged_blocked(tmp_path):
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", set_field(399, "System.Tags", "Blocked"))
+    link_after(fixture, 399, 400)
+    acme = run(fixture)["projects"][0]
+    assert 399 in [r["id"] for r in acme["blocked"]]
+    assert {r["id"]: r for r in acme["pickUp"]}[400]["unblocks"] == []
+
+
+def test_a_ticket_that_unblocks_another_wins_a_tie(tmp_path):
+    # 400 becomes Active in 399's sprint and priority: state, sprint and priority tie, id order alone gives [399, 400] (394 waits for review).
+    # 466 (mine) waits only on 400, so 400 sorts above 399.
+    def change(d):
+        set_field(400, "System.State", "Active")(d)
+        set_field(400, "System.IterationPath", "Acme" + chr(92) + "Sprint 4")(d)
+    fixture = mutate_fixture(tmp_path, "batch-mine.json", change)
+    link_after(fixture, 466, 400)
+    acme = run(fixture)["projects"][0]
+    assert [r["id"] for r in acme["pickUp"]] == [400, 399]
