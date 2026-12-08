@@ -209,6 +209,89 @@ def test_a_predecessor_link_is_not_mistaken_for_a_related_one(tmp_path):
     assert json.loads(patch["body"])[1]["value"]["rel"] == "System.LinkTypes.Related"
 
 
+# "format": "markdown" on a comment: sent as written, with ?format=markdown (ADR 0480)
+MD = "## Done in Dev\r\n\r\n| Item | Result |\n|---|---|\n| table | <created> & keyed |"
+MD_SENT = "## Done in Dev\n\n| Item | Result |\n|---|---|\n| table | <created> & keyed |"
+
+
+@pytest.mark.parametrize("op", [{"ticket": 430, "rev": 4, "op": "add-comment", "comment": MD, "format": "markdown"},
+                                {"ticket": 430, "rev": 4, "op": "remove-tag", "tag": "Blocked", "comment": MD, "format": "Markdown"}])
+def test_a_markdown_comment_is_sent_as_written_with_format_markdown(tmp_path, op):
+    code, out, _ = run(tmp_path, [op], real=True)
+    assert code == 0
+    post = next(r for r in out["requests"] if r["method"] == "POST")
+    assert post["path"] == "/Acme/_apis/wit/workItems/430/comments?format=markdown&api-version=7.1-preview.4"
+    assert json.loads(post["body"]) == {"text": MD_SENT}
+    assert out["warnings"] == []
+    _, _, dry_text = run(tmp_path, [op])
+    assert "sent as Markdown, as written" in dry_text and "&lt;created&gt;" not in dry_text
+
+
+def test_a_plain_comment_that_looks_like_markdown_is_warned_about(tmp_path):
+    code, out, text = run(tmp_path, [{"ticket": 430, "rev": 4, "op": "add-comment", "comment": MD}])
+    assert code == 0 and len(out["warnings"]) == 1 and "#430" in out["warnings"][0]
+    assert 'looks like Markdown' in text and '"format": "markdown"' in text
+    _, plain, _ = run(tmp_path, [REMOVE])
+    assert plain["warnings"] == []
+
+
+def test_the_tracker_not_taking_the_markdown_format_is_exit_3(tmp_path):
+    answer = json.dumps({"id": 9, "workItemId": 430, "version": 1, "text": MD_SENT, "format": "html"})
+    op = {"ticket": 430, "rev": 4, "op": "add-comment", "comment": MD, "format": "markdown"}
+    code, out, text = run(tmp_path, [op], real=True, files={"comment-answer-430.json": answer})
+    assert code == 3 and "did not take the Markdown format" in text
+    assert [d["method"] for d in out["done"]] == ["POST"]
+
+
+# edit-comment: replace the text of a comment the ticket has (ADR 0480)
+OLD_COMMENT = {"id": 5769480, "workItemId": 430, "version": 2, "text": "<div>## Done</div>", "format": "html", "isDeleted": False}
+EDIT = {"ticket": 430, "rev": 4, "op": "edit-comment", "commentId": 5769480, "comment": MD, "format": "markdown"}
+
+
+def test_edit_comment_patches_that_comment_after_reading_it(tmp_path):
+    code, out, _ = run(tmp_path, [EDIT], real=True, files={"comment-430-5769480.json": json.dumps(OLD_COMMENT)})
+    assert code == 0
+    assert [(r["method"], r["path"]) for r in out["requests"]] == [
+        ("GET", "/_apis/wit/workitems/430?$expand=relations&api-version=7.1"),
+        ("GET", "/Acme/_apis/wit/workItems/430/comments/5769480?api-version=7.1-preview.4"),
+        ("PATCH", "/Acme/_apis/wit/workItems/430/comments/5769480?format=markdown&api-version=7.1-preview.4")]
+    assert json.loads(out["requests"][2]["body"]) == {"text": MD_SENT}
+    assert out["changes"] == [{"ticket": 430, "op": "edit-comment", "before": "<div>## Done</div>", "after": MD}]
+
+
+def test_edit_comment_without_format_is_sent_as_html(tmp_path):
+    op = {"ticket": 430, "rev": 4, "op": "edit-comment", "commentId": 5769480, "comment": "a <b>\nc"}
+    code, out, _ = run(tmp_path, [op], real=True, files={"comment-430-5769480.json": json.dumps(OLD_COMMENT)})
+    assert code == 0
+    patch = out["requests"][-1]
+    assert patch["path"] == "/Acme/_apis/wit/workItems/430/comments/5769480?api-version=7.1-preview.4"
+    assert json.loads(patch["body"]) == {"text": "a &lt;b&gt;<br>c"}
+
+
+def test_edit_comment_dry_run_reads_the_comment_and_writes_nothing(tmp_path):
+    code, out, text = run(tmp_path, [EDIT], files={"comment-430-5769480.json": json.dumps(OLD_COMMENT)})
+    assert code == 0 and out["mode"] == "dry-run"
+    assert [r["method"] for r in out["requests"]] == ["GET", "GET"]
+    assert "<div>## Done</div>" in text and "sent as Markdown, as written" in text
+
+
+@pytest.mark.parametrize("comment", [None, dict(OLD_COMMENT, isDeleted=True)])
+def test_edit_comment_of_a_comment_the_ticket_does_not_have_is_refused(tmp_path, comment):
+    files = {"comment-430-5769480.json": json.dumps(comment)} if comment else {}
+    code, out, text = run(tmp_path, [EDIT], real=True, files=files)
+    assert code == 1 and "#430 has no comment 5769480" in text and "PATCH" not in text
+
+
+@pytest.mark.parametrize("ops", [[{"ticket": 430, "rev": 4, "op": "edit-comment", "comment": "x"}],
+                                 [{"ticket": 430, "rev": 4, "op": "edit-comment", "commentId": 5769480}],
+                                 [EDIT, dict(EDIT, comment="other")],
+                                 [{"ticket": 430, "rev": 4, "op": "add-comment", "comment": "x", "format": "md"}],
+                                 [{"ticket": 430, "rev": 4, "op": "add-tag", "tag": "x", "format": "markdown"}]])
+def test_bad_comment_input_is_refused_before_any_read(tmp_path, ops):
+    code, out, _ = run(tmp_path, ops, real=True)
+    assert code == 1 and out is None
+
+
 @pytest.mark.parametrize("ops", [[{"ticket": 430, "rev": 4, "op": "add-related"}],
                                  [{"ticket": 430, "rev": 4, "op": "add-predecessor"}],
                                  [{"ticket": 430, "rev": 4, "op": "add-related", "related": 430}],
