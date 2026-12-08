@@ -16,6 +16,7 @@
 #:property PublishAot=false
 
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -45,6 +46,7 @@ bool real = Environment.GetEnvironmentVariable("AZDO_DRY_RUN") == "false";
 
 string[] known = ["add-tag", "remove-tag", "add-comment", "remove-predecessor", "set-state"];
 var ops = new List<Op>();
+var seen = new HashSet<(string, int, string)>();
 foreach (var n in root?["operations"]?.AsArray() ?? [])
 {
     string op = n?["op"]?.GetValue<string>() ?? "";
@@ -59,6 +61,9 @@ foreach (var n in root?["operations"]?.AsArray() ?? [])
         : op == "remove-predecessor" && o.Predecessor is null ? $"#{ticket}: remove-predecessor needs \"predecessor\""
         : op == "set-state" && string.IsNullOrWhiteSpace(o.State) ? $"#{ticket}: set-state needs \"state\"" : null;
     if (bad is not null) return Fail(1, bad);
+    string target = op switch { "add-tag" or "remove-tag" => o.Tag!.Trim().ToLowerInvariant(), "remove-predecessor" => o.Predecessor.ToString()!,
+        "set-state" => o.State!.Trim(), _ => o.Comment!.Replace("\r\n", "\n") };
+    if (!seen.Add((op, o.Ticket, target))) return Fail(1, $"#{ticket}: the same {op} twice ({target}); give each operation once");
     ops.Add(o);
 }
 if (ops.Count == 0) return Fail(1, "the input has no operations");
@@ -85,9 +90,8 @@ foreach (int id in ops.Select(o => o.Ticket).Distinct())
                                          : await (await Ok(await http!.GetAsync(baseUrl + path), $"read #{id}")).Content.ReadAsStringAsync();
     items[id] = JsonNode.Parse(text)!;
 }
-var moved = ops.GroupBy(o => o.Ticket)
-    .Select(g => (id: g.Key, now: items[g.Key]["rev"]!.GetValue<int>(), draft: g.First().Rev))
-    .Where(x => x.now != x.draft).ToList();
+var moved = ops.Select(o => (id: o.Ticket, now: items[o.Ticket]["rev"]!.GetValue<int>(), draft: o.Rev))
+    .Where(x => x.now != x.draft).Distinct().ToList();
 if (moved.Count > 0)
     return Fail(2, string.Join("; ", moved.Select(m => $"#{m.id} moved: revision {m.now}, the draft was made at {m.draft}"))
                    + ". Nothing was written. Read the ticket again and redo the draft.");
@@ -136,48 +140,107 @@ foreach (var g in ops.GroupBy(o => o.Ticket))
         if (o.Comment is not null) comments.Add((g.Key, project, o.Comment));
     }
     string originalTags = f["System.Tags"]?.GetValue<string>() ?? "";
-    if (tags != originalTags) patch.Insert(1, new JsonObject { ["op"] = "add", ["path"] = "/fields/System.Tags", ["value"] = tags });
+    if (tags != originalTags) patch.Insert(1, new JsonObject { ["op"] = "replace", ["path"] = "/fields/System.Tags", ["value"] = tags });
     foreach (int i in removeIdx.OrderByDescending(i => i)) patch.Add(new JsonObject { ["op"] = "remove", ["path"] = $"/relations/{i}" });
     if (patch.Count > 1) patches[g.Key] = patch;
 }
 
 var planned = new List<Planned>();
-foreach (var (id, patch) in patches)
-    planned.Add(new Planned("PATCH", $"/_apis/wit/workitems/{id}?api-version=7.1", patch.ToJsonString(), id));
-foreach (var (id, project, text) in comments)
-    planned.Add(new Planned("POST", $"/{Uri.EscapeDataString(project)}/_apis/wit/workItems/{id}/comments?api-version=7.1-preview.4",
-        new JsonObject { ["text"] = text }.ToJsonString(), id));
+foreach (var id in ops.Select(o => o.Ticket).Distinct())
+{
+    if (patches.TryGetValue(id, out var patch))
+        planned.Add(new Planned("PATCH", $"/_apis/wit/workitems/{id}?api-version=7.1", patch.ToJsonString(), id, null));
+    foreach (var (cid, project, text) in comments.Where(c => c.Id == id))
+        planned.Add(new Planned("POST", $"/{Uri.EscapeDataString(project)}/_apis/wit/workItems/{id}/comments?api-version=7.1-preview.4",
+            new JsonObject { ["text"] = WebUtility.HtmlEncode(text.Replace("\r\n", "\n")).Replace("\n", "<br>") }.ToJsonString(), id, text));
+}
 
 foreach (var c in changes) Console.Error.WriteLine($"#{c.ticket} {c.op}: \"{c.before}\" -> \"{c.after}\"");
-foreach (var p in planned) Console.Error.WriteLine($"{p.method} {baseUrl}{p.path}\n  {p.body}");
+foreach (var p in planned)
+{
+    Console.Error.WriteLine($"{p.method} {baseUrl}{p.path}\n  {p.body}");
+    if (p.raw is not null) Console.Error.WriteLine($"  comment text: {p.raw}\n  sent as HTML: {JsonNode.Parse(p.body)!["text"]}");
+}
 if (!real)
 {
     Console.Error.WriteLine("DRY RUN - nothing was written. Set AZDO_DRY_RUN=false to write.");
     return Done("dry-run");
 }
 
-// 3) write
+// 3) write, ticket by ticket: its PATCH, then its comments
+var done = new List<object>();
 foreach (var p in planned)
 {
     requests.Add(new { method = p.method, path = p.path, body = p.body });
-    if (http is null) continue;
-    string url = baseUrl + p.path;
-    var resp = p.method == "PATCH"
-        ? await http.PatchAsync(url, new StringContent(p.body, Encoding.UTF8, "application/json-patch+json"))
-        : await http.PostAsync(url, new StringContent(p.body, Encoding.UTF8, "application/json"));
-    if (!resp.IsSuccessStatusCode)
-        return Fail(3, $"#{p.ticket}: {(p.method == "PATCH" ? "PATCH" : "comment")} failed ({(int)resp.StatusCode}): {await resp.Content.ReadAsStringAsync()}");
+    string? failure = null;
+    string? answer = null;
+    if (http is null)
+    {
+        if (p.method == "PATCH" && File.Exists(Path.Combine(fixtureDir!, $"fail-{p.ticket}.txt"))) failure = "failed (fixture fail file)";
+        else if (p.method == "PATCH" && File.Exists(Path.Combine(fixtureDir!, $"patch-{p.ticket}.json")))
+            answer = File.ReadAllText(Path.Combine(fixtureDir!, $"patch-{p.ticket}.json"), Encoding.UTF8);
+    }
+    else
+    {
+        string url = baseUrl + p.path;
+        var resp = p.method == "PATCH"
+            ? await http.PatchAsync(url, new StringContent(p.body, Encoding.UTF8, "application/json-patch+json"))
+            : await http.PostAsync(url, new StringContent(p.body, Encoding.UTF8, "application/json"));
+        string respText = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode) failure = $"failed ({(int)resp.StatusCode}): {respText}";
+        else if (p.method == "PATCH") answer = respText;
+    }
+    if (failure is not null)
+    {
+        Console.Error.WriteLine($"#{p.ticket}: {p.method} {failure}");
+        ReportDone(done);
+        if (p.method == "PATCH")
+        {
+            // the failed PATCH wrote nothing, so a changed revision means someone else moved the ticket
+            string rp = $"/_apis/wit/workitems/{p.ticket}?$expand=relations&api-version=7.1";
+            string t = fixtureDir is not null ? File.ReadAllText(Path.Combine(fixtureDir, $"item-{p.ticket}.json"), Encoding.UTF8)
+                : await (await http!.GetAsync(baseUrl + rp)).Content.ReadAsStringAsync();
+            int now = JsonNode.Parse(t)?["rev"]?.GetValue<int>() ?? -1, draft = ops.First(o => o.Ticket == p.ticket).Rev;
+            if (now != draft) { Console.Error.WriteLine($"#{p.ticket} moved: revision {now}, the draft was made at {draft}"); Emit("real", done); return 2; }
+        }
+        Emit("real", done);
+        return 3;
+    }
+    done.Add(new { method = p.method, path = p.path, body = p.body });
+    if (p.method == "PATCH" && answer is not null && patches[p.ticket].Any(x => x?["path"]?.GetValue<string>() == "/fields/System.Tags"))
+    {
+        string want = patches[p.ticket].First(x => x?["path"]?.GetValue<string>() == "/fields/System.Tags")!["value"]!.GetValue<string>();
+        string got = JsonNode.Parse(answer)?["fields"]?["System.Tags"]?.GetValue<string>() ?? "";
+        if (!TagSet(want).SetEquals(TagSet(got)))
+        {
+            Console.Error.WriteLine($"the tracker did not take the tag change on #{p.ticket} (wanted \"{want}\", it has \"{got}\")");
+            ReportDone(done);
+            Emit("real", done);
+            return 3;
+        }
+    }
 }
 Console.Error.WriteLine("written.");
-return Done("real");
+Emit("real", done);
+return 0;
 
-int Done(string mode)
+int Done(string mode) { Emit(mode, null); return 0; }
+
+void Emit(string mode, List<object>? doneList)
 {
-    if (jsonOut)
-        Console.WriteLine(JsonSerializer.Serialize(new { mode, changes, planned = planned.Select(p => new { p.method, url = baseUrl + p.path, p.body }), requests },
-            new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-    return 0;
+    if (!jsonOut) return;
+    Console.WriteLine(JsonSerializer.Serialize(new { mode, changes, planned = planned.Select(p => new { p.method, url = baseUrl + p.path, p.body }), requests, done = doneList },
+        new JsonSerializerOptions { WriteIndented = true, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 }
+
+void ReportDone(List<object> doneList)
+{
+    Console.Error.WriteLine(doneList.Count == 0 ? "Nothing had been written before the failure."
+        : "Written before the failure: " + string.Join("; ", doneList.Select(d => JsonSerializer.Serialize(d))));
+}
+
+static HashSet<string> TagSet(string t) =>
+    t.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
 static int Fail(int code, string message) { Console.Error.WriteLine(message); return code; }
 
@@ -201,5 +264,5 @@ static async Task<string> EntraToken()
 }
 
 record Op(int Ticket, int Rev, string Name, string? Tag, string? Comment, int? Predecessor, string? State);
-record Planned(string method, string path, string body, int ticket);
+record Planned(string method, string path, string body, int ticket, string? raw);
 record Change(int ticket, string op, string before, string? after);
