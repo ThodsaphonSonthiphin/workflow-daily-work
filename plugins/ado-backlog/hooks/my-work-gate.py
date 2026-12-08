@@ -26,11 +26,13 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK_NAME = "my-work-gate.py"
 CHECKER = "check_my_work.py"
 MAX_BLOCKS = 3
+DAY = 24 * 3600
 DAY_LINE = re.compile(r"day folder: ([^\r\n]+)")
 DAY_FIELD = re.compile(r'"dayFolder":\s*"((?:[^"\\]|\\.)*)"')
 
@@ -74,18 +76,35 @@ def state_path():
 
 
 def bump(session, marker):
+    """Count one more block for this (session, typed prompt). The state is a map of
+    key -> {"n": count, "t": time}; a write drops this session's older prompts and any key
+    older than a day, and goes through a temp file and os.replace."""
     path = state_path()
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     try:
         with open(path, encoding="utf-8") as fh:
             state = json.load(fh)
+        if not isinstance(state, dict):
+            state = {}
     except (OSError, ValueError):
-        state = {}
+        state = {}                        # unreadable: empty, for our own key
+    now = time.time()
     key = f"{session}|{marker}"
-    n = state.get(key, 0) + 1
-    state = {key: n}                      # one turn is tracked at a time
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(state, fh)
+    kept = {}
+    for k, v in state.items():
+        if not isinstance(v, dict) or not isinstance(v.get("t"), (int, float)):
+            continue
+        if k != key and k.split("|", 1)[0] == str(session):
+            continue                      # this session's older prompt
+        if now - v["t"] > DAY:
+            continue
+        kept[k] = v
+    n = (kept.get(key) or {}).get("n", 0) + 1
+    kept[key] = {"n": n, "t": now}
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(kept, fh)
+    os.replace(tmp, path)
     return n
 
 
@@ -124,8 +143,12 @@ def user_entry():
     }]}
 
 
+def is_gate_hook(h):
+    return HOOK_NAME in str(h.get("command", ""))
+
+
 def is_gate_entry(entry):
-    return any(HOOK_NAME in str(h.get("command", "")) for h in entry.get("hooks") or [])
+    return any(is_gate_hook(h) for h in entry.get("hooks") or [])
 
 
 def install(home):
@@ -147,8 +170,24 @@ def install(home):
         if not os.path.exists(backup):
             shutil.copyfile(path, backup)
     stop = settings.setdefault("hooks", {}).setdefault("Stop", [])
-    stop[:] = [e for e in stop if not is_gate_entry(e)]
-    stop.append(user_entry())
+    found = [i for i, e in enumerate(stop) if is_gate_entry(e)]
+    if found:
+        first = stop[found[0]]
+        gate_hook, hooks = user_entry()["hooks"][0], []
+        for h in first["hooks"]:
+            if not is_gate_hook(h):
+                hooks.append(h)
+            elif gate_hook not in hooks:
+                hooks.append(gate_hook)
+        first["hooks"] = hooks            # only the gate's own hook is replaced; the rest stay
+        for i in reversed(found[1:]):     # duplicates collapse; other hooks of their groups stay
+            rest = [h for h in stop[i]["hooks"] if not is_gate_hook(h)]
+            if rest:
+                stop[i]["hooks"] = rest
+            else:
+                del stop[i]
+    else:
+        stop.append(user_entry())
     tmp = path + ".tmp-my-work-gate"
     with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(settings, fh, indent=2, ensure_ascii=False)

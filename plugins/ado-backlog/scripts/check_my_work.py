@@ -116,9 +116,17 @@ def tool_uses(entries):
             for e in entries for b in blocks_of(e) if b.get("type") == "tool_use"]
 
 
+# `dotnet [run] [options] <path>my-work.cs`: my-work.cs is the script argument of dotnet
+# (a quoted path or a dotnet.exe path is fine); a grep or git log that only names the file is not a run
+_DOTNET_RUN = re.compile(r"""(?<![\w-])dotnet(?:\.exe)?["']?\s+(?:run\s+)?(?:--?[\w-]+(?:[ =]\S+)?\s+)*"""
+                         r"""["']?\S*my-work\.cs["']?(?=\s|$)""")
+_FULL = re.compile(r"(?<![\w-])--full(?![\w-])")
+
+
 def is_board_run(tool_input):
+    """True for a dotnet run of my-work.cs with --full as a whole token, in one command segment."""
     cmd = str((tool_input or {}).get("command", ""))
-    return "my-work.cs" in cmd and "--full" in cmd
+    return any(_DOTNET_RUN.search(seg) and _FULL.search(seg) for seg in re.split(r"[;&|\n]+", cmd))
 
 
 # the fields of a tool use that can be a read of the knowledge base; a Write or Edit never counts

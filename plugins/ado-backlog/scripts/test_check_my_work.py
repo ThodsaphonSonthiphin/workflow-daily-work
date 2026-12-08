@@ -412,3 +412,17 @@ def test_git_that_cannot_run_falls_back_to_the_boards_state(day, monkeypatch):
     assert cmw.check(str(day)) == []
     edit(day, lambda f: f["knowledgeBase"].update(commit="ffff999", lastChange=None))
     assert any(p.startswith("step 2") for p in cmw.check(str(day)))
+
+
+@pytest.mark.parametrize("cmd,expected", [
+    ("dotnet run my-work.cs -- --full", True),
+    ("$env:UseAppHost='false'; dotnet run --no-cache -p:UseAppHost=false plugins/x/scripts/my-work.cs --full", True),
+    ('& "C:\\Program Files\\dotnet\\dotnet.exe" run "C:\\x\\my-work.cs" -- --full', True),
+    ("dotnet C:/x/my-work.cs --full", True),
+    ("dotnet run my-work.cs", False),
+    ("dotnet run my-work.cs -- --full-history", False),
+    ("grep -n -- '--full' plugins/ado-backlog/scripts/my-work.cs", False),
+    ("git log --oneline --full-history -- plugins/ado-backlog/scripts/my-work.cs", False),
+])
+def test_is_board_run_needs_dotnet_on_the_script_and_a_whole_full_token(cmd, expected):
+    assert cmw.is_board_run({"command": cmd}) is expected

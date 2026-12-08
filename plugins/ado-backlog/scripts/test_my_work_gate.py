@@ -134,3 +134,74 @@ def test_install_adds_one_stop_entry_and_copies_both_files(tmp_path):
 def test_plugin_hooks_json_registers_the_gate_on_stop():
     hooks = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     assert "my-work-gate.py" in hooks["Stop"][0]["hooks"][0]["command"]
+
+
+def bad_day(tmp_path, name="day"):
+    day = tmp_path / name
+    (day / "raw").mkdir(parents=True)
+    (day / "raw" / "board.json").write_text("{}", encoding="utf-8")
+    return day
+
+
+def run_gate_for(tmp_path, t, session):
+    env = dict(os.environ, MY_WORK_GATE_STATE=str(tmp_path / "gate-state.json"))
+    payload = {"session_id": session, "transcript_path": str(t)}
+    p = subprocess.run([sys.executable, "-I", str(GATE)], input=json.dumps(payload).encode(), capture_output=True, env=env)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout) if p.stdout.strip() else None
+
+
+def test_two_sessions_failing_together_are_each_released_after_their_own_three_blocks(tmp_path):
+    day = bad_day(tmp_path)
+    ta = transcript(tmp_path, day, name="a.jsonl")
+    tb = transcript(tmp_path, day, name="b.jsonl")
+    for _ in range(3):
+        assert run_gate_for(tmp_path, ta, "A")["decision"] == "block"
+        assert run_gate_for(tmp_path, tb, "B")["decision"] == "block"
+    assert "decision" not in run_gate_for(tmp_path, ta, "A")
+    assert "decision" not in run_gate_for(tmp_path, tb, "B")
+
+
+def test_a_new_typed_prompt_after_a_release_is_blocked_again(tmp_path):
+    day = bad_day(tmp_path)
+    t = transcript(tmp_path, day)
+    for _ in range(3):
+        assert run_gate(tmp_path, t)["decision"] == "block"
+    assert "decision" not in run_gate(tmp_path, t)
+    append(t, {"type": "user", "uuid": "u2", "message": {"role": "user", "content": "again"}})
+    append(t, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "b2", "name": "PowerShell",
+              "input": {"command": "dotnet run my-work.cs -- --full"}}]}})
+    append(t, {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "b2",
+              "content": [{"type": "text", "text": f"day folder: {day}\n"}]}]}})
+    assert run_gate(tmp_path, t)["decision"] == "block"
+
+
+@pytest.mark.parametrize("cmd", [
+    "grep -n -- '--full' plugins/ado-backlog/scripts/my-work.cs",
+    "git log --oneline --full-history -- plugins/ado-backlog/scripts/my-work.cs",
+])
+def test_a_command_that_only_names_the_script_is_not_a_board_run(tmp_path, cmd):
+    t = transcript(tmp_path, run_board=False)
+    append(t, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "g1", "name": "Bash",
+              "input": {"command": cmd}}]}})
+    assert run_gate(tmp_path, t) is None
+
+
+def test_install_keeps_other_hooks_and_is_idempotent(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    other = {"type": "command", "command": "other-stop-hook"}
+    pre = {"matcher": "Bash", "hooks": [{"type": "command", "command": "pre-hook"}]}
+    old_gate = {"type": "command", "command": "python old/my-work-gate.py"}
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps(
+        {"hooks": {"Stop": [{"hooks": [other, old_gate]}], "PreToolUse": [pre]}}), encoding="utf-8")
+    env = dict(os.environ, USERPROFILE=str(tmp_path), HOME=str(tmp_path))
+    outs = []
+    for _ in range(2):
+        subprocess.run([sys.executable, "-I", str(GATE), "--install"], check=True, capture_output=True, env=env)
+        outs.append((tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert outs[0] == outs[1]
+    s = json.loads(outs[1])
+    assert s["hooks"]["PreToolUse"] == [pre]
+    stop_hooks = [h for e in s["hooks"]["Stop"] for h in e["hooks"]]
+    assert other in stop_hooks and old_gate not in stop_hooks
+    assert sum("my-work-gate.py" in h["command"] for h in stop_hooks) == 1
