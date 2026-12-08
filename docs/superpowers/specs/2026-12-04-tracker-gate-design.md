@@ -9,13 +9,13 @@ flowchart TD
     P --> T
     T --> F["Task table file saved<br/>runbook home/task-tables/ado-N.md"]
     F --> R["create-backlog.cs real run"]
-    R --> H{"gate hook<br/>(PreToolUse, Bash|PowerShell)"}
+    R --> H{"gate hook<br/>(PreToolUse, Bash, PowerShell, MCP creates)"}
     H -->|all checks pass| OK["Tasks created"]
     H -->|any check fails or script error| NO["deny + reason -> back to plan"]
     OK --> DO["Do and verify starts from a Task in the table"]
 ```
 
-Decisions: ADRs 0454-0461 (`docs/adr/workflow-daily-work-0454…0461`). Glossary: **Task table** (CONTEXT.md). Origin: a client ticket on 2026-12-04, where five Tasks were created while a Decision ticket of the same Story was open.
+Decisions: ADRs 0454-0462 (`docs/adr/workflow-daily-work-0454…0462`). Glossary: **Task table** (CONTEXT.md). Origin: a client ticket on 2026-12-04, where five Tasks were created while a Decision ticket of the same Story was open.
 
 ## 1. Goal and scope
 
@@ -58,7 +58,7 @@ stateDiagram-v2
 Rules the hook reads:
 - **Line**: `AC-n`, `L-n`, `Spec-n`, or `Env: <environment>` (ADR 0461; environments from the project's chain, ADR 0429, after the first).
 - **Task**: one or more backticked keys - the `key` of an item in a create run's input file - or the words `not needed` (allowed only on an `Env:` line; it is a recorded decision). Text outside the backticks (the created Task's id, `` `t4` #480 ``) is ignored.
-- **Waits on**: backticked Decision ticket keys; empty when the line is decided.
+- **Waits on**: backticked Decision ticket keys; empty when the line is decided (`-`, `—`, `–`, `none` and `n/a` count as empty).
 - A line is complete when Task is not empty and Waits on is empty.
 
 **Life cycle in resolve-the-ticket:** the briefing writes the file (a clear line gets its keys, an unclear line its Decision ticket); each closed Decision ticket fills its line during the plan; the plan ends when the table is shown complete. The skill writes this file - its one new write besides the stage blocks.
@@ -73,8 +73,9 @@ sequenceDiagram
     C->>H: tool_input.command
     alt not a tracker create command
         H-->>C: exit 0, no output (normal flow)
-    else direct create (curl / Invoke-RestMethod / az boards / gh issue create)
-        H-->>C: deny "create through ado-create-work-items / github-create-issues"
+    else direct create (curl / Invoke-RestMethod / az boards / gh issue create / MCP create)
+        H->>F: runbook home: does the target project have a folder?
+        H-->>C: deny "create through ado-create-work-items / github-create-issues", or pass when not guarded
     else create-skill run
         H->>F: input JSON (parent, items, keys, source)
         H->>F: Task table of each parent / source ticket
@@ -83,20 +84,26 @@ sequenceDiagram
     end
 ```
 
-**What it watches** (ADR 0456), matcher `Bash|PowerShell`:
+**What it watches** (ADR 0456), matcher `Bash|PowerShell|mcp__.*__(create_issue|issue_write|wit_create_work_item|wit_add_child_work_items)`:
 
 | Command | Verdict |
 |---|---|
 | `create-backlog.cs` run that does **not** set `AZDO_DRY_RUN` to `true` in the same command | checked (§3 checks) - the script dry-runs unless the variable is the literal `false`, and that value may come from the environment, so only an explicit `true` in the command counts as a dry run |
-| `create-backlog.cs` with `AZDO_DRY_RUN=true` / `$env:AZDO_DRY_RUN = "true"` | not checked (writes nothing) |
-| `create_github_issues.py` (always real) | checked; its input must carry a gate-only `"parent": <issue number>` field, else deny |
-| ADO REST `POST`/`PATCH` to `_apis/wit/workitems/$<type>` (curl, `Invoke-RestMethod`, `Invoke-WebRequest`) | deny |
-| `az boards work-item create`, `gh issue create` | deny |
+| `create-backlog.cs` with `AZDO_DRY_RUN=true` / `$env:AZDO_DRY_RUN = "true"`, or `AZDO_PRINT_PATCH` `true` | not checked (writes nothing) |
+| `create_github_issues.py` with `--input` (or `--input=`, or an argparse abbreviation such as `--inp`) | checked; its input must carry a gate-only `"parent": <issue number>` field, else deny |
+| `create_github_issues.py` with no `--input` flag (`--help`, `py_compile`, a linter) | not checked - the script requires `--input`, so nothing is created |
+| ADO REST `POST`/`PATCH` to `_apis/wit/workitems/$<type>`, sent by an HTTP client command (`curl`, `Invoke-RestMethod`, `Invoke-WebRequest`, `irm`, `iwr`, `az rest`), or by a Python command that names `requests`, `httpx` or `urllib` | deny when guarded (below) |
+| `az boards work-item create`, `gh issue create` | deny when guarded; with `--help` / `-h`, not checked |
+| MCP create tools: GitHub `create_issue`, `issue_write` with `method` `create` (or none); Azure DevOps `wit_create_work_item`, `wit_add_child_work_items` | deny when guarded |
 | anything else (comments, links, tags, field updates, reads) | not checked |
 
-**Checks** for a create-skill run (ADR 0457), per parent ticket N named by the input (`parent.id`; for an Environment Story run, each item's `source`):
+A create or launcher named only in quoted text (it may span lines), in a `#` comment, or in a heredoc / here-string body is not a command and is not checked; so is an assignment there (`echo "AZDO_DRY_RUN=true"` does not make a run a dry run). The escape character inside double quotes follows the tool: backslash for Bash, backtick for PowerShell.
+
+**Guarded tracker projects** (ADR 0462): only a create into a tracker project with a folder in the runbook home (`<runbook home>/<tracker project>`) is stopped or checked. The project comes from the run's command, environment and input (below), from `gh --repo` / `-R`, from `az --org` and `--project` / `-p`, from the REST URL (`dev.azure.com/<org>/<project>/`, `<org>.visualstudio.com/<project>/`), or from the MCP call's `owner` and `repo` (GitHub) or `project` (Azure DevOps: a folder `ado-*-<project>` counts). A direct create whose project cannot be told is denied with a reason that says how to name it. With no runbook home - no `Runbooks:` line naming an absolute folder, or the folder does not exist - every create is denied.
+
+**Checks** for a create-skill run into a guarded tracker project (ADRs 0457, 0462), per parent ticket N named by the input (`parent.id`; for an Environment Story run, each item's `source`):
 1. The Task table of N exists and every line is complete.
-2. No Decision ticket with status `open` or `claimed`, in any map of N's tracker project under the Map home (`Decision maps:` line; `<home>/<tracker project>/decision-map/*/tickets/*.md`), has a `Touches` sentence naming `#N`.
+2. No Decision ticket with status `open` or `claimed`, in any map of N's tracker project under the Map home (`Decision maps:` line; `<home>/<tracker project>/decision-map/*/tickets/*.md`), has a `Touches` sentence naming `#N` - itself, or in a range `#a-#b` / `#a–#b` that holds N.
 3. Every item `key` of the run is named in N's Task table (for an item with `source`: on an `Env:` line of the source ticket's table). An item with `source` whose type is not `Task` - the new Environment Story, created in its own run before its Tasks - passes when that table has an `Env:` line naming a Task key (D-011).
 
 The tickets checked are each item's `source`, plus `parent.id` (GitHub: `parent`) when any item has no `source`. A run that names no ticket - no parent id and no `source` - is denied (D-010).
@@ -117,7 +124,7 @@ flowchart LR
     K -->|missing| X["stop, name the install command"]
 ```
 
-- The install script copies `tracker-gate.py` to `~/.claude/hooks/` and adds one entry: `PreToolUse`, matcher `Bash|PowerShell`, `"type": "command"`, `"shell": "powershell"`, command `python -I "$env:USERPROFILE\.claude\hooks\tracker-gate.py"`, `"onFailure": "block"`. It finds an existing entry by the script name and replaces it in place.
+- The install script copies `tracker-gate.py` to `~/.claude/hooks/` and adds one entry: `PreToolUse`, matcher `Bash|PowerShell|mcp__.*__(create_issue|issue_write|wit_create_work_item|wit_add_child_work_items)`, `"type": "command"`, `"shell": "powershell"`, command `python -I "$env:USERPROFILE\.claude\hooks\tracker-gate.py"`, `"onFailure": "block"`. It finds an existing entry by the script name and replaces it in place.
 - The self-check reads `~/.claude/settings.json` for that entry, or the plugin enabled in `enabledPlugins`. Missing - the skill stops before any tracker write and says: "The tracker gate is not installed: run `scripts/install-tracker-gate.ps1`."
 
 ## 5. Skill changes

@@ -184,7 +184,10 @@ def test_the_installed_copy_finds_its_check(tmp_path):
 def test_plugin_hooks_json_registers_both_gates():
     with open(os.path.join(HOOKS, "hooks.json"), encoding="utf-8") as fh:
         pre = json.load(fh)["hooks"]["PreToolUse"]
-    assert pre[0]["matcher"] == "Bash|PowerShell"
+    tspec = importlib.util.spec_from_file_location("tracker_gate", os.path.join(HOOKS, "tracker-gate.py"))
+    tracker = importlib.util.module_from_spec(tspec)
+    tspec.loader.exec_module(tracker)
+    assert pre[0]["matcher"] == tracker.MATCHER  # the tracker gate's entry stays first (ADR 0462 widened it)
     entry = next(e for e in pre if e["matcher"] == gate_mod.MATCHER)
     h = entry["hooks"][0]
     assert h["command"] == ('python3 -I "${CLAUDE_PLUGIN_ROOT}/hooks/sitting-page-gate.py" 2>/dev/null || '

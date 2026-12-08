@@ -13,7 +13,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "Bash|PowerShell|mcp__.*__(create_issue|issue_write|wit_create_work_item|wit_add_child_work_items)",
         "hooks": [
           {
             "type": "command",
