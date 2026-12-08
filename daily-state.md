@@ -1,7 +1,7 @@
 ---
 type: daily-state
 schema_version: 1
-updated: '2026-08-14T09:53:44+07:00'
+updated: '2026-12-06T11:31:46+07:00'
 ---
 
 # Daily state
@@ -159,3 +159,14 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 - 2026-08-10T21:02:24+07:00 — feat(skills): sp-grill-with-doc and the ask-in-user-terms rule (dev-workflows 0.33.0) (dfb55af)
 - 2026-08-12T20:42:27+07:00 — docs(reflections): 2026-08-12 second pass - four Route F findings, all about patching files through this harness (f3e7eb9)
 - 2026-08-14T09:53:44+07:00 — docs(decision-map): chart superpowers-review-to-scrutinize (11 tickets, 1 resolved) (29ff84c)
+- 2026-11-16T19:44:47+07:00 — chore(dev-workflows): 0.62.0 -> 0.63.0 - resolve-the-ticket in the playbook, the /daily router, both manifests and the skills tree (ADR 0306) (2a87ed7)
+- 2026-11-16T20:09:59+07:00 — chore(dev-workflows): resolve-the-ticket cites ADRs 0316-0333 in plugin.json and the playbook; its four keywords one per line (7b24f4f)
+- 2026-11-16T20:25:05+07:00 — docs(adr): learn-with-flashcard's ADR 0292 becomes 0334 - origin/main minted 0292 for cut-vlog (efa7184)
+- 2026-11-18T21:32:00+07:00 — feat(resolve-the-ticket): the check offers the gap's skill and accepts a closed Decision ticket (ADRs 0339, 0340, 0347) (2402c01)
+- 2026-12-03T10:33:42+07:00 — fix(review-pr): gh api names the repo only when it reads it; ADR 0418 records the hook measurement and the refs/review-pr rule; GREEN re-run of evals 7, 8, 10, 12 (final review) (9574e5d)
+- 2026-12-05T00:47:09+07:00 — chore(skills): regenerate the skills tree for the tracker gate (47c24a8)
+- 2026-12-06T11:01:26+07:00 — fix(dev-workflows): correct the Sitting page gate trigger regex escapes (word boundaries lost in the previous commit) (84a7ad9)
+- 2026-12-06T11:09:25+07:00 — feat(learn-the-business): the sitting is shown on a checked Sitting page; the chat carries the link, the question and the verdict (ADRs 0463-0473) (d117f08)
+- 2026-12-06T11:28:25+07:00 — chore(skills): regenerate the skills tree (21b1c76)
+- 2026-12-06T11:30:30+07:00 — fix(learn-the-business): the check and the Sitting page read the same pictures (e5b0811)
+- 2026-12-06T11:31:46+07:00 — docs(playbook): end the learn-the-business row's sentence before the Sitting page one (9bdf3af)
