@@ -33,6 +33,17 @@
             "onFailure": "block"
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell|mcp__.*__(create_pull_request|update_pull_request)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/pr-gate.py\" 2>/dev/null || python -I \"${CLAUDE_PLUGIN_ROOT}/hooks/pr-gate.py\"",
+            "timeout": 60,
+            "onFailure": "block"
+          }
+        ]
       }
     ]
   }

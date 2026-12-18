@@ -32,13 +32,18 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$RepoSkills     = (Join-Path $PSScriptRoot '..\plugins\dev-workflows\skills'),
-  [string]$RepoConvention = (Join-Path $PSScriptRoot '..\plugins\dev-workflows\references\diagram-convention.md'),
+  [string]$RepoSkills     = '',
+  [string]$RepoConvention = '',
   [string]$PersonalSkills = (Join-Path $env:USERPROFILE '.claude\skills'),
   [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty in a [CmdletBinding()] script's param
+# defaults, so the repo paths are filled in here, where it is set.
+if (-not $RepoSkills)     { $RepoSkills     = Join-Path $PSScriptRoot '..\plugins\dev-workflows\skills' }
+if (-not $RepoConvention) { $RepoConvention = Join-Path $PSScriptRoot '..\plugins\dev-workflows\references\diagram-convention.md' }
 
 # Literal strings (single-quoted = no PowerShell interpolation of ${...}).
 # In the personal layout, BOTH the plugin's references/ dir and its skills/ dir
@@ -50,10 +55,15 @@ $ErrorActionPreference = 'Stop'
 $MARKER   = '${CLAUDE_PLUGIN_ROOT'
 $REWRITES = @(
   @{ Old = '${CLAUDE_PLUGIN_ROOT}/references/'; New = '~/.claude/skills/' },
-  @{ Old = '${CLAUDE_PLUGIN_ROOT}/skills/';     New = '~/.claude/skills/' }
+  @{ Old = '${CLAUDE_PLUGIN_ROOT}/skills/';     New = '~/.claude/skills/' },
+  # a script the skill runs is copied into the skill's own scripts/ (Copy-Scripts), as the
+  # generated skills/ tree does, and named through ${CLAUDE_SKILL_DIR}
+  @{ Old = '${CLAUDE_PLUGIN_ROOT}/scripts/';    New = '${CLAUDE_SKILL_DIR}/scripts/' }
 )
+$SCRIPT_REF = '\$\{CLAUDE_PLUGIN_ROOT\}/scripts/([A-Za-z0-9_][A-Za-z0-9_.-]*)'
 
 $RepoSkills     = (Resolve-Path $RepoSkills).Path
+$RepoScripts    = Join-Path (Split-Path $RepoSkills -Parent) 'scripts'
 $RepoConvention = (Resolve-Path $RepoConvention).Path
 if (-not (Test-Path $PersonalSkills)) {
   throw "Personal skills dir not found: $PersonalSkills"
@@ -64,6 +74,23 @@ $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 function Write-FileNoBom([string]$path, [string]$text) {
   [System.IO.File]::WriteAllText($path, $text, $utf8NoBom)
+}
+
+# Copy each plugin script a skill's Markdown names into <skill>/scripts/; returns the names.
+function Copy-Scripts([string]$repoDir, [string]$dir) {
+  $names = @(Get-ChildItem -LiteralPath $repoDir -Recurse -File -Filter *.md | ForEach-Object {
+    [regex]::Matches([System.IO.File]::ReadAllText($_.FullName), $SCRIPT_REF) | ForEach-Object { $_.Groups[1].Value }
+  } | Sort-Object -Unique)
+  foreach ($n in $names) {
+    $src = Join-Path $RepoScripts $n
+    if (-not (Test-Path -LiteralPath $src)) { throw "the skill in $repoDir names a script that does not exist: $src" }
+    if (-not $DryRun) {
+      $destDir = Join-Path $dir 'scripts'
+      New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+      Copy-Item -LiteralPath $src -Destination (Join-Path $destDir $n) -Force
+    }
+  }
+  return $names
 }
 
 function Rewrite-Pointers([string]$dir) {
@@ -105,8 +132,9 @@ Get-ChildItem -LiteralPath $RepoSkills -Directory | ForEach-Object {
     Remove-Item -LiteralPath $personalDir -Recurse -Force
     Copy-Item -LiteralPath $_.FullName -Destination $personalDir -Recurse -Force
   }
+  $scripts = Copy-Scripts $_.FullName $personalDir
   $n = Rewrite-Pointers $personalDir
-  $synced += [pscustomobject]@{ Skill = $name; PointerFilesRewritten = $n }
+  $synced += [pscustomobject]@{ Skill = $name; PointerFilesRewritten = $n; Scripts = $scripts }
 }
 
 # 3. Report personal skills NOT in this repo (left untouched)
@@ -118,6 +146,7 @@ Write-Host ''
 Write-Host "${tag}synced $($synced.Count) skill(s):"
 $synced | Sort-Object Skill | ForEach-Object {
   $note = if ($_.PointerFilesRewritten -gt 0) { " (rewrote $($_.PointerFilesRewritten) pointer file(s))" } else { '' }
+  if ($_.Scripts) { $note += " (copied scripts: $($_.Scripts -join ', '))" }
   Write-Host ("  - {0}{1}" -f $_.Skill, $note)
 }
 Write-Host ''
@@ -176,5 +205,18 @@ if ($PersonalSkills -ne $defaultPersonal) {
     & (Join-Path $PSScriptRoot 'install-my-work-gate.ps1')
   } catch {
     Write-Host "WARNING: the my-work gate was not installed: $($_.Exception.Message). Run scripts/install-my-work-gate.ps1." -ForegroundColor Yellow
+  }
+}
+
+# 8. The PR gate travels with open-pr (ADR 0482), installed the same way.
+if ($PersonalSkills -ne $defaultPersonal) {
+  Write-Host "${tag}skipped the PR gate (custom -PersonalSkills: $PersonalSkills)"
+} elseif ($DryRun) {
+  Write-Host "${tag}would install the PR gate (scripts/install-pr-gate.ps1)"
+} else {
+  try {
+    & (Join-Path $PSScriptRoot 'install-pr-gate.ps1')
+  } catch {
+    Write-Host "WARNING: the PR gate was not installed: $($_.Exception.Message). Run scripts/install-pr-gate.ps1." -ForegroundColor Yellow
   }
 }
