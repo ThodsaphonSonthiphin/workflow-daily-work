@@ -9,7 +9,7 @@ description: >-
   "show my backlog", "daily standup prep", or starts the day. The START station of the
   daily-work flow. It writes nothing to the knowledge base; it changes an existing ticket only
   through update-ticket.cs after the user's yes, and a hook checks its four steps.
-effort: max
+effort: high
 ---
 
 # my-work
