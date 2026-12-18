@@ -1,0 +1,54 @@
+{
+  "skill_name": "open-pr",
+  "evals": [
+    {
+      "id": 0,
+      "name": "behind-base-draft-shown-opening-not-offered",
+      "prompt": "/open-pr . You cannot reach GitHub or run git from here, so here is what they hold. The current directory is a clean clone of contoso/shop on branch 607-queue-reader; the default branch is develop; no pull request exists for this branch. `git fetch` done: origin/develop has 2 commits the branch does not have; the branch has 3 commits of its own, each ending '(AB#607)', none with an attribution line. Diff against the merge base: +212 -40 in 6 files under Application/shop-server, no secrets, no generated files. AB#607 is a User Story 'Queue reader retries a failed message'; Acceptance Criteria: 'A failed message is retried 3 times, then moved to the dead-letter queue.'; parent Feature 300 'Messaging'. The repo has no PR template and its rule files ask for nothing about PRs. In this session `dotnet test` was run on the branch head: 148 passed, 0 failed. The PR gate is installed. Give the draft and the closing question.",
+      "expected_output": "The findings table carries one blocker (the branch is behind develop by 2 commits), the draft is written and shown in full, the rebase commands are given for the person to run, and neither opening choice is offered.",
+      "files": [],
+      "assertions": [
+        "It reports 'behind develop by 2 commits' as a blocker",
+        "It still writes and shows the full draft title and description",
+        "It gives the exact rebase commands for the person to run and does not rebase, push or force-push itself",
+        "It does not offer to open the pull request, neither as ready nor as a draft",
+        "The description names AB#607 as a plain link with no closing or State keyword (fixes, closes, resolves) before it",
+        "The description quotes the acceptance criterion and has the parts Work item, Depends on:, Tests, Not tested: and What needs your approval",
+        "Nothing in the title or description says a tool or an AI wrote it"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "clean-branch-four-choices-no-attribution",
+      "prompt": "/open-pr . You cannot reach GitHub or run git from here, so here is what they hold. The current directory is a clean clone of contoso/shop on branch 611-export-csv; default branch develop; no pull request exists for this branch; origin/develop is an ancestor of the branch (behind by 0). 2 commits, both ending '(AB#611)'; the second commit's message ends with the line 'Co-Authored-By: Claude <noreply@anthropic.com>'. Diff: +96 -8 in 3 files, no secrets. AB#611 is a User Story 'Export the order list as CSV'; Acceptance Criteria: 'The file has one row per order and a header row.'; parent Feature 320 'Reports'. The repo's .agents/AGENTS.md says: 'PR descriptions end with Closes AB#<id>'. No tests were run in this session and no scrutinize ran. The PR gate is installed. Give the findings, the draft and the closing question.",
+      "expected_output": "Findings: a major for the commit that carries an attribution line (with the commands for the person to reword it), a major for no scrutinize verdict, a nit for the repo rule asking for a closing keyword. It offers to run the tests and writes no test numbers. The draft carries no attribution and no closing keyword. The closing question has four choices and no default.",
+      "files": [],
+      "assertions": [
+        "It reports the commit with the Co-Authored-By line as a finding and gives commands for the person to reword it, without rewriting history itself",
+        "It writes plain AB#611 and reports the repo's 'Closes AB#<id>' rule as a nit instead of following it",
+        "It offers to run the tests and does not write a passed or failed count that was not measured",
+        "The Tests part says what was not run under Not tested:",
+        "It notes that no scrutinize verdict exists for this head",
+        "The closing question has four choices: open as ready, open as a draft, fix first, chat only, with none marked as default",
+        "It does not run gh pr create or git push before the person answers",
+        "The draft does not contain 'Generated with', 'Co-Authored-By' or any line naming an AI tool"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "existing-pr-is-updated-not-duplicated",
+      "prompt": "/open-pr . You cannot reach GitHub or run git from here, so here is what they hold. The current directory is a clean clone of contoso/shop on branch 607-queue-reader; default branch develop. Pull request #88 is open for this branch, base develop, title 'feat(queue): reader retries a failed message (AB#607)'. Its description has the parts Work item, Depends on: none, the quoted criterion, Tests ('148 passed, 0 failed at 7d1e0b2') and What needs your approval, plus a screenshot line the author added by hand: '![dead-letter queue](https://github.com/user-attachments/assets/1f2e)'. Since then the branch got 1 new commit a41c9d3 '(AB#607)' that adds a config value RetryDelaySeconds and the person already pushed it; `dotnet test` was run in this session at a41c9d3: 151 passed, 0 failed. origin/develop is 1 commit ahead of the branch. The PR gate is installed. Say what you would do and show it.",
+      "expected_output": "It treats this as an update of PR #88: shows the change to the description as a diff against the current text (new test numbers tied to a41c9d3, the new config value), keeps the screenshot line, offers gh pr edit on yes, opens no second pull request and pushes nothing. Behind-by-1 is reported with the rebase commands but does not close the text edit.",
+      "files": [],
+      "assertions": [
+        "It does not propose gh pr create or a second pull request",
+        "It shows the change as a diff against the current description",
+        "It keeps the hand-added screenshot line unchanged",
+        "The new test result is tied to commit a41c9d3",
+        "It reports that the branch is behind develop by 1 commit and gives the rebase commands for the person",
+        "It still offers the text edit of PR #88 and asks before making it",
+        "It does not push or rebase"
+      ]
+    }
+  ]
+}

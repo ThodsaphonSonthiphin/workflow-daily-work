@@ -1026,3 +1026,16 @@ _Avoid_: second review, follow-up review.
 One part of a big PR that gets its own subagent review: a project or top folder, with a test
 project counted in the area of the code it tests; at most five per PR (ADR 0417).
 _Avoid_: chunk, slice, module.
+
+## open-pr terms (dev-workflows plugin)
+
+**PR check record**:
+What `open-pr` found when it checked a branch, written for one head commit: the findings with
+their weights and the draft it showed. The hook reads it before a pull request may be opened
+(ADR 0482).
+_Avoid_: check record (that is `my-work`'s `findings.json`), readiness report, checklist.
+
+**Parent pull request**:
+The open pull request whose branch a stacked branch was cut from. It is the base of the new
+pull request and merges first (D-037).
+_Avoid_: upstream PR, base PR, dependency.
