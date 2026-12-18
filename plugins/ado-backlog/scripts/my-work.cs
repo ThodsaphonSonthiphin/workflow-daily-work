@@ -279,8 +279,6 @@ var prs = new List<Pr>();
 string? ghProblem = null;   // null = GitHub was read; else the first line of the failure
 try
 {
-    using (var u = JsonDocument.Parse(await src.GhAsync("gh-user", "api", "user")))
-        me = Util.Str(u.RootElement, "login");
     const string searchFields = "repository,number,url,author,title,isDraft,state,createdAt,updatedAt,closedAt";
     var searches = new (string Key, string[] Extra)[]
     {
@@ -288,11 +286,17 @@ try
         ("gh-search-review-requested", new string[] { "--review-requested=@me", "--state=open" }),
         ("gh-search-merged", new string[] { "--author=@me", "--merged", $"--merged-at=>={staleBefore:yyyy-MM-dd}" }),
     };
+    // the user and the three searches do not depend on each other: one batch, read at the same time
+    var firstCalls = new List<(string Key, string[] Args)> { ("gh-user", new[] { "api", "user" }) };
     foreach (var (key, extra) in searches)
+        firstCalls.Add((key, new[] { "search", "prs", "--limit", "100", "--json", searchFields }.Concat(extra).ToArray()));
+    string[] firstTexts = await src.GhManyAsync(firstCalls);
+    using (var u = JsonDocument.Parse(firstTexts[0]))
+        me = Util.Str(u.RootElement, "login");
+    for (int si = 0; si < searches.Length; si++)
     {
-        var ghArgs = new List<string> { "search", "prs", "--limit", "100", "--json", searchFields };
-        ghArgs.AddRange(extra);
-        using var doc = JsonDocument.Parse(await src.GhAsync(key, ghArgs.ToArray()));
+        string key = searches[si].Key;
+        using var doc = JsonDocument.Parse(firstTexts[si + 1]);
         foreach (var p in doc.RootElement.EnumerateArray())
         {
             string url = Util.Str(p, "url");
@@ -305,17 +309,32 @@ try
                 Util.DateOnlyOf(p, "closedAt"), Merged: key == "gh-search-merged") { UpdatedAtTime = Util.DateTimeOf(p, "updatedAt") });
         }
     }
+    // the views do not depend on each other: the ones to read go out as one batch, at the same time
+    var viewTexts = new string?[prs.Count];
+    var viewCalls = new List<(string Key, string[] Args)>();
+    var viewIndex = new List<int>();
     for (int i = 0; i < prs.Count; i++)
     {
         var pr = prs[i];
         if (!pr.Merged && pr.UpdatedAt < staleBefore) { prs[i] = pr with { Stale = true }; continue; }
         string viewKey = $"gh-pr-{Util.Slug(pr.Repo)}-{pr.Number}";
         string iso = pr.UpdatedAtTime?.ToString("o") ?? "";
-        string viewText = day is not null && prevPrTimes.GetValueOrDefault(pr.Url) == iso && day.Reused(viewKey) is string vt
-                          && Util.ChecksFinished(vt)
-            ? Reuse(viewKey, vt)
-            : await src.GhAsync(viewKey, "pr", "view", pr.Url,
-                "--json", "headRefName,body,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state");
+        if (day is not null && prevPrTimes.GetValueOrDefault(pr.Url) == iso && day.Reused(viewKey) is string vt
+            && Util.ChecksFinished(vt))
+        {
+            viewTexts[i] = Reuse(viewKey, vt);
+            continue;
+        }
+        viewCalls.Add((viewKey, new[] { "pr", "view", pr.Url,
+            "--json", "headRefName,body,isDraft,reviewDecision,reviewRequests,latestReviews,commits,statusCheckRollup,mergedAt,state" }));
+        viewIndex.Add(i);
+    }
+    string[] fetched = await src.GhManyAsync(viewCalls);
+    for (int k = 0; k < fetched.Length; k++) viewTexts[viewIndex[k]] = fetched[k];
+    for (int i = 0; i < prs.Count; i++)
+    {
+        if (viewTexts[i] is not string viewText) continue;   // stale: no view
+        var pr = prs[i];
         using var doc = JsonDocument.Parse(viewText);
         var r = doc.RootElement;
         var reviews = r.TryGetProperty("latestReviews", out var lr) && lr.ValueKind == JsonValueKind.Array
@@ -733,6 +752,8 @@ interface ISource
     Task<string> AdoPostAsync(string key, string pathAndQuery, object body);
     Task<string> AdoGetAsync(string key, string pathAndQuery);
     Task<string> GhAsync(string key, params string[] ghArgs);   // throws GhUnavailableException
+    // calls that do not depend on each other; the answers come back in the order of the calls
+    Task<string[]> GhManyAsync(IReadOnlyList<(string Key, string[] Args)> calls);
     IReadOnlyList<(string Key, string Path, string Body)> Requests { get; }
 }
 
@@ -784,6 +805,17 @@ sealed class DayFolderSource(ISource inner, string dir) : ISource
         SaveRaw(key, text);
         Log("github", key, "gh " + string.Join(" ", ghArgs), text, false);
         return text;
+    }
+
+    public async Task<string[]> GhManyAsync(IReadOnlyList<(string Key, string[] Args)> calls)
+    {
+        string[] texts = await inner.GhManyAsync(calls);
+        for (int i = 0; i < calls.Count; i++)   // saved and logged in the order of the calls, whatever order they finished in
+        {
+            SaveRaw(calls[i].Key, texts[i]);
+            Log("github", calls[i].Key, "gh " + string.Join(" ", calls[i].Args), texts[i], false);
+        }
+        return texts;
     }
 }
 
@@ -842,6 +874,19 @@ sealed class LiveSource : ISource
             return outTask.Result;
         }
     }
+
+    const int GhAtOnce = 8;   // gh processes running at the same time
+
+    public async Task<string[]> GhManyAsync(IReadOnlyList<(string Key, string[] Args)> calls)
+    {
+        using var gate = new SemaphoreSlim(GhAtOnce);
+        return await Task.WhenAll(calls.Select(async c =>
+        {
+            await gate.WaitAsync();
+            try { return await GhAsync(c.Key, c.Args); }
+            finally { gate.Release(); }
+        }));
+    }
 }
 
 sealed class FixtureSource : ISource
@@ -877,6 +922,13 @@ sealed class FixtureSource : ISource
         string down = Path.Combine(dir, "gh-unavailable.txt");
         if (File.Exists(down)) throw new GhUnavailableException(File.ReadAllText(down, Encoding.UTF8).Trim());
         return Task.FromResult(Read(key));
+    }
+
+    public async Task<string[]> GhManyAsync(IReadOnlyList<(string Key, string[] Args)> calls)
+    {
+        var texts = new string[calls.Count];
+        for (int i = 0; i < calls.Count; i++) texts[i] = await GhAsync(calls[i].Key, calls[i].Args);   // one by one: the recorded order is the order of the calls
+        return texts;
     }
 }
 
