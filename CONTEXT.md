@@ -1039,3 +1039,25 @@ _Avoid_: check record (that is `my-work`'s `findings.json`), readiness report, c
 The open pull request whose branch a stacked branch was cut from. It is the base of the new
 pull request and merges first (D-037).
 _Avoid_: upstream PR, base PR, dependency.
+
+## usual-practice terms (dev-workflows plugin)
+
+**Usual practice**:
+What people outside the project do about one design question: a formal standard, the
+platform owner's documentation, a practice the field accepts, or a named design pattern.
+The person asks for it before answering a question; it supports the decision and never
+makes it (D-046, D-048).
+_Avoid_: industry standard (one of the four kinds only), best practice (says one option is
+best for everyone).
+
+**Source kind**:
+The label on each row of a Practice card that says which of the four kinds of source the row
+rests on: formal standard, platform documentation, accepted practice, named pattern (D-048).
+_Avoid_: grade (that is `verify-then-advise`'s strength of evidence), **Source mark**,
+**Proof mark**.
+
+**Practice card**:
+What `usual-practice` shows: the short answer, one row per option on the table with its link
+and Source kind, whether the earlier recommendation stands, where the practice does not fit
+the project, and the kinds searched and skipped. Always the same five parts (D-049).
+_Avoid_: report, research findings (a `research` Decision ticket's output), **Reveal card**.

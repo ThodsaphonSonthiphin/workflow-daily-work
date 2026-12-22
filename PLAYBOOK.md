@@ -50,6 +50,7 @@ flowchart TD
     DMAP -. next session .-> DMW
     WORK -- advising on a system --> SDV["study-design-verify"]
     WORK -- advising on cert / market / vendor facts --> VTA["verify-then-advise"]
+    WORK -- what do people usually do? before I answer --> UP["usual-practice<br/>(/std)"]
     WORK -- auditing names/mappings --> NA["naming-audit /<br/>fit-gap-analysis"]
     WORK -- what is this? / too long, can't read --> FE["feynman-explain"]
     WORK -- what does this one condition mean? --> EC["explain-condition"]
@@ -97,6 +98,7 @@ flowchart TD
 | something broke | `debug-mantra`, then the debug chain below |
 | advising on how a system should work | `study-design-verify` |
 | advising on cert / market / vendor facts (outside the codebase) | `verify-then-advise` |
+| you must answer a design question and want to know what people usually do first - "ปกติเขาทำยังไง", "industry standard", "search on web", "any design pattern?" | `usual-practice` (`/std`, `/std deep`) - searches the platform owner's own documentation (Microsoft Learn for a Microsoft product), formal standards, accepted practice and named design patterns, chosen by the question, and shows one **Practice card**: the short answer, one row per option a/b/c with its link and kind of source, whether the earlier recommendation stands, where the practice does not fit the project, what was searched and skipped. Only on your ask; it never chooses for you; 6 pages, 20 with `deep`. A Stop hook holds the turn until every link on the card was opened in that turn. Not `verify-then-advise` (is this product still current?) (ADR 0483, D-046 to D-055) |
 | auditing names / labels / mappings | `naming-audit` / `fit-gap-analysis` |
 | "what is this / how does it work?" — or an answer came back too long to read | `feynman-explain` (`/feynman`) — fixed short card: plain explanation, the fuzzy parts named, gaps filled from real evidence, 30-second line |
 | "what does this condition / branch / node mean?" — one check in a flowchart, an if, a filter, an expression term ("X หมายความว่าไง", "คือยังไงนะ") | `explain-condition` (`/dev-workflows:explain-condition`) — the same five parts every time: the meaning in one bold line, how it works step by step on the real expression, a table of real test rows that pass and fail, the reasons with their source, the `file:line`. Not `feynman-explain` (a whole concept) or `why-this-logic` (is it right, with a verdict per row) (ADR 0289) |

@@ -220,3 +220,16 @@ if ($PersonalSkills -ne $defaultPersonal) {
     Write-Host "WARNING: the PR gate was not installed: $($_.Exception.Message). Run scripts/install-pr-gate.ps1." -ForegroundColor Yellow
   }
 }
+
+# 9. The Practice card gate and the /std command travel with usual-practice (ADR 0483, D-054).
+if ($PersonalSkills -ne $defaultPersonal) {
+  Write-Host "${tag}skipped the Practice card gate (custom -PersonalSkills: $PersonalSkills)"
+} elseif ($DryRun) {
+  Write-Host "${tag}would install the Practice card gate (scripts/install-practice-card-gate.ps1)"
+} else {
+  try {
+    & (Join-Path $PSScriptRoot 'install-practice-card-gate.ps1')
+  } catch {
+    Write-Host "WARNING: the Practice card gate was not installed: $($_.Exception.Message). Run scripts/install-practice-card-gate.ps1." -ForegroundColor Yellow
+  }
+}
