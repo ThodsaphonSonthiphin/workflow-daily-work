@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin%20marketplace-6d4aff?style=flat-square)](https://code.claude.com)
-[![Antigravity](https://img.shields.io/badge/Antigravity-dev--workflows-4285f4?style=flat-square)](plugins/dev-workflows/.antigravity/INSTALL.md)
+[![Antigravity](https://img.shields.io/badge/Antigravity-plugins%20%2B%20hooks-4285f4?style=flat-square)](#also-runs-on-antigravity)
 
 A **Claude Code plugin marketplace** for the working day of a software engineer: design a
 change, debug it, review it, study a system nobody documented, plan an effort too large
@@ -118,17 +118,40 @@ Each plugin also carries its own `README.md`, and the backlog plugins carry a
 
 ## Also runs on Antigravity
 
-The `dev-workflows` skills run on **Google Antigravity** as well, from this same source
-tree. Antigravity does not read the Claude Code marketplace, so install with the bundled
-script — it stages the skills and rewrites the plugin-relative paths Claude expands for
-itself. The source tree stays Claude-native, so the marketplace install above is
-unaffected. Re-run it after every update.
+The plugins run on **Google Antigravity** as well, from this same source tree. Antigravity
+does not read the Claude Code marketplace, so install them globally as native Antigravity
+plugins under `~/.gemini/config/plugins/` with the bundled installer:
 
-Antigravity has no plugin registry — it discovers skills semantically, by `description` —
-so confirm on your own machine that they trigger the way you expect. That part is not
-verified here.
+```bash
+# install all 5 cross-platform plugins (dev-workflows, ado-backlog, github-backlog,
+# decision-map, react-workflows) plus ported Antigravity hooks into ~/.gemini/config/plugins/
+python scripts/install-antigravity-plugins.py
 
-Steps, scopes and verification:
+# optional: also include media-workflows (macOS only), pick specific plugins, or preview
+python scripts/install-antigravity-plugins.py --include-media
+python scripts/install-antigravity-plugins.py --plugins dev-workflows ado-backlog
+python scripts/install-antigravity-plugins.py --dry-run
+
+# verify the staged plugins and all 6 hook adapters end-to-end
+python scripts/test_antigravity_port.py
+```
+
+What the installer stages (without modifying the Claude-native source tree or `~/.claude/`):
+
+- **Native plugin bundles**: valid Antigravity `plugin.json` manifests with each plugin's
+  `skills/`, `references/`, `scripts/`, `examples/`, and licenses, so each plugin can be
+  toggled on/off independently in Antigravity Customizations.
+- **Rewritten paths**: every `${CLAUDE_PLUGIN_ROOT}/...` reference in staged Markdown is
+  rewritten to a real absolute path inside the installed plugin directory.
+- **Ported hooks (non-invasive adapters)**: copies the original Claude hook scripts
+  untouched alongside Antigravity `hooks.json` and `agy-*.py` adapters for `dev-workflows`
+  (`SessionStart`, `tracker-gate`, `sitting-page-gate`, `pr-gate`, `commit-log`) and
+  `ado-backlog` (`my-work-gate` `Stop` hook).
+
+Re-run `python scripts/install-antigravity-plugins.py` after every update.
+
+For the standalone `dev-workflows` skills-only installer (`~/.gemini/config/skills/` or
+project `.agents/skills/`), see
 [`plugins/dev-workflows/.antigravity/INSTALL.md`](plugins/dev-workflows/.antigravity/INSTALL.md).
 
 Keeping personal copies of these skills under `~/.claude/skills/`?
