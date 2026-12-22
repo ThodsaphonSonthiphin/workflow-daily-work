@@ -67,7 +67,7 @@ class AntigravityPortTests(unittest.TestCase):
             self.assertEqual(manifest["name"], name)
         self.assertTrue(by_name["dev-workflows"]["hooks"])
         self.assertTrue(by_name["ado-backlog"]["hooks"])
-        self.assertEqual(sum(r["skills"] for r in self.summary), 64)
+        self.assertEqual(sum(r["skills"] for r in self.summary), 65)
 
     def test_resolve_the_ticket_staged_yaml_is_escaped(self):
         staged = (
