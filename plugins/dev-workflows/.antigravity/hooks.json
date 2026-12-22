@@ -1,0 +1,59 @@
+{
+  "dev-workflows-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python -I hooks/agy-session-start.py",
+        "timeout": 15
+      }
+    ]
+  },
+  "dev-workflows-gates": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|.*(create_issue|issue_write|wit_create_work_item|wit_add_child_work_items)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I hooks/agy-pre-tool-adapter.py tracker",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": ".*(publish_version|publish_files|edit_version)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I hooks/agy-pre-tool-adapter.py sitting",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "run_command|.*(create_pull_request|update_pull_request)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I hooks/agy-pre-tool-adapter.py pr",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  },
+  "dev-workflows-commit-log": {
+    "PostToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I hooks/agy-commit-log.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

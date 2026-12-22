@@ -1,0 +1,11 @@
+{
+  "ado-backlog-my-work-gate": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python -I hooks/agy-my-work-gate.py",
+        "timeout": 60
+      }
+    ]
+  }
+}
