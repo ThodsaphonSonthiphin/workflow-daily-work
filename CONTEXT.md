@@ -1061,3 +1061,12 @@ What `usual-practice` shows: the short answer, one row per option on the table w
 and Source kind, whether the earlier recommendation stands, where the practice does not fit
 the project, and the kinds searched and skipped. Always the same five parts (D-049).
 _Avoid_: report, research findings (a `research` Decision ticket's output), **Reveal card**.
+
+## scrutinize terms (dev-workflows plugin)
+
+**Review record**:
+What one `scrutinize` run writes down before its report: the goal and the simpler way it weighed,
+the paths it traced, each claim as holds, does not hold or not checked, the findings and the
+verdict. The hook compares it with what was really opened and run (ADRs 0488 to 0490, D-059).
+_Avoid_: check record (that is `my-work`'s), **PR check record** (`open-pr`'s), report (what the
+person reads).
