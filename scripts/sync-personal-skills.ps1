@@ -246,3 +246,16 @@ if ($PersonalSkills -ne $defaultPersonal) {
     Write-Host "WARNING: the debug-mantra gate was not installed: $($_.Exception.Message). Run scripts/install-debug-mantra-gate.ps1." -ForegroundColor Yellow
   }
 }
+
+# 11. The scrutinize gate travels with scrutinize (ADR 0490), installed the same way.
+if ($PersonalSkills -ne $defaultPersonal) {
+  Write-Host "${tag}skipped the scrutinize gate (custom -PersonalSkills: $PersonalSkills)"
+} elseif ($DryRun) {
+  Write-Host "${tag}would install the scrutinize gate (scripts/install-scrutinize-gate.ps1)"
+} else {
+  try {
+    & (Join-Path $PSScriptRoot 'install-scrutinize-gate.ps1')
+  } catch {
+    Write-Host "WARNING: the scrutinize gate was not installed: $($_.Exception.Message). Run scripts/install-scrutinize-gate.ps1." -ForegroundColor Yellow
+  }
+}

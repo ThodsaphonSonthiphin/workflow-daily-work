@@ -230,7 +230,7 @@
   "frozen": [
     {
       "path": "scrutinize/SKILL.md",
-      "sha256": "952d3c1cec1b569299478a8dbea5ae2946c54efbd081900e7ba8d833a6825f9e",
+      "sha256": "1aae6cc5af53aff62abd47d6394da737f65b33098e7ed17e53e5e1e96d45287f",
       "why": "owner constraint - the declared fork scrutinize-dispatch must not drift from something that moved underneath it (ADR 0084)"
     },
     {

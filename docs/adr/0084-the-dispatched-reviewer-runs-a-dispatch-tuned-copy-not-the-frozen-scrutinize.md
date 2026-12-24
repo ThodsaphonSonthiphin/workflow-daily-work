@@ -1,5 +1,8 @@
 # The dispatched reviewer runs a dispatch-tuned copy, not the frozen `scrutinize`
 
+> **Narrowed by ADR 0489 (2026-12-24).** This ADR says `scrutinize` is never edited. It is edited once, to
+> add the evidence record that its hook reads; it stays frozen for every other change.
+
 - **Status:** Accepted
 - **Date:** 2026-08-15
 - **Supersedes** [ADR 0076](0076-reviewer-prompt-is-the-harness-scrutinize-is-the-engine.md).

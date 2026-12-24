@@ -1075,3 +1075,12 @@ What the agent did for each of the four steps in a Debug session, with a ledger:
 its proof, its result and whether it fits the cause. The debug-mantra gate checks it before an
 answer may end (ADRs 0484, 0486).
 _Avoid_: check record (that is `my-work`'s `findings.json`), ledger (one part of it), post-mortem.
+
+## scrutinize terms (dev-workflows plugin)
+
+**Review record**:
+What one `scrutinize` run writes down before its report: the goal and the simpler way it weighed,
+the paths it traced, each claim as holds, does not hold or not checked, the findings and the
+verdict. The hook compares it with what was really opened and run (ADRs 0488 to 0490, D-059).
+_Avoid_: check record (that is `my-work`'s), **PR check record** (`open-pr`'s), report (what the
+person reads).

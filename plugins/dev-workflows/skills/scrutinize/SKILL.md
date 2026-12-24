@@ -56,6 +56,44 @@ For each claim the change/plan makes, answer:
 
 ### 4. Report
 
+**First write the review record.** A hook compares it with what you really opened and ran, and
+holds the end of the review until it checks out (ADR 0488). Write this JSON to a file in your
+scratch folder, then run
+`python -I "${CLAUDE_PLUGIN_ROOT}/scripts/review_record.py" --input <review.json>`:
+
+```json
+{
+  "target": "PR #7, filter orders by date",
+  "goal": "list the orders between two days, both included",
+  "simpler": [{"way": "reuse the existing range filter", "better": false, "why": "it drops the last day"}],
+  "trace": [{"path": "GET /orders -> list_orders -> in_range", "evidence": [{"file": "shop/orders.py:12"}]}],
+  "claims": [
+    {"claim": "both days are included", "result": "does-not-hold", "evidence": [{"command": "pytest tests/test_filter.py"}]},
+    {"claim": "faster in Production", "result": "not-checked", "reason": "no access to Production"}
+  ],
+  "findings": [{"weight": "major", "finding": "the last day is dropped", "evidence": [{"file": "shop/orders.py:14"}]}],
+  "verdict": "fix-then-ship",
+  "reason": "the last day is dropped"
+}
+```
+
+- `simpler`: at least one other way, also when none is better. Leave it empty only when the user
+  said not to question scope, and then put their exact words in `"scopeWaived"`.
+- `claims`: every claim the change makes, as `holds`, `does-not-hold` or `not-checked`. What you
+  could not check is `not-checked` with its reason, never `holds`.
+- `evidence`: `file` (the real file name, with its line), `command` (the command only, copied as
+  you ran it: no result, no description), `page` (a link you opened) or `quote` (exact words of
+  this conversation, for a plan written in the chat).
+- The script prints the missing parts; the hook also looks up each evidence entry. Fix a refusal
+  by doing the missing work, never by writing what you did not do.
+- No review this time (the goal cannot be stated, step 1): `--no-review "<why>"` in place of
+  `--input`. The script is missing, or your harness has no hooks: put `not checked by the gate`
+  under the report.
+
+**Then the report.** It has these lines, with the label in English whatever the language: a line
+that starts with `Simpler way:` (the way you weighed, and whether it is better) and, when a claim
+was not checked, a line that starts with `Not checked:` (what, and why).
+
 Output one tight section per finding. Order by severity (blocker → major → nit). For each:
 
 - **Finding** — one sentence, specific. Cite `file:line` when applicable.
