@@ -149,6 +149,17 @@ def test_a_no_review_record_with_a_reason_ends(tmp_path):
     assert run(tmp_path, [typed(CMD), *out, say("What is the goal?")]) is None
 
 
+def test_a_command_that_only_names_the_writer_is_not_a_record_run(tmp_path):
+    look = [use("g", "Bash", {"command": "cat x/a.py x/scripts/review_record.py"}), result("g", "def main(argv):")]
+    assert run(tmp_path, [typed(CMD), *READ, *TEST, *rec_run(tmp_path), *look, say(REPORT)]) is None
+    held(run(tmp_path, [typed(CMD), *look, say(REPORT)]), "no review record")
+
+
+def test_a_record_run_that_failed_is_held(tmp_path):
+    bad = [use("r", "Bash", {"command": 'python -I "x/review_record.py" --input input.json'}), result("r", "Exit code 1\nTraceback", True)]
+    held(run(tmp_path, [typed(CMD), *bad, say(REPORT)]), "it failed")
+
+
 # ---- the record
 
 @pytest.mark.parametrize("change, word", [
