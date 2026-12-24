@@ -81,10 +81,11 @@ scratch folder, then run
   said not to question scope, and then put their exact words in `"scopeWaived"`.
 - `claims`: every claim the change makes, as `holds`, `does-not-hold` or `not-checked`. What you
   could not check is `not-checked` with its reason, never `holds`.
-- `evidence`: `file` (the real file name, with its line), `command` (as you ran it), `page` (a
-  link you opened) or `quote` (exact words of this conversation, for a plan written in the chat).
-- The script prints what the hook will refuse. Fix it by doing the missing work, never by writing
-  what you did not do.
+- `evidence`: `file` (the real file name, with its line), `command` (the command only, copied as
+  you ran it: no result, no description), `page` (a link you opened) or `quote` (exact words of
+  this conversation, for a plan written in the chat).
+- The script prints the missing parts; the hook also looks up each evidence entry. Fix a refusal
+  by doing the missing work, never by writing what you did not do.
 - No review this time (the goal cannot be stated, step 1): `--no-review "<why>"` in place of
   `--input`. The script is missing, or your harness has no hooks: put `not checked by the gate`
   under the report.

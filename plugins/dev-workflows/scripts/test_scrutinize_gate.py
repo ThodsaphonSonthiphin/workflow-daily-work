@@ -215,6 +215,12 @@ def test_a_command_that_was_never_run_is_held(tmp_path):
     held(run(tmp_path, [typed(CMD), *READ, *rec_run(tmp_path), say(REPORT)]), "pytest")
 
 
+def test_a_command_with_its_result_added_is_held_and_told_how_to_write_it(tmp_path):
+    claim = {"claim": "both days are included", "result": "does-not-hold",
+             "evidence": [{"command": "python -m pytest tests/test_filter.py -q -> 1 failed"}]}
+    held(run(tmp_path, good(tmp_path, record(claims=[claim]))), "was never run", "the command only, copied as it was run")
+
+
 def test_a_quote_must_be_in_the_conversation(tmp_path):
     def rec(q):
         return record(trace=[{"path": "step 2 of the plan", "evidence": [{"quote": q}]}])

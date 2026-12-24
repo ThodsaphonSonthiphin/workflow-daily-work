@@ -296,7 +296,7 @@ def check(record, entries, load, report, person, others):
     problems = check_shape(record)
     seen, more = Seen(entries), None
     talk = flat("\n".join([text_of(content_of(e)) for e in entries if is_typed(e)] + [said(entries[:load])]))
-    missing = {"file": "was never opened in this conversation", "command": "was never run in this conversation",
+    missing = {"file": "was never opened in this conversation", "command": "was never run in this conversation (write the command only, copied as it was run, with no result)",
                "page": "was never opened in this conversation"}
     for kind, spec in dict.fromkeys(evidence_items(record)):
         if kind == "quote":
