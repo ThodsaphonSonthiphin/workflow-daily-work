@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 scrutinize-gate.py - dev-workflows hook on Stop, SubagentStop and SubagentHandback
-(ADRs 0488 to 0490, D-059 to D-062).
+(ADRs 0488 to 0490, D-059, D-062 to D-064).
 
 A run of the scrutinize skill ends only when the review record it wrote checks out:
 

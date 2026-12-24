@@ -1,4 +1,4 @@
-"""Tests of the scrutinize gate and its record writer (ADRs 0488 to 0490, D-059 to D-062)."""
+"""Tests of the scrutinize gate and its record writer (ADRs 0488 to 0490, D-059, D-062 to D-064)."""
 import copy, json, os, pathlib, subprocess, sys
 
 import pytest

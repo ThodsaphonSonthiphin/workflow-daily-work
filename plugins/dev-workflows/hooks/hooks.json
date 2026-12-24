@@ -70,6 +70,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/debug-mantra-gate.py\" 2>/dev/null || python -I \"${CLAUDE_PLUGIN_ROOT}/hooks/debug-mantra-gate.py\"",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/scrutinize-gate.py\" 2>/dev/null || python -I \"${CLAUDE_PLUGIN_ROOT}/hooks/scrutinize-gate.py\"",
             "timeout": 30
           }

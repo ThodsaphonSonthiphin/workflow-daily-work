@@ -1,5 +1,9 @@
 # The handoff lives in guide-and-verify only — debug-mantra is not edited
 
+> **Narrowed by ADR 0486 (2026-12-24).** This ADR says debug-mantra is not edited. That now holds for
+> hand-off text only: debug-mantra itself is edited to match its hook (an evidence record, and a new
+> rule for a bug that cannot be reproduced).
+
 ```mermaid
 flowchart TD
     Q{where does the guide-and-verify → debug-mantra<br/>handoff text live?} -->|chosen| A["in guide-and-verify alone: the freeze line,

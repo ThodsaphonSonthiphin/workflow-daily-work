@@ -1062,6 +1062,20 @@ and Source kind, whether the earlier recommendation stands, where the practice d
 the project, and the kinds searched and skipped. Always the same five parts (D-049).
 _Avoid_: report, research findings (a `research` Decision ticket's output), **Reveal card**.
 
+## debug-mantra terms (dev-workflows plugin)
+
+**Debug session**:
+The turns from the moment `debug-mantra` is loaded until the cause is found with all four steps
+done, or until the person says stop or changes the subject. It can be shorter than the
+conversation, and one conversation can hold more than one (ADR 0487).
+_Avoid_: session (that is the whole conversation), debug run.
+
+**Debug record**:
+What the agent did for each of the four steps in a Debug session, with a ledger: one row per run,
+its proof, its result and whether it fits the cause. The debug-mantra gate checks it before an
+answer may end (ADRs 0484, 0486).
+_Avoid_: check record (that is `my-work`'s `findings.json`), ledger (one part of it), post-mortem.
+
 ## scrutinize terms (dev-workflows plugin)
 
 **Review record**:

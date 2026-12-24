@@ -1,7 +1,7 @@
 ---
 type: daily-state
 schema_version: 1
-updated: '2026-12-06T11:31:46+07:00'
+updated: '2026-12-24T22:15:10+07:00'
 ---
 
 # Daily state
@@ -170,3 +170,4 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
 - 2026-12-06T11:28:25+07:00 — chore(skills): regenerate the skills tree (21b1c76)
 - 2026-12-06T11:30:30+07:00 — fix(learn-the-business): the check and the Sitting page read the same pictures (e5b0811)
 - 2026-12-06T11:31:46+07:00 — docs(playbook): end the learn-the-business row's sentence before the Sitting page one (9bdf3af)
+- 2026-12-24T22:15:10+07:00 — fix(dev-workflows): the scrutinize gate says how to write command evidence (ADR 0488) (1a1f78f)
