@@ -27,7 +27,7 @@ git rev-list --merges <last>..<head>
 
 Fetch `<base>` with `<last>`: a stale `<remote>/<base>` would make the PR's commits look like more than they are.
 
-- `<last>` equals `<head>` → nothing changed since your last review: say so, skip scrutinize, and run only the thread check.
+- `<last>` equals `<head>` → nothing changed since your last review: say so, skip scrutinize, and run only the thread check and the Criteria table.
 - Exit 0 and `rev-list --merges` prints nothing → scope = `git diff <last>..<head>`; lines per file for the split test = `git diff --numstat <last>..<head>`.
 - Exit 1 (the branch was rebased or force-pushed since `<last>`), or `rev-list --merges` prints a commit (the base was merged into the branch, for example by GitHub's "Update branch") → a plain diff would also carry the base's own changes. Say which of the two it is, then compare the PR's own commits before and after:
 
@@ -39,6 +39,8 @@ Fetch `<base>` with `<last>`: a stale `<remote>/<base>` would make the PR's comm
 - The fetch fails, or `range-diff` cannot be read → review the whole PR and say why in one line.
 
 scrutinize's rule holds: the scope is the entry point; the trace may follow the code anywhere.
+
+The scope is for new problems only. The [Criteria table](criteria-table.md) is made again in full: every row, against the newest code, also the rows that passed last time (D-069).
 
 ## The thread check
 
