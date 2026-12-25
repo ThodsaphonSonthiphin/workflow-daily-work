@@ -445,7 +445,8 @@ def check(record, kept, entries, load, report, others):
 # ---- the record ---------------------------------------------------------------------------------
 
 def record_dir():
-    return os.path.join(tempfile.gettempdir(), "review-pr")
+    """Not named review-pr: a review takes its own worktrees, review-pr-<n>, away before it ends."""
+    return os.path.join(tempfile.gettempdir(), "criteria-table")
 
 
 def installed(home=None):

@@ -544,7 +544,7 @@ def main(argv):
         code, kept = 1, {"pr": {"repo": repo, "number": number, "title": ""}, "named": [], "tickets": {}, "ignored": [],
                          "error": f"the pull request could not be read: {e}"}
     kept["readAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    folder = os.path.join(tempfile.gettempdir(), "review-pr")
+    folder = os.path.join(tempfile.gettempdir(), "criteria-table")      # the record goes there too
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"tickets-{repo.replace('/', '-')}-{number}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{os.getpid()}.json")
     with open(path, "w", encoding="utf-8", newline="\n") as fh:

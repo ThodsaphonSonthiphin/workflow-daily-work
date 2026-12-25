@@ -114,7 +114,7 @@ Nothing is posted, pushed, approved, or merged before the user picks. If the use
 
 ### 8. Teardown
 
-If step 2 switched branches (`gh pr checkout`), switch back (`git switch -`); remove any worktree, delete the temp ref (`git update-ref -d refs/review-pr/<n>`). For another repo, [references/other-repo.md](references/other-repo.md) says what to remove; the clone you used is left exactly as you found it. Leave every tree exactly as you found it.
+If step 2 switched branches (`gh pr checkout`), switch back (`git switch -`); remove any worktree, delete the temp ref (`git update-ref -d refs/review-pr/<n>`). Leave `<temp>/criteria-table`: the hook reads it after your last message. For another repo, [references/other-repo.md](references/other-repo.md) says what to remove; the clone you used is left exactly as you found it. Leave every tree exactly as you found it.
 
 ## Fork rule — never execute fork code locally
 
