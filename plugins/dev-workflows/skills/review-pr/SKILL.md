@@ -35,7 +35,7 @@ gh api repos/<o>/<r>/compare/<baseRefName>...<headRefOid> --jq '{behind_by, ahea
 ```
 
 1. **Its tickets (ADRs 0420, 0492)** — `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/pr_tickets.py" https://github.com/<o>/<r>/pull/<n>` reads every GitHub issue and Azure DevOps ticket that the title, the commits and the body name, with parent, children and comments, and gives each listed criterion an id. Read all of what it prints; keep its `ticket file:` path. An unknown organization, a 401 or 403, and images: [references/criteria-table.md](references/criteria-table.md).
-2. **Which of them the PR fixes (D-067)** — a ticket in the title or a commit always; for each one named only in the body, decide "fixes" or "only mentioned", with a reason.
+2. **Which of them the PR fixes (D-067, D-075)** — a ticket in the title or the first line of a commit always; for each one named only elsewhere, decide "fixes" or "only mentioned", with a reason.
 3. **Review threads (ADR 0416)** — every unresolved thread, whoever opened it: [references/re-review.md](references/re-review.md) has the query.
 4. **First review or re-review (ADR 0416)** — the reviewer's last review is the newest one by them that is `APPROVED`, `CHANGES_REQUESTED`, `DISMISSED`, or `COMMENTED` with a body; a `COMMENTED` review with an empty body is a reply inside a thread, not a review. None, or the reviewer opened the PR, means a **first review**; otherwise this is a **re-review** from that review's commit (`commit.oid`).
 5. **Behind and conflict (ADR 0422)** — `behind_by` from `compare`, and `mergeable: CONFLICTING`. `mergeable: UNKNOWN` means GitHub has not computed it yet (often just after a push): read it once more, and if it is still unknown, report "conflict state unknown" — never read it as no conflict. Never `mergeStateStatus` alone: `BLOCKED` (a required review is missing) hides `BEHIND`.
@@ -102,7 +102,7 @@ The review is not finished when the verdict is delivered. Before asking, measure
   Either one `true` → the push dismisses them. A 404 from the protection endpoint never means "no rules", and not even "no classic protection": GitHub gives the same 404 to a reader without admin rights. On a 404, read `gh api repos/<o>/<r>/branches/<base> --jq .protection.enabled` (read access is enough): `false` → there is no classic protection, and the rules call alone decides; `true` → classic protection exists but cannot be read, so unless the rules call said `true`, the option says the push *may* dismiss them. Any other error on either call → the option says the push *may* dismiss them.
 - **How many commits, with which ticket tag** — the repo's own commit rules (its CLAUDE.md / AGENTS.md), else the tag the PR's own commits carry.
 
-Then, if there are findings, ask the user this three-option question — all three options every time, never skip it, never pick one silently:
+Then, if there are findings, ask the user this three-option question — all three options every time, never skip it, never pick one silently. Ask it in the reply itself, under the report, and end the turn there: a question dialog can hide the report from the reader (D-083).
 
 > **"What do you want done with these findings — (a) send back: I post one review on the PR, with comments on the diff lines, for the author to fix, (b) fix it: <the measured line, for example: I push 2 commits tagged AB#812 to dana's branch 812-seed-sync as a plain push, no rebase and no force-push; the push dismisses alice's approval>, or (c) chat only: nothing leaves this conversation?"**
 

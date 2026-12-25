@@ -1,21 +1,22 @@
 #!/usr/bin/env python
 """
-criteria-gate.py - dev-workflows hook on Stop, SubagentStop and SubagentHandback
-(ADRs 0491, 0492, D-065 to D-074).
+criteria-gate.py - dev-workflows hook on Stop, SubagentStop, SubagentHandback and AskUserQuestion
+(ADRs 0491, 0492, D-065 to D-085).
 
 A run of the review-pr skill ends only when the Criteria table checks out: every line of the
 ticket that the pull request fixes has a result.
 
-  1  pr_tickets.py read the tickets in this review; every ticket in the title or a commit counts,
-     and each one named only in the body is sorted as fixed or only mentioned
+  1  pr_tickets.py read the tickets in this review; every ticket in the title or the first line of
+     a commit counts, and each one named elsewhere is sorted as fixed or only mentioned
   2  every criterion that a fixed ticket lists has a row, and every row has a result
   3  every file, command and page that a row names was really opened or run, by this conversation
      or one of its subagents
   4  the report shows the table, and names the tickets that were not read or are only mentioned
 
 A row that does not pass does not hold the review. The gate starts to check when a verdict is
-given: a question, a wait for subagents and the person's next subject are not held. After three
-holds of one review it lets go with a warning.
+given: a question, a wait for subagents and the person's next subject are not held. The closing
+question of a question tool is checked before the person sees it, because the answer is carried out
+in the same turn. After three holds in one turn it lets go of that review with a warning.
 
 The gate proves that no line was left out. It does not prove that a result is right, and it cannot
 count criteria that are written as a paragraph, or logic rules.
@@ -47,15 +48,33 @@ TAG = "criteria gate (ADR 0491)"
 # result -> its words in the table; the order is the order of the rows
 RESULTS = {"does-not-pass": "does not pass", "not-checked": "not checked", "not-in-this-pr": "not in this PR", "passes": "passes"}
 EVIDENCE = ("file", "command", "page")
+UNCOUNTED = "the script does not count"
 ROW_ID = re.compile(r"(?:AC|L)-\d+(?:\.\d+)*[a-z]?")
 
 LOADED = re.compile(rb'"skill"\s*:\s*"(?:[\w.-]+:)?review-pr"|/(?:[\w.-]+:)?review-pr</command-name>')
 COMMAND = re.compile(r"<command-name>/(?:[\w.-]+:)?review-pr</command-name>")
+TICKETS_RUN = re.compile(r"(?i)(?<![\w.-])py(?:thon)?[\d.]*(?:\.exe)?[\"']?\s[^\n;&|]*(?<![\w-])pr_tickets\.py[\"']?\s+([^\n;&|]+)")
+TICKET_FILE = re.compile(r"(?m)^ticket file: .*tickets-(.+)-(\d+)-\d{8}-\d{6}-\d+\.json")
+PR_NAME = re.compile(r"(?i)([\w.-]+/[\w.-]+)(?:/pull/|#)(\d+)")
 RECORD_LINE = re.compile(r"(?m)^criteria record: ([^\r\n]+)")
-# a run of this skill's own scripts and nothing else: what it prints is not evidence
-OWN_RUN = re.compile(r"(?i)^[^\n;&]*(?:criteria_table\.py|criteria-gate\.py|pr_tickets\.py)[^\n;&]*$")
+# this skill's own output is not evidence: what the two scripts print, their files read back, and
+# the run that writes the table. It names every file that the rows cite, so the table would prove
+# itself. The run that read the tickets counts: a row can be about a ticket ("#815 is still New").
+OWN_RUN = re.compile(r"(?i)(?<![\w.-])py(?:thon)?[\d.]*(?:\.exe)?[\"']?\s[^\n;&|]*(?<![\w-])"
+                     r"(?:criteria_table|criteria-gate)\.py[^\n;&|]*")
+OWN_TEXT = re.compile(r"(?ms)^(?: *\d+\t)?(?:criteria record|ticket file): .*?(?:^(?: *\d+\t)?--- end ---[^\n]*|\Z)")
+OWN_FILE = re.compile(r'\s*(?:1\t)?\{(?=[\s\S]*"tickets"\s*:)(?=[\s\S]*"(?:rows|named)"\s*:)')
+WRITES_ROWS = re.compile(r"""["']evidence["'](?=[\s\S]*["']result["'])|["']result["'](?=[\s\S]*["']evidence["'])""")
 STATED = re.compile(r"(?i)\bverdict\b|\bfix[\s,-]*then[\s-]+ship\b")
-ASKED = re.compile(r"\(a\)[\s\S]{1,2500}\(c\)")         # the closing question, with its options
+# the closing question names both ends; it lists its options, or it is one line with a question mark
+BOTH_ENDS = r"(?=.*\b(?:send(?:\s+it)?\s+back|approve)\b)(?=.*\bchat[\s-]+only\b)"
+CLOSING = re.compile(f"(?is){BOTH_ENDS}")
+ASKED = re.compile(rf"\(a\)[\s\S]{{1,2500}}\(b\)|(?im:^{BOTH_ENDS}.*\?[\W_]*$)")
+# what agents write behind the file or the command that they name
+REMARK = re.compile(r"(?i)\s+(?:\(|[@-]\s|lines?\b|and\b)|::|[:#]L?\d|[;,`]")
+OUTCOME = re.compile(r"\s*(?:\([^()]*\)|(?:->|=>|\u2192|:)\s.*)$")
+ECHO = re.compile(r"(?im)(^|[;&|(])\s*(?:echo|printf|write-host|write-output)\b[^\n;&|]*")
+ECHOES = re.compile(r"(?i)\b(?:echo|printf|write-host|write-output)\b")
 URL = re.compile(r"https?://[^\s<>\"'`|)\]}\\]+")
 SHELL = re.compile(r"(?i)^(bash|powershell)$")
 LINES = re.compile(r"(?::|#L)[\dL][\dL,:\s–-]*$")
@@ -63,10 +82,14 @@ LINES = re.compile(r"(?::|#L)[\dL][\dL,:\s–-]*$")
 NAMES_ONLY = {"Glob", "Agent", "Task", "Skill", "SendMessage", "SubagentHandback", "TodoWrite",
               "TaskCreate", "TaskUpdate", "AskUserQuestion", "SendUserFile"}
 WRITES = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+RUNS_NOTHING = {"Read", "Grep", "WebFetch", "WebSearch", "ToolSearch"}
 LISTS = re.compile(r"(?i)^(cd|pushd|popd|ls|dir|find|tree|pwd|wc|echo|printf|true|test|get-childitem|gci|"
                    r"git(\s+-C\s+\S+)?\s+(status|ls-files|ls-tree|fetch|branch|rev-parse|worktree|remote))\b|"
                    r"--(stat|shortstat|numstat|name-only|name-status)\b")
 FILTERS = re.compile(r"(?i)^(head|tail|sort|uniq|cut|grep|select-object|sort-object)(\s+-\S+|\s+\d+|\s+['\"][^'\"]*['\"])*\s*$")
+READS = re.compile(r"(?i)^(cat|sed|awk|head|tail|less|grep|rg|get-content|gc|select-string|"
+                   r"git(\s+-C\s+\S+)?\s+(show|diff|log|blame|grep)|gh\s+(pr|issue)\s+(view|diff|list))\b")
+RUNNER = re.compile(r"(?i)(?<![\w./-])(python\S*|py|pytest|node|npm|npx|pnpm|yarn|vitest|jest|playwright|dotnet|go|cargo|mvn|gradlew?|make|invoke-pester)\s|\bstatusCheckRollup\b")
 
 
 # ---- the transcript (the same reading as scrutinize-gate.py; kept as a copy, so each gate is
@@ -176,10 +199,21 @@ def calls(entries):
 
 # ---- the evidence -------------------------------------------------------------------------------
 
+def only(command, reads=False):
+    """All parts of a shell command list names, or read files. `head "x.py"` is a filter behind a pipe only."""
+    cut = re.split(r"(\|\||&&|[;|\n])", command)
+    parts = [(p.strip(), before == "|") for p, before in zip(cut[::2], ["", *cut[1::2]]) if p.strip()]
+    return bool(parts) and all(LISTS.search(p) or piped and FILTERS.match(p) or reads and READS.match(p) for p, piped in parts)
+
+
 def only_lists(command):
-    """A shell command that names files without showing what is in them."""
-    parts = [p.strip() for p in re.split(r"\|\||&&|[;|\n]", command) if p.strip()]
-    return bool(parts) and all(LISTS.search(p) or FILTERS.match(p) for p in parts)
+    """It names files without showing what is in them."""
+    return only(command)
+
+
+def runs_no_test(command):
+    """It only lists or reads. A test file that was read is not a test that passes; the state of CI is a run."""
+    return only(command, reads=True) and not RUNNER.search(command + " ")
 
 
 def norm_link(url):
@@ -191,20 +225,22 @@ class Seen:
     """What the tool calls of one or more transcripts opened and ran."""
 
     def __init__(self, entries):
-        self.opened, self.ran, self.links = [], [], set()
+        self.opened, self.ran, self.whole, self.links = [], [], [], set()
         for _, name, inp, text in calls(entries):
-            if SHELL.match(name) and OWN_RUN.search(str(inp.get("command", ""))):
-                continue
-            values = strings(inp)
-            self.links |= {norm_link(u) for v in values + [text] for u in URL.findall(v)}
             if name in NAMES_ONLY:
                 continue
+            values, text = strings(inp), "" if OWN_FILE.match(text) else OWN_TEXT.sub("", text)
+            if SHELL.match(name):       # not its description: that names what it did not do
+                values = [OWN_RUN.sub("", _s(inp.get("command")))]
+            self.links |= {norm_link(u) for v in values + [text] for u in URL.findall(v)}
             if name in WRITES:
                 self.opened.append(_s(inp.get("file_path") or inp.get("notebook_path")).lower())
                 continue
-            if any('"evidence"' in v and '"result"' in v for v in values):   # the record, written by a shell
+            if any(WRITES_ROWS.search(v) for v in values):      # the rows, written by a shell
                 continue
-            self.ran += [flat(v) for v in values]
+            if name not in RUNS_NOTHING:        # a command inside an echo did not run
+                self.ran += [flat(ECHO.sub(r"\1", v)) for v in values]
+                self.whole += [flat(v) for v in values]
             if SHELL.match(name) and only_lists(str(inp.get("command", ""))):
                 continue
             if name == "Grep" and inp.get("output_mode") in (None, "files_with_matches", "count"):
@@ -213,16 +249,23 @@ class Seen:
             self.opened += [v.lower() for v in values] + [text.lower()]
 
     def file(self, spec):
-        name = re.split(r"[\\/]", LINES.sub("", _s(spec)))[-1].lower()
-        pat = re.compile(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])")
-        return bool(name) and any(name in t and pat.search(t) for t in self.opened)
+        """As it is written, or without the remark behind it: `orders.py:14 (in_range)`."""
+        spec = _s(spec).strip("`'\" ")
+        for s in dict.fromkeys((spec, REMARK.split(spec)[0])):
+            name = re.split(r"[\\/]", LINES.sub("", s))[-1].lower()
+            pat = re.compile(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])")
+            if len(name) > 2 and any(name in t and pat.search(t) for t in self.opened):
+                return True
+        return False
 
     def command(self, spec):
-        want = flat(spec)
-        return len(want) >= 5 and any(want in r for r in self.ran)
+        spec = _s(spec).strip("`").lstrip("$> ")
+        runs = self.whole if ECHOES.search(spec) else self.ran
+        return any(len(want) >= 5 and any(want in r for r in runs) for want in (flat(spec), flat(OUTCOME.sub("", spec))))
 
     def page(self, spec):
-        return norm_link(spec) in self.links
+        """A link that was opened, or a link to the code of a file that was."""
+        return norm_link(spec) in self.links or "/blob/" in spec and self.file(spec)
 
 
 # ---- the rows -----------------------------------------------------------------------------------
@@ -248,12 +291,12 @@ def sort_tickets(record, kept):
     fixes, mentioned = [], {}
     for n in kept["named"]:
         s = said_of.get(n["key"])
-        if n["places"] != ["body"]:
+        if "title" in n["places"] or "commit" in n["places"]:
             fixes.append(n)
             if s and s.get("fixes") is False:
                 problems.append(f"{n['key']} is named in the {n['places'][0]}, so this PR fixes it: it cannot be sorted as only mentioned")
         elif not s or not isinstance(s.get("fixes"), bool):
-            problems.append(f"{n['key']} is named only in the body: say in `sorted` whether the PR fixes it or only mentions it, and why")
+            problems.append(f"{n['key']} is named only in the {' and the '.join(n['places'])}: say in `sorted` whether the PR fixes it or only mentions it, and why")
         elif s["fixes"]:
             fixes.append(n)
         elif not _s(s.get("why")):
@@ -275,14 +318,17 @@ def fill(record, kept):
         if not key or not ROW_ID.fullmatch(rid):
             problems.append(f"the row `{_s(r.get('ticket'))} {rid}` needs a ticket of the ticket file and an id such as AC-1, AC-1a or L-1")
             continue
-        row = {**r, "ticket": key, "id": rid}
+        row = {**r, "ticket": key, "id": rid, "result": r.get("result") if isinstance(r.get("result"), str) else None}
         if row_name(row) in known:
             problems.append(f"{row_name(row)} has two rows")
             continue
         known.add(row_name(row))
-        items = kept["tickets"][key]["criteria"]["items"]
-        texts = {i["id"]: i["text"] for x in items for i in [x, *x["children"]]}
-        row["text"] = _s(r.get("text")) or texts.get(rid) or ""
+        texts = {}
+        for x in kept["tickets"][key]["criteria"]["items"]:
+            parts = "; ".join(c["text"] for c in x["children"])
+            texts[x["id"]] = x["text"] + (f": {parts}" if parts else "")        # one row may answer for all of them
+            texts.update({c["id"]: c["text"] for c in x["children"]})
+        row["text"] = texts.get(rid) or _s(r.get("text"))       # what the ticket lists is quoted from it
         if not row["text"]:
             problems.append(f"{row_name(row)} needs its text, quoted from the ticket")
         out.append(row)
@@ -292,9 +338,9 @@ def fill(record, kept):
 def check_row(row):
     name, problems = row_name(row), []
     proof = [k for ev in _l(row.get("evidence")) for k in EVIDENCE if _s(ev.get(k))]
-    if not _s(row.get("does")):
-        problems.append(f"{name} does not say what the PR does")
     result = row.get("result")
+    if not _s(row.get("does")) and result != "not-checked":
+        problems.append(f"{name} does not say what the PR does")
     if result not in RESULTS:
         problems.append(f"{name} has no result (one of {', '.join(RESULTS)})")
     elif result == "passes":
@@ -302,8 +348,8 @@ def check_row(row):
             problems.append(f"{name} passes with no evidence")
         if row.get("how") not in ("read", "test"):
             problems.append(f"{name} needs `how`: read (the code was traced) or test (a test was run and passes)")
-        elif row["how"] == "test" and "command" not in proof:
-            problems.append(f"{name} passes by a test, but its evidence has no command")
+        elif row["how"] == "test" and all(runs_no_test(c) for c in [_s(ev.get("command")) for ev in _l(row.get("evidence"))] if c):
+            problems.append(f"{name} passes by a test, but its evidence has no command that runs a test (`how` is read when you only read it)")
         if not _s(row.get("test")):
             problems.append(f"{name} needs `test`: the test that covers it, or none")
     elif result == "not-in-this-pr":
@@ -324,19 +370,25 @@ def check_rows(record, kept):
         problems += check_row(r)
     have, done = {row_name(r) for r in rows}, set()
 
+    def parts(key, item):
+        return sorted(h for h in have if re.fullmatch(re.escape(f"{key} {item['id']}") + "[a-z]", h))
+
     def covered(key, item):
-        return any(re.fullmatch(re.escape(f"{key} {item['id']}") + "[a-z]?", h) for h in have)
+        return f"{key} {item['id']}" in have or len(parts(key, item)) > 1
 
     excused = {find_key(x.get("ticket"), kept["tickets"]) for x in _l(record.get("noRows")) if _s(x.get("why"))}
     for n in fixes:
         source = n["source"] or n["key"]
-        if not n["read"] or source in done:
+        if not n["read"] or n.get("missing") or source in done:
             continue
         done.add(source)
         items = kept["tickets"][source]["criteria"]["items"]
         for it in items:
-            if not covered(source, it) and not (it["children"] and all(covered(source, c) for c in it["children"])):
-                problems.append(f"{source} {it['id']} has no row (\"{it['text'][:90]}\")")
+            if covered(source, it) or it["children"] and all(covered(source, c) for c in it["children"]):
+                continue
+            half = parts(source, it)
+            problems.append(f"{half[0]} is one part of {it['id']}: the other part needs a row too" if half else
+                            f"{source} {it['id']} has no row (\"{it['text'][:90]}\")")
         if not items and not any(r["ticket"] in (source, n["key"]) for r in rows) and not (n["source"] is None and n["key"] in excused):
             problems.append(f"{n['key']} has no row: split its text into rows yourself"
                             + (", or say in `noRows` why there is nothing to check" if n["source"] is None else ""))
@@ -350,6 +402,12 @@ def cell(text, most=110):
     return (text if len(text) <= most else text[:most - 1].rstrip() + "\u2026").replace("|", "\\|")
 
 
+def place(spec, most=80):
+    """A file with its line. A long path loses its first folders, never the name and the line."""
+    text = cell(spec, 999)
+    return text if len(text) <= most else "\u2026" + re.sub(r"^[^\\/]*(?=[\\/])", "", text[-most:])
+
+
 def result_words(row):
     words = RESULTS.get(row.get("result"), "no result")
     if row.get("result") == "passes":
@@ -361,6 +419,14 @@ def result_words(row):
     if row.get("result") == "not-in-this-pr":
         return f"{words} - written in {cell(row.get('written'))}; the rest: {cell(row.get('rest'))}"
     return f"{words} - {cell(row.get('why'), 160)}"
+
+
+def beside(kept, key):
+    """What the script left out of its count (D-079). The person is told: no hook can see a row that is missing there."""
+    c = _d(_d(kept["tickets"].get(key)).get("criteria"))
+    parts = [f"\u201c{cell(x, 80)}\u201d" for x in [*(c.get("left") or []), c.get("rest")] if _s(x)]
+    parts += [f"{c['also']} more criteria in its description"] if c.get("also") else []
+    return f"{key}: {UNCOUNTED} {', '.join(parts)}; a criterion there has a row only when the reviewer added it" if parts else ""
 
 
 def show(record, kept):
@@ -378,28 +444,31 @@ def show(record, kept):
         good = sum(r.get("result") == "passes" for r in rows)
         out += [f"**Criteria: {good} of {len(rows)} pass**", "", "| Row | The ticket says | What the PR does | Result |", "|---|---|---|---|"]
         for r in rows:
-            files = [f"`{cell(ev['file'], 80)}`" for ev in _l(r.get("evidence")) if _s(ev.get("file"))][:1]
-            out.append(f"| {row_name(r)} | {cell(r['text'])} | {cell(r.get('does'), 160)}{' (' + files[0] + ')' if files else ''} | {result_words(r)} |")
+            files = [f"`{place(ev['file'])}`" for ev in _l(r.get("evidence")) if _s(ev.get("file"))][:1]
+            out.append(f"| {row_name(r)} | {cell(r['text'], 200)} | {cell(r.get('does'), 160)}{' (' + files[0] + ')' if files else ''} | {result_words(r)} |")
         out.append("")
     for n in fixes:
-        if not n["read"]:
-            out.append(f"criteria not read: {n['key']} - {n['why']}")
-        elif n["source"] and n["source"] != n["key"]:
+        if not n["read"] or n.get("missing"):
+            out.append(f"criteria not read: {n['key']} - {n['why'] or n['missing']}")
+            continue
+        if n["source"] and n["source"] != n["key"]:
             out.append(f"{n['key']}: it has no criteria of its own; those of its parent {n['source']} are used")
-        if n["read"] and not kept["tickets"][n["source"] or n["key"]]["criteria"]["items"]:
+        if not kept["tickets"][n["source"] or n["key"]]["criteria"]["items"]:
             why = next((_s(x.get("why")) for x in _l(record.get("noRows")) if find_key(x.get("ticket"), kept["tickets"]) == n["key"]), "")
             out.append(f"{n['key']}: no rows - {why}" if why and not n["source"] else
                        f"{n['key']}: the ticket has no list of criteria; the reviewer split its text into rows")
+    out += [x for k in dict.fromkeys(k for n in fixes if n["read"] for k in (n["key"], n["source"])) if (x := beside(kept, k))]
     out += [f"{k}: only mentioned - {why}" for k, why in mentioned.items()]
     return "\n".join(out).strip()
 
 
 def left(record, kept):
-    """For each ticket the PR says it closes: the rows that are not done."""
+    """For each ticket the PR says it closes: its own rows that are not done. A Task that uses the
+    criteria of its Story does not close the Story."""
     fixes, _, _ = sort_tickets(record, kept)
     rows, _ = fill(record, kept)
     for n in fixes:
-        ids = [r["id"] for r in rows if r["ticket"] == (n["source"] or n["key"]) and r.get("result") in ("does-not-pass", "not-in-this-pr")]
+        ids = [r["id"] for r in rows if r["ticket"] == n["key"] and r.get("result") in ("does-not-pass", "not-in-this-pr")]
         if n["closes"] and ids:
             yield f"the PR says it closes {n['key']}, but {', '.join(ids)} " + ("is" if len(ids) == 1 else "are") + " not done in it"
 
@@ -407,21 +476,28 @@ def left(record, kept):
 # ---- the checks ---------------------------------------------------------------------------------
 
 def check(record, kept, entries, load, report, others):
-    """Every problem of a criteria record against its conversation; empty when it checks out."""
+    """Every problem of a criteria record against its conversation; empty when it checks out.
+    report: None when it is not known yet."""
     since = _s(entries[load].get("timestamp"))[:19]
     if since and _s(kept.get("readAt"))[:19] < since:
         return ["the ticket file is older than this review: read the tickets again with pr_tickets.py"]
-    problems, seen, more = check_rows(record, kept), Seen(entries), None
+    # D-069: after a finished review in the same conversation, the code is opened again
+    again = bool(find_load(entries[:load]) and records(entries[:load]))
+    problems, seen, more = check_rows(record, kept), Seen(entries[load:] if again else entries), None
+    seen.links |= {norm_link(_s(t.get("url"))) for t in kept["tickets"].values()}      # pr_tickets.py opened them
     rows, _ = fill(record, kept)
-    missing = {"file": "was never opened in this conversation", "page": "was never opened in this conversation",
-               "command": "was never run in this conversation (write the command only, copied as it was run)"}
+    where = "since this review began" if again else "in this conversation"
+    missing = {"file": f"was never opened {where}", "page": f"was never opened {where}",
+               "command": f"was never run {where} (write the command only, copied as it was run)"}
     for kind, spec in dict.fromkeys((k, _s(ev[k])) for r in rows for ev in _l(r.get("evidence")) for k in EVIDENCE if _s(ev.get(k))):
         if getattr(seen, kind)(spec):
             continue
         if more is None:
-            more = Seen(others())
+            more = Seen([e for e in others() if not again or _s(e.get("timestamp"))[:19] >= since])
         if not getattr(more, kind)(spec):
             problems.append(f"{kind} `{spec[:120]}` {missing[kind]}")
+    if report is None:
+        return problems
     lines = [x for x in report.splitlines() if x.count("|") >= 3]
     lost = []
     for r in rows:
@@ -432,10 +508,12 @@ def check(record, kept, entries, load, report, others):
                 lost.append(row_name(r))
     if lost:
         problems.append(f"the report does not show the row of {', '.join(lost)} with its result: paste the table as criteria_table.py printed it")
-    if (kept.get("error") or any(not n["read"] for n in sort_tickets(record, kept)[0])) and "criteria not read" not in report.lower():
+    if (kept.get("error") or any(not n["read"] or n.get("missing") for n in sort_tickets(record, kept)[0])) and "criteria not read" not in report.lower():
         problems.append("the report has no line `criteria not read: <ticket> - <why>`")
     if not kept.get("error") and not kept["named"] and "no ticket named" not in report.lower():
         problems.append("the report does not say `no ticket named`")
+    if UNCOUNTED in show(record, kept) and UNCOUNTED not in report.lower():
+        problems.append(f"the report has no line `<ticket>: {UNCOUNTED} ...`: paste the lines under the table too")
     for key in sort_tickets(record, kept)[1]:
         if not re.search(re.escape(key) + r"(?!\d)", report):
             problems.append(f"the report does not say that {key} is only mentioned")
@@ -540,7 +618,14 @@ def save_state(path, state):
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(state, fh)
-    os.replace(tmp, path)
+    for wait in (0.05, 0.2, 0.5, None):     # Windows refuses while another program looks at the file
+        try:
+            os.replace(tmp, path)
+            break
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
     for old in glob.glob(os.path.join(state_dir(), "*.json")):
         try:
             if time.time() - os.path.getmtime(old) > KEEP:
@@ -576,41 +661,102 @@ def find_load(entries):
     return None
 
 
+def knows_the_table(entries, load):
+    """False when the text of the skill, as this review loaded it, does not name the table: the
+    review began before the skill had one. When the text is not there, the review is checked."""
+    for e in entries[load:load + 10]:
+        text = text_of(content_of(e))
+        if e.get("isMeta") and re.match(r"\s*Base directory for this skill:.*review-pr", text):
+            return RECORDER in text
+    return True
+
+
+def is_another_skill(turn):
+    """The person began this turn with a skill of its own, such as /scrutinize."""
+    return "<command-name>/" in text_of(content_of(turn[0])) and any(
+        e.get("isMeta") and text_of(content_of(e)).lstrip().startswith("Base directory for this skill:") for e in turn[1:10])
+
+
 def records(entries):
     """The paths of the criteria records that were written, the oldest first."""
     return [p.strip() for _, name, _, text in calls(entries) if SHELL.match(name) for p in RECORD_LINE.findall(text)]
 
 
-def judge(entries, load, final, waiting, others):
-    """The problems of the review that started at entries[load]; None when it is not time to check."""
+def tickets_read(entries):
+    """The pull requests that pr_tickets.py was run for, as pr_key() gives them, from the ticket files that
+    it printed or else from its command; None when neither names one."""
+    out = set()
+    for _, name, inp, text in calls(entries):
+        runs = TICKETS_RUN.findall(_s(inp.get("command"))) if SHELL.match(name) else []
+        names = TICKET_FILE.findall(text) or [m.groups() if (m := PR_NAME.search(x)) else None for x in runs]
+        out |= {pr_key(*n) if n else None for n in names} if runs else set()
+    return out
+
+
+def pr_key(repo, number):
+    """As the name of a ticket file has it: contoso-shop, 14."""
+    return repo.replace("/", "-").lower(), int(number)
+
+
+def judge(entries, load, final, waiting, others, alone, asks=False, lags=False):
+    """The problems of the review that started at entries[load]; None when it is not time to check.
+    alone: the reader gets only the final words, not what was said on the way. asks: the closing
+    question is about to be shown; lags: what was said before it is not in the transcript yet."""
     review = entries[load:]
     typed = [i for i, e in enumerate(review) if i and is_typed(e)]
     now = review[typed[-1]:] if typed else review
-    words, wrote = said(now) + "\n" + final, bool(records(now))
-    stated = bool(STATED.search(words))
-    if waiting and not (stated and (wrote or ASKED.search(words))) or not stated and not wrote:
+    words, wrote = said(now) + "\n" + final, records(now)
+    closed = asks or bool(ASKED.search(words) and CLOSING.match(words)) or any(
+        name == "AskUserQuestion" and CLOSING.match(" ".join(strings(inp))) for _, name, inp, _ in calls(now))
+    stated = closed or bool(STATED.search(words))
+    if waiting and not (closed or stated and wrote) or not stated and not wrote or typed and not wrote and is_another_skill(now):
         return None         # a question, a wait for work that still runs, or the person's next subject
-    paths = records(review)
+    read, theirs = tickets_read(now), []
+    if not alone and not wrote and (read or not records(review)):       # one of its subagents may have written the table
+        since = _s((now if records(review) else review)[0].get("timestamp"))[:19]
+        theirs = records([e for e in others() if _s(e.get("timestamp"))[:19] >= since])
+    paths, wrote = records(review) + theirs, wrote + theirs
     if not paths:
         return ["there is no criteria record in this review: read the tickets with pr_tickets.py, check each criterion, "
                 "and write the table with criteria_table.py (review-pr, references/criteria-table.md)"]
-    last = {}
+    last, fresh, gone = {}, set(), False
     for path in paths:
         try:
             got = load_json(path)
-            last[(got["kept"]["pr"]["repo"], got["kept"]["pr"]["number"])] = got
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            last[path] = f"the criteria record could not be read ({type(e).__name__}: {e})"
-    report, problems = said(review) + "\n" + final, []
+            pr = pr_key(got["kept"]["pr"]["repo"], got["kept"]["pr"]["number"])
+            last[pr] = got
+            fresh |= {pr} if path in wrote else set()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            gone = True
+            if path in wrote:       # one of an earlier turn may be gone: the temp folder is cleaned
+                last[path] = f"the criteria record could not be read ({type(e).__name__}: {e})"
+    report, problems = None if lags else final if alone else said(review) + "\n" + final, []
+    if stated:      # each pull request whose tickets were read has a table, and a second look has a new one
+        lacks = {pr for pr in read if (pr not in fresh if pr else not wrote)}
+        lacks |= set() if gone else {pr for pr in tickets_read(review) if pr and pr not in last}
+        problems += [f"the tickets of {f'{pr[0]}#{pr[1]}' if pr else 'the pull request'} were read, but there is no criteria record of it"
+                     + (" since then" if pr in last else "") + ": write its table with criteria_table.py" for pr in sorted(lacks, key=str)]
     for got in last.values():
         problems += [got] if isinstance(got, str) else check(got, got["kept"], entries, load, report, others)
     return list(dict.fromkeys(problems))
 
 
 def gate(payload):
+    out = check_end(payload)
+    if out or payload.get("agent_id"):
+        return out
+    # also when the person's own conversation never loaded the skill
+    told = released_subagents(str(payload.get("session_id") or ""))
+    return {"systemMessage": f"{TAG}: let go after three holds, not checked - " + " | ".join(told)} if told else None
+
+
+def check_end(payload):
     main = str(payload.get("transcript_path") or "")
     session, agent = str(payload.get("session_id") or ""), str(payload.get("agent_id") or "")
     event = payload.get("hook_event_name")
+    asks = event == "PreToolUse" and payload.get("tool_name") == "AskUserQuestion"
+    if asks and not CLOSING.match(" ".join(strings(payload.get("tool_input")))):
+        return None
     folder = os.path.join(os.path.dirname(main), session, "subagents")
     path = main
     if agent:
@@ -620,43 +766,44 @@ def gate(payload):
         return None
     entries = parse(raw)
     found = find_load(entries)
-    if not found:
+    if not found or not knows_the_table(entries, found[0]):
         return None
     load, review = found
     spath = state_file(session, agent, review)
     state = load_state(spath)
     if state.get("released"):
         return None
-    handback = event == "PreToolUse"
+    handback = event == "PreToolUse" and not asks
     final = str(_d(payload.get("tool_input")).get("message") or "") if handback else str(payload.get("last_assistant_message") or "")
-    if agent and not handback:      # a report that was handed back is in the call, not in the text
-        final += "\n" + ([str(_d(b.get("input")).get("message") or "") for e in entries for b in blocks_of(e)
-                          if b.get("type") == "tool_use" and b.get("name") == "SubagentHandback"] or [""])[-1]
+    if agent and not handback and not asks:      # a report that was handed back is in the call, not in the text
+        back = [str(_d(b.get("input")).get("message") or "") for e in entries for b in blocks_of(e)
+                if b.get("type") == "tool_use" and b.get("name") == "SubagentHandback"]
+        final = "\n".join([final or next((t for e in reversed(entries) if (t := said([e]).strip())), ""), *back[-1:]])
     # the list is the whole session's: a subagent sees itself and its siblings in it, so it does not wait on it
     waiting = not agent and any(t.get("status") in (None, "running", "pending") for t in _l(payload.get("background_tasks")))
 
-    def others():
-        if agent:
-            return []
-        return [e for f in sorted(glob.glob(os.path.join(glob.escape(folder), "agent-*.jsonl"))) for e in parse(read_file(f))]
+    def others():       # for a subagent too: its own agents write their transcripts in the same folder
+        return [e for f in sorted(glob.glob(os.path.join(glob.escape(folder), "agent-*.jsonl")))
+                if os.path.basename(f) != os.path.basename(path) for e in parse(read_file(f))]
 
-    problems = judge(entries, load, final, waiting, others)
-    if problems is None:
-        return None
+    # the transcript may lag behind the call; what stands before the call is there when the call is
+    lags = asks and not any(b.get("id") == payload.get("tool_use_id") for e in entries for b in blocks_of(e))
+    problems = judge(entries, load, final, waiting, others, bool(agent), asks, lags)
     if not problems:
-        told = [] if agent else released_subagents(session)
-        return {"systemMessage": f"{TAG}: let go after three holds, not checked - " + " | ".join(told)} if told else None
-    n = int(state.get("n") or 0) + 1
-    state = {"session": session, "agent": agent, "n": n, "released": n > MAX_HOLDS, "problems": problems}
+        return None
+    turn = sum(is_typed(e) for e in entries[load + 1:])         # the count begins again when the person types
+    n = (int(state.get("n") or 0) if state.get("turn") == turn else 0) + 1
+    state = {"session": session, "agent": agent, "turn": turn, "n": n, "released": n > MAX_HOLDS, "problems": problems}
     save_state(spath, state)
     if n > MAX_HOLDS:
         return {"systemMessage": f"{TAG}: let go after three holds; the criteria were not checked: " + "; ".join(problems)}
-    show = ("give your whole report again: your caller gets only the last one" if agent else
+    show = ("show the whole table and the verdict in your reply, and ask again" if asks else
+            "give your whole report again: your caller gets only the last one" if agent else
             "show the whole table again and the verdict as it is now, not the whole report (unless your instructions ask for all of it)")
     reason = (f"{TAG}: the Criteria table does not check out - " + "; ".join(problems) + ". Do the missing work (open the code, "
               "run the test), or give the row the result not-checked with its why; never write what you did not do. Then run "
               f"criteria_table.py again and {show}.")
-    if handback:
+    if handback or asks:
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
     return {"decision": "block", "reason": reason}
@@ -664,7 +811,7 @@ def gate(payload):
 
 # ---- install ------------------------------------------------------------------------------------
 
-EVENTS = {"Stop": None, "SubagentStop": None, "PreToolUse": "SubagentHandback"}
+EVENTS = {"Stop": None, "SubagentStop": None, "PreToolUse": "SubagentHandback|AskUserQuestion"}
 
 
 def user_entry(matcher):

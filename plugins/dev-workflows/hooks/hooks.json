@@ -56,7 +56,7 @@
         ]
       },
       {
-        "matcher": "SubagentHandback",
+        "matcher": "SubagentHandback|AskUserQuestion",
         "hooks": [
           {
             "type": "command",

@@ -24,6 +24,8 @@ Decided 2026-12-25 by Pon ("a"), as the agent recommended.
 - The hook takes the items listed under a heading such as "Acceptance Criteria" or "Done when", in
   the ticket's field or in its description, and holds the review when one has no row. It names the
   missing item.
+- Whatever stands beside that list is not counted, but the script names it, so that nothing is left
+  out in silence (D-079).
 
 ## Consequences
 

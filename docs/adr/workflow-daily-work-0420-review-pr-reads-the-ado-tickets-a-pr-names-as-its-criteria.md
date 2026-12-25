@@ -1,6 +1,6 @@
 # review-pr reads the Azure DevOps tickets a PR names, with their family, as the criteria to check
 
-> **Extended 2026-12-25 by ADR 0491.** The criteria of the ticket the PR fixes are checked row by row in a Criteria table, and a hook holds the review until every row has a result (not built yet).
+> **Extended 2026-12-25 by ADR 0491.** The criteria of the ticket the PR fixes are checked row by row in a Criteria table, and a hook holds the review until every row has a result.
 
 ```mermaid
 flowchart TD

@@ -18,6 +18,7 @@ Usage: python -I pr_tickets.py <pull request URL | owner/repo#number> [--org <Az
 import argparse
 import base64
 import html
+import itertools
 import json
 import os
 import re
@@ -107,10 +108,13 @@ class _Text(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.lines, self.now, self.depth, self.skip = [], "", 0, 0
+        self.lines, self.now, self.depth, self.skip, self.pre = [], "", 0, 0, False
+
+    def empty(self):
+        return not re.sub(r"^\s*-\s*$|\*\*|~~", "", self.now).strip()
 
     def end_line(self, always=False):
-        if always or re.sub(r"^\s*-\s*$|\*\*|~~", "", self.now).strip():
+        if always or not self.empty():
             self.lines.append(self.now)
             self.now = ""
 
@@ -119,7 +123,8 @@ class _Text(HTMLParser):
         if tag in ("script", "style"):
             self.skip += 1
         elif tag == "br":
-            self.end_line(always=True)
+            if "-" not in self.now or not self.empty():     # a bullet waits for its text
+                self.end_line(always=True)
         elif re.fullmatch(r"h[1-6]", tag):
             self.end_line()
             self.now = "#" * int(tag[1]) + " "
@@ -129,6 +134,7 @@ class _Text(HTMLParser):
         elif tag in self.BLOCKS:
             self.end_line()
             self.depth += tag in ("ul", "ol")
+            self.pre = self.pre or tag == "pre"
         elif tag in ("td", "th"):
             self.now += " | "
         elif tag == "img":
@@ -143,21 +149,31 @@ class _Text(HTMLParser):
             self.now += self.MARKS[tag]
         elif tag in self.BLOCKS or tag == "li" or re.fullmatch(r"h[1-6]", tag):
             self.end_line()
+            self.pre = self.pre and tag != "pre"
             if tag in ("ul", "ol"):
                 self.depth = max(self.depth - 1, 0)
                 if not self.depth:
                     self.lines.append("")
 
     def handle_data(self, data):
-        if not self.skip:
-            data = re.sub(r"\s+", " ", data)
-            self.now += data if self.now.strip() else data.lstrip() if not self.now else data
+        if self.skip:
+            return
+        for i, part in enumerate(data.split("\n") if self.pre else [data]):
+            if i:
+                self.end_line(always=True)
+            part = re.sub(r"\s+", " ", part)
+            self.now += part if self.now else part.lstrip()
 
 
-def plain(text):
-    """The text of a field: HTML is turned into Markdown, Markdown stays as it is."""
+def plain(text, markdown=False):
+    """The text of a field as Markdown. HTML is turned into it. A text known as Markdown keeps its
+    lines, also with a tag in it: GitHub writes a pasted picture as <img>."""
     text = str(text or "").replace("\r\n", "\n")
-    if not re.search(r"(?i)</?(div|p|ul|ol|li|br|h[1-6]|span|table|b|strong|img)\b[^>]*>", text):
+    if markdown:
+        for tag, instead in ((r"(?s)<!--.*?-->", ""), (r"(?i)<br\s*/?>", " "),
+                             (r"(?i)<img\b[^>]*?\bsrc=[\"']([^\"']*)[\"'][^>]*>", r"[image: \1]")):
+            text = re.sub(tag, instead, text)
+    if markdown or not re.search(r"(?i)</?(div|p|ul|ol|li|br|h[1-6]|span|table|b|strong|img|pre)\b[^>]*>", text):
         return html.unescape(text).replace("\xa0", " ").strip()
     p = _Text()
     p.feed(text)
@@ -168,12 +184,36 @@ def plain(text):
 
 # ---- the criteria -------------------------------------------------------------------------------
 
-WANTED = r"(?:the\s+)?(?:acceptance\s+(?:criteria|criterion|tests?)|ac|done\s+when|definition\s+of\s+done)"
-OTHER = re.compile(r"(?i)(?:out\s+of\s+scope|not\s+in\s+scope|non[- ]goals?|notes?|links?|background|context|references?|"
-                   r"open\s+questions?|comments?|attachments?|screenshots?)\b")
-ITEM = re.compile(r"^(\s*)(?:[-*+•▪●☐☑✅]|\d{1,2}[.)]|[a-z][.)])\s+(?:\[[ xX]?\]\s*)?(\S.*)$")
-OWN = re.compile(r"(?i)^[\s#*_]*AC[\s-]?(\d{1,3})\b[\s:.)*_–-]*(.*)$")
+# the names of the part of a ticket that holds its criteria: how one begins, and the whole of one
+WANTED = (r"(?:the\s+)?(?:(?:functional|updated|additional|business|story|user|new|revised|main|final)\s+)*"
+          r"(?:accept[ae]nce[\s-]+(?:criteri(?:a|on)|critera|tests?|conditions?|checklist)|(?:success|exit|completion|done)\s+criteria|"
+          r"criteria\s+for\s+acceptance|conditions?\s+of\s+(?:satisfaction|acceptance)|done\s+(?:when|means)|"
+          r"what\s+done\s+looks\s+like|definition\s+of\s+done|dod)")
+WHOLE = r"(?:acceptance|criteria|(?-i:A/?Cs?|acs?))"        # ACS is a product
+# the names of the other parts, in the same two ways: a feature can be called Comments
+NOT = (r"(?:(?:out\s+of|not\s+in)\s+scope|non[- ]goals?|notes?|background|context|open\s+questions?|assumptions?|dependenc(?:y|ies)|"
+       r"risks?|actual|(?:technical|implementation|design|release|dev(?:eloper)?)\s+(?:notes?|details?)|"
+       r"(?:how|steps)\s+to\s+(?:test|reproduce)|(?:test|repro)\s+(?:steps?|data|plan))")
+NAME = r"(?:links?|references?|comments?|attachments?|screenshots?|mock-?ups?|questions?|tasks?|examples?|files?|api|estimates?|priority)"
+OTHER = re.compile(rf"(?i)(?:{NOT}\b|{NAME}$)")
+LABEL = re.compile(rf"(?i)^[\s*_]*((?:{NOT}|{NAME}|depends\s+on|related|figma|designs?)\b[^:]{{0,25}}):[\s*_]*(.*)$")
+ITEM = re.compile(r"^(\s*)(?:[-*+\u2022\u00b7\u25aa\u25cf\u2013\u2610\u2611\u2705\u2714\u2713]|\d{1,2}[.)]|[a-z][.)])\s+(?:\[[ xX]?\]\s*)?(\S.*)$")
+OWN = re.compile(r"(?i)^[\s#*_]*AC[\s-]?(\d{1,3}(?:\.\d{1,2})?)\b[\s:.)*_\u2013-]*(.*)$")
+NUMBERED = re.compile(r"(?i)^[\s#*_-]*AC[\s-]?(\d{1,3}(?:\.\d{1,2})?)\s*(?:[:.)\u2013-]|\*\*|__)[\s*_]*\S")
 STEP = re.compile(r"(?i)^[*_]*(given|when|then|and|but)\b")
+EMPTY = re.compile(r"(?i)(?:n ?a|none|nil|tb[dc]|no response)?")
+POINTER = re.compile(r"(?i)[\W_]*(?:see|as\s+(?:per|in)|same\s+as(?:\s+in)?|per|refer\s+to)\s+"
+                     r"(?:the\s+)?(?:parent|user\s+story|story|feature|description)\b[^,;:]{0,60}")
+
+
+def _names(begins, whole):
+    """How that part begins: (the name of a heading, a line that ends with a colon or goes on after one)."""
+    return (re.compile(rf"(?i)(?:{begins}\b|{whole}\W*(?:\(.*)?$)"),
+            re.compile(rf"(?i)^[\W\d_]*(?:{begins}|{whole})\s*(?:\([^)]*\))?[*_\s]*(:?)[*_\s]*(.*)$"))
+
+
+CRITERIA = _names(WANTED, WHOLE)
+EXPECTED = _names(r"expected\s+(?:results?|behaviou?rs?|outcomes?)", "expected")
 
 
 def _heading(line):
@@ -185,14 +225,74 @@ def _heading(line):
     return None
 
 
+def _indent(item):
+    return len(item[1].expandtabs(4))
+
+
+def _section(text, whole, names):
+    """The lines that hold criteria, and by name every part beside them that is left out."""
+    on, level, hidden, edge, empty, lines, left, part, numbers = whole, 0, 0, None, True, [], [], "", set()
+    here = before = ""      # the last heading or label, and the line before this one
+    for line in text.splitlines():
+        item, empty = ITEM.match(line), empty and not "".join(lines[-1:]).strip()
+        if edge is not None and item and _indent(item) <= edge:
+            on, edge = whole, None          # "- Done when: x" ends where its own list item ends
+        head = None if on and OWN.match(line) else _heading(line)
+        start = None if on and item else names[1].match(line)
+        label = None if head or item or line[:2].isspace() else LABEL.match(line)       # indented: a list item goes on
+        own = NUMBERED.match(line)
+        here = head[1] if head else label[1] if label and not label[2] else here
+        # "AC1: x" needs no heading. In a part such as a test plan it only names a criterion. The part of a
+        # label has no end, so there the next number goes on, or the first one after a blank line
+        apart = own and (hidden or not on) and own[1] not in numbers
+        goes_on = numbers or empty and (not hidden or not part and not before.strip())
+        counts = apart and goes_on and (not hidden or hidden == 8 and not item)
+        if head and names[0].match(head[1]) or not head and start and (start[1] or not start[2]):
+            on, level, hidden = True, 0 if whole else head[0] if head else 7, 0
+            edge = _indent(item) if item and not head else None
+            lines += ["", ("- " if item else "") + start[2]] if not head and start[2] else [""]
+        elif counts:
+            on, level, hidden = True, 0 if whole else head[0] if head else 8, 0
+            numbers.add(own[1])
+            lines += ["", line]
+        elif head and head[0] <= level and (head[0] < 7 or not empty):
+            if level > 6:       # a bold heading has no level: this is the next part of the ticket, or a group of the criteria
+                left.append(head[1])
+            on, hidden = False, head[0] if OTHER.match(head[1]) else 0
+        elif head and OTHER.match(head[1]) and not (hidden and head[0] > hidden):
+            hidden, part = head[0], head[1]
+        elif head and not (hidden and head[0] > hidden):
+            hidden = 0
+            lines.append("")
+        elif on and not hidden and label and label[2]:      # "Depends on: #3" is left out alone
+            left.append(re.sub(r"[*_\s]+", " ", line).strip())
+        elif label and not label[2]:
+            hidden, part = (hidden, part) if 0 < hidden < 8 else (8, label[1])
+        elif hidden == 8 and re.match(r"^\s*\w[^:]{1,60}:\s*$", line):
+            hidden = 0
+        elif on and not hidden:
+            if own:
+                numbers.add(own[1])
+            lines.append(line)
+        elif part and line.strip():
+            left += [part] if on else []
+            part = ""
+        if apart and not counts and here not in left:
+            left.append(here or line.strip())
+        before = line
+    return lines, left
+
+
 def _items(lines):
-    """The list items of a section as [text, children]; and is there any other text."""
-    top, stack, prose, fence, blank, last = [], [], False, False, False, ""
+    """The list as [text, children, own number], and the lines that are in no item of it."""
+    top, stack, rest, fence, example, blank, steps = [], [], [], False, False, False, set()
     for line in lines:
-        if line.lstrip().startswith("```"):
-            fence = not fence
-            continue
-        if fence:
+        if fence or "```" in line:
+            if not fence:
+                example = bool(stack) and (not blank or line[0] in " \t")
+            if not example:
+                rest, stack = [*rest, line], []
+            fence, blank = fence ^ bool(line.count("```") % 2), False
             continue
         if not line.strip():
             blank = True
@@ -201,23 +301,21 @@ def _items(lines):
         if own:
             node = [own[2].strip(), [], own[1]]
             top.append(node)
-            stack, last = [(-1, node)], ""
+            stack, steps = [(-1, node)], set()
         elif m:
-            indent = len(m[1].expandtabs(4))
-            while stack and stack[-1][0] >= indent:
-                stack.pop()
-            inside = OWN.match(m[2])
+            indent, inside = _indent(m), OWN.match(m[2])
+            while stack and (stack[-1][0] >= indent or stack[-1][0] < 0 and inside and "." not in inside[1]):
+                stack.pop()         # "- AC2: x" does not belong to the line "AC1: y" above it; "- AC1.1: x" does
             node = [inside[2].strip() if inside else m[2].strip(), [], inside[1] if inside else None]
             step = STEP.match(node[0])
             word = step[1].lower() if step else ""
             if not stack:
-                joins = top and last and (word in ("then", "and", "but") or word == "when" and last in ("given", "and"))
-                last = word
-                if joins:
+                if steps and (word in ("then", "and", "but") or word == "when" and not steps & {"when", "then"}):
+                    steps.add(word)         # the steps of one scenario are one criterion
                     top[-1][0] += " " + node[0]
-                    stack = [(indent, top[-1])]
-                    blank = False
+                    stack, blank = [(indent, top[-1])], False
                     continue
+                steps = {word} - {""}
                 top.append(node)
             else:
                 stack[-1][1][1].append(node)
@@ -225,61 +323,64 @@ def _items(lines):
         elif stack and (not blank or line[0] in " \t" or stack[0][0] == -1):
             stack[-1][1][0] = (stack[-1][1][0] + " " + line.strip()).strip()
         else:
-            prose, stack = True, []
+            rest, stack = [*rest, line], []
         blank = False
-    return top, prose
+    return top, rest
 
 
-def criteria(text, whole):
-    """(items, prose) of a text. whole: all of it is criteria (the field); otherwise only what
-    stands under a heading such as Acceptance Criteria or Done when. prose: there are criteria
-    that are not a list, so nobody can count them."""
-    on, level, lines, seen = whole, 0, [], whole and bool(text.strip())
-    for line in text.splitlines():
-        head = None if OWN.match(line) and on else _heading(line)
-        start = re.match(rf"(?i)^[\W\d_]*({WANTED})\s*(?:\([^)]*\))?[*_\s]*(:?)[*_\s]*(.*)$", line)
-        if head and re.match(rf"(?i){WANTED}\b", head[1]) or not head and start and (start[2] or not start[3]):
-            on, level, seen = True, head[0] if head else 7, True
-            if not head and start[3]:
-                lines += ["", start[3]]
-            else:
-                lines.append("")
-            continue
-        if head:
-            if OTHER.match(head[1]):
-                on, level = False, level or 8
-            elif whole:
-                on = True
-            elif head[0] <= level:
-                on = False
-            if on:
-                lines.append("")
-            continue
-        if on:
-            lines.append(line)
-    top, prose = _items(lines)
-    top = [n for n in top if not re.fullmatch(r"~~.*~~", n[0])]
-    own = [n[2] for n in top]
-    keep = all(own) and len(set(own)) == len(own)
-    def clean(t):
-        return re.sub(r"^(?:[-*+]\s+)?\[[ xX]?\]\s*", "", t) or "(no text)"
+def _clean(text):
+    text = re.sub(r"^(?:[-*+]\s+)?\[[ xX]?\]\s*", "", text)
+    return text.replace("**", "", 1) if text.count("**") % 2 else text
 
+
+def _empty(text):
+    """Nothing, or a word that says so: N/A, TBD, _No response_."""
+    return bool(EMPTY.fullmatch(" ".join(re.findall(r"[^\W_]+", text))))
+
+
+def _whole(node):
+    """The text of a list item with all that stands below it."""
+    below = "; ".join(_whole(n) for n in node[1])
+    return _clean(node[0]) + (f": {below}" if below else "")
+
+
+def criteria(text, whole, names=CRITERIA):
+    """(items, rest, left) of a text. whole: all of it is criteria (the field); otherwise only what
+    stands under a heading such as Acceptance Criteria or Done when, or has its own number (AC1:).
+    rest: the text there that is in no list, and left: the names of the parts that do not look like
+    criteria. Nobody can count those two, so the reviewer is told of them."""
+    lines, left = _section(text, whole, names)
+    top, rest = _items(lines)
+    top = [n for n in top if n[1] or not re.fullmatch(r"~~((?!~~).)*~~", n[0]) and not _empty(_clean(n[0]))]
+    if all(not n[1] and POINTER.fullmatch(_clean(n[0])) for n in top):      # "- as per the parent story" is an empty answer
+        left, top = [*left, *(_clean(n[0]) for n in top)], []
+    own = [re.sub(r"^0+(?=\d)", "", n[2] or "") for n in top]
+    given = [x for x in own if x]
+    if len(set(given)) < len(given) or "." in "".join(given) and any(n[1] for n in top):
+        own, given = [""] * len(top), []
+    free = itertools.count(max([int(x.split(".")[0]) for x in given], default=0) + 1)
     out = []
-    for i, n in enumerate(top, 1):
-        key = f"AC-{int(n[2]) if keep else i}"
-        out.append({"id": key, "text": clean(n[0]),
-                    "children": [{"id": f"{key}.{j}", "text": clean(c[0])} for j, c in enumerate(n[1], 1)]})
-    return out, seen and prose and not out
+    for n, number in zip(top, own):
+        key = f"AC-{number or next(free)}"
+        out.append({"id": key, "text": _clean(n[0]) or "(no text)",
+                    "children": [{"id": f"{key}.{j}", "text": _whole(c) or "(no text)"} for j, c in enumerate(n[1], 1)]})
+    rest = " ".join(" ".join(x.split()) for x in rest if re.search(r"\w", x) and not x.rstrip().endswith(":"))
+    if POINTER.fullmatch(rest):         # "see the parent story": the parent's criteria count
+        left, rest = [*left, rest], ""
+    return out, "" if _empty(rest) else rest, left
 
 
 def ticket_criteria(parts):
     """The criteria of a ticket from its texts, [(text, whole)]: the first text that has a list
     wins, because the criteria field and the description often hold two versions of one list.
-    also: how many criteria the other texts list."""
+    prose: there are criteria, but no list. rest, left: as in criteria(). also: how many criteria
+    the other texts list."""
     got = [criteria(text, whole) for text, whole in parts]
-    lists = [found for found, _ in got if found]
-    return {"items": lists[0] if lists else [], "prose": not lists and any(p for _, p in got),
-            "also": sum(len(x) for x in lists[1:])}
+    if not any(found or rest for found, rest, _ in got):        # a bug may only say what it expects
+        got += [criteria(text, False, EXPECTED) for text, _ in parts]
+    lists, rest = [found for found, _, _ in got if found], " ".join(r for _, r, _ in got if r)
+    return {"items": lists[0] if lists else [], "prose": bool(rest) and not lists, "rest": rest[:400] if lists else "",
+            "left": list(dict.fromkeys(x[:80] for _, _, left in got for x in left)), "also": sum(len(x) for x in lists[1:])}
 
 
 # ---- the names in the pull request --------------------------------------------------------------
@@ -289,16 +390,19 @@ ADO_LINK = re.compile(r"(?i)https?://(?:dev\.azure\.com/([\w.-]+)|([\w-]+)\.visu
 NAMES = re.compile(r"(?i)" + ADO_LINK.pattern.replace("(?i)", "") +
                    r"|(?<!\w)AB#(\d+)\b"
                    r"|https?://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)"
-                   r"|(?<![\w/.-])([\w.-]+/[\w.-]+)#(\d+)\b"
+                   r"|(?<![\w/.-])([\w.-]+/(?!AB#)[\w.-]+)#(\d+)\b"
                    r"|(?<![\w/#&])#([1-9]\d{0,6})\b")
 CLOSES = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*\[?$")
 
 
 def named(title, body, commits, repo):
-    """{key: {places, closes, sure}} for everything in the PR that reads like a ticket."""
+    """{key: {places, closes, sure, org}} for everything in the PR that reads like a ticket."""
     body = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
-    found = {}
-    for place, text in [("title", title or "")] + [("commit", c) for c in commits] + [("body", body)]:
+    found, texts = {}, [("title", title or ""), ("body", body)]
+    for c in commits:
+        first, _, rest = c.partition("\n")
+        texts += [("commit", first), ("commit text", rest)]
+    for place, text in texts:
         for m in NAMES.finditer(text):
             org1, org2, link, ab, r1, n1, r2, n2, bare = m.groups()
             if link or ab:
@@ -308,7 +412,8 @@ def named(title, body, commits, repo):
             else:
                 r, n = (r1, n1) if r1 else (r2, n2)
                 key = f"#{n}" if r.lower() == repo.lower() else f"{r}#{n}"
-            e = found.setdefault(key, {"places": set(), "closes": False, "sure": False})
+            e = found.setdefault(key, {"places": set(), "closes": False, "sure": False, "org": None})
+            e["org"] = e["org"] or org1 or org2         # a link says in which organization its ticket is
             e["places"].add(place)
             e["sure"] = e["sure"] or not bare
             e["closes"] = e["closes"] or bool(CLOSES.search(text[:m.start()][-20:]))
@@ -348,9 +453,12 @@ def find_org(texts, repo):
 # ---- one ticket ---------------------------------------------------------------------------------
 
 def ado_ticket(org, w):
-    f = w.get("fields") or {}
-    texts = [(name, plain(f.get(field))) for name, field in TEXT_FIELDS]
-    ac = plain(f.get(AC_FIELD))
+    f, formats = w.get("fields") or {}, w.get("multilineFieldsFormat") or {}
+
+    def text(field):
+        return plain(f.get(field), str(formats.get(field)).lower() == "markdown")
+
+    texts, ac = [(name, text(field)) for name, field in TEXT_FIELDS], text(AC_FIELD)
     who = (f.get("System.AssignedTo") or {}).get("displayName", "") if isinstance(f.get("System.AssignedTo"), dict) else ""
     ids = {"Reverse": [], "Forward": []}
     for r in w.get("relations") or []:
@@ -362,7 +470,7 @@ def ado_ticket(org, w):
             "url": f"https://dev.azure.com/{org}/{f.get('System.TeamProject', '')}/_workitems/edit/{w['id']}".replace(" ", "%20"),
             "text": "\n\n".join(f"{n}:\n{t}" for n, t in [*texts, ("Acceptance Criteria", ac)] if t),
             "criteria": ticket_criteria([(ac, True)] + [(t, False) for _, t in texts]),
-            "parent": (ids["Reverse"] or [None])[0], "children": ids["Forward"], "comments": []}
+            "parent": (ids["Reverse"] or [None])[0], "children": ids["Forward"], "comments": [], "unread": ""}
 
 
 def read_ado(org, key):
@@ -372,18 +480,21 @@ def read_ado(org, key):
     try:
         project = urllib.request.quote(t["project"])
         got = ado(f"{base}/{project}/_apis/wit/workItems/{key[3:]}/comments?api-version=7.0-preview.3")
-        t["comments"] = [f"{(c.get('createdBy') or {}).get('displayName', '')}: {plain(c.get('text'))}"
+        t["comments"] = [f"{(c.get('createdBy') or {}).get('displayName', '')}: {plain(c.get('text'), c.get('format') == 'markdown')}"
                          for c in got.get("comments") or []]
     except Unread as e:
         t["comments"] = [f"(the comments could not be read: {e})"]
     family = [k[3:] for k in [t["parent"], *t["children"]] if k]
-    out = [t]
+    out, why = [t], "it is not in the answer: deleted, or no access"
     for i in range(0, len(family), 200):
         try:
             got = ado(f"{base}/_apis/wit/workitems?ids={','.join(family[i:i + 200])}&errorPolicy=omit&{API}")
             out += [ado_ticket(org, w) for w in got.get("value") or [] if w]
         except Unread as e:
+            why = str(e)
             t["comments"].append(f"(parent and children could not be read: {e})")
+    if t["parent"] and t["parent"] not in [x["key"] for x in out]:
+        t["unread"] = f"its parent {t['parent']} could not be read: {why}"
     return out
 
 
@@ -391,14 +502,28 @@ def rows(text):
     return [json.loads(x) for x in text.splitlines() if x.strip()]
 
 
+def issue_key(w, r, repo):
+    """The key of an issue; its parent or a sub-issue may be in another repository."""
+    r = "/".join(str(w.get("repository_url") or r).split("/")[-2:])
+    return f"{'' if r.lower() == repo.lower() else r}#{w['number']}"
+
+
+BOX = r"(?m)^[ \t]*(?:[-*+]|\d{1,2}[.)])[ \t]+\[[ xX]\][ \t]+"
+# the boxes of an issue form ("I have searched ..."), and of a plan whose lines are other issues
+FORM = re.compile(BOX + r"(?i:I(?:\s+have|'ve)\s+(?:searched|read|checked|verified|looked)|"
+                  r"I\s+(?:agree|confirm|acknowledge|understand)|(?:https://github\.com/\S+/(?:issues|pull)/|[\w./-]*#)\d+)\b")
+SHORT = re.compile(BOX + r"(\S+(?:\s+\S+)?)\s*$")       # "Bug", "CSV export": the kind of change, or a criterion
+
+
 def github_ticket(key, w):
-    body = plain(w.get("body"))
+    body = plain(w.get("body"), True)
+    boxes = [] if any(criteria(body, False)) else [x for x in re.findall(BOX + ".*$", body) if not FORM.match(x)]
+    short = [x for x in boxes if SHORT.match(x)]
+    found = ticket_criteria([("\n".join(x for x in boxes if x not in short), True) if len(boxes) > len(short) else (body, False)])
+    found["left"] += [SHORT.match(x)[1] for x in short]
     return {"key": key, "title": w.get("title", ""), "type": "Issue", "state": w.get("state", ""), "rev": w.get("updated_at"),
             "assigned": ", ".join(a.get("login", "") for a in w.get("assignees") or []), "url": w.get("html_url", ""),
-            "text": body, "criteria": ticket_criteria([(body, False)] if criteria(body, False) != ([], False) or
-                                                      not re.search(r"(?m)^\s*[-*]\s+\[[ xX]\]", body) else
-                                                      [("\n".join(re.findall(r"(?m)^\s*[-*]\s+\[[ xX]\].*$", body)), True)]),
-            "parent": None, "children": [], "comments": []}
+            "text": body, "criteria": found, "parent": None, "children": [], "comments": [], "unread": ""}
 
 
 def read_github(repo, key):
@@ -410,26 +535,36 @@ def read_github(repo, key):
     t = github_ticket(key, w)
     out = [t]
 
-    def more(path):
+    def more(path, name):
         try:
             return rows(gh("api", "--paginate", f"repos/{r}/issues/{n}/{path}", "--jq", ".[]"))
-        except (Unread, ValueError):
+        except (Unread, ValueError) as e:
+            if "404" not in str(e):
+                t["comments"].append(f"({name} could not be read: {e})")
             return []
 
-    t["comments"] = [f"{(c.get('user') or {}).get('login', '')}: {c.get('body', '')}" for c in more("comments?per_page=100")]
-    kids = [github_ticket(f"{key.split('#')[0]}#{c['number']}", c) for c in more("sub_issues?per_page=100")]
+    t["comments"] += [f"{(c.get('user') or {}).get('login', '')}: {plain(c.get('body'), True)}"
+                      for c in more("comments?per_page=100", "the comments")]
+    kids = [github_ticket(issue_key(c, r, repo), c) for c in more("sub_issues?per_page=100", "the sub-issues")]
     t["children"] = [k["key"] for k in kids]
     try:
         up = json.loads(gh("api", f"repos/{r}/issues/{n}/parent"))
-        parent = github_ticket(f"{key.split('#')[0]}#{up['number']}", up)
+        parent = github_ticket(issue_key(up, r, repo), up)
         t["parent"] = parent["key"]
         kids.insert(0, parent)
-    except (Unread, ValueError, KeyError):
-        pass        # GitHub answers 404 when an issue has no parent
+    except (Unread, ValueError, KeyError) as e:
+        if "404" not in str(e):     # that is GitHub's answer when an issue has no parent
+            t["unread"] = f"its parent could not be read: {e}"
     return out + kids
 
 
 # ---- all of it ----------------------------------------------------------------------------------
+
+def always(n):
+    """Named in the title or in the first line of a commit: the PR fixes it (D-067). Elsewhere it
+    is often only a mention ("the same shape as #33"), so the reviewer sorts it (D-075)."""
+    return "title" in n["places"] or "commit" in n["places"]
+
 
 def has_criteria(t):
     return bool(t and (t["criteria"]["items"] or t["criteria"]["prose"]))
@@ -442,27 +577,30 @@ def read_all(repo, number, org):
     kept = {"pr": {"repo": repo, "number": pr["number"], "url": pr["url"], "title": pr["title"], "head": pr["headRefOid"]},
             "named": [], "tickets": {}, "ignored": []}
     names = named(pr["title"], pr["body"], commits, repo)
-    if any(k.startswith("AB#") for k in names):
+    bare = [e for k, e in names.items() if k.startswith("AB#") and not e["org"]]
+    if bare:
         org = org or find_org([pr["body"] or "", *commits], repo)
-        if org:
-            try:
-                auth()          # once, before the threads
-            except Unread:
-                pass            # each ticket then says why
+        for e in bare:
+            e["org"] = org
+    if any(e["org"] for e in names.values()):
+        try:
+            auth()          # once, before the threads
+        except Unread:
+            pass            # each ticket then says why
 
     def one(key):
         try:
             if not key.startswith("AB#"):
                 return read_github(repo, key), ""
-            if not org:
+            if not names[key]["org"]:
                 return [], "the Azure DevOps organization is not known: run this again with --org <organization>"
-            return read_ado(org, key), ""
-        except (Unread, ValueError, KeyError) as e:
+            return read_ado(names[key]["org"], key), ""
+        except Exception as e:      # one ticket never stops the others
             return [], str(e) if isinstance(e, Unread) else f"{type(e).__name__}: {e}"
 
     with ThreadPoolExecutor(6) as pool:
         got = dict(zip(names, pool.map(one, names)))
-    order = ("title", "commit", "body")
+    order = ("title", "commit", "commit text", "body")
     for key, e in names.items():
         family, why = got[key]
         if family is None:
@@ -475,12 +613,16 @@ def read_all(repo, number, org):
             if t["key"] == key or t["key"] not in kept["tickets"]:
                 kept["tickets"][t["key"]] = t
         kept["named"].append({"key": key, "places": [p for p in order if p in e["places"]], "closes": e["closes"],
-                              "read": bool(family), "why": why, "source": None})
+                              "read": bool(family), "why": why, "source": None, "missing": ""})
     for n in kept["named"]:
         t = kept["tickets"].get(n["key"]) if n["read"] else None
         if t:
             n["source"] = next((x["key"] for x in (t, kept["tickets"].get(t["parent"])) if has_criteria(x)), None)
-    kept["named"].sort(key=lambda n: n["places"] == ["body"])
+            if not n["source"] and t["parent"] not in kept["tickets"]:
+                n["missing"] = t["unread"]
+            if n["source"] and n["source"] != n["key"]:         # "as per the parent story" was followed
+                t["criteria"]["left"] = [x for x in t["criteria"]["left"] if not POINTER.fullmatch(x)]
+    kept["named"].sort(key=lambda n: not always(n))
     return kept
 
 
@@ -491,28 +633,35 @@ def show(kept):
         out.append("no ticket named: the report says so, and has no Criteria table")
     for n in kept["named"]:
         say = f"{n['key']} (named in: {', '.join(n['places'])})"
-        if n["places"] == ["body"]:
-            say += " - only in the body: say if this PR fixes it or only mentions it"
-        else:
-            say += " - this PR fixes it"
+        say += " - this PR fixes it" if always(n) else " - say if this PR fixes it or only mentions it"
         if n["closes"]:
             say += "; the PR says it closes it"
         out.append(say)
         if not n["read"]:
             out.append(f"  could not be read: {n['why']}")
+        elif n["missing"]:
+            out.append(f"  it has no criteria of its own, and {n['missing']}. Run this again")
         elif not n["source"]:
             out.append("  no criteria found in it or in its parent: split the rows yourself from its text")
         else:
             c = kept["tickets"][n["source"]]["criteria"]
             if n["source"] != n["key"]:
-                out.append(f"  it has no criteria of its own: those of its parent {n['source']} count")
+                out.append(f"  it has no criteria of its own: those of its parent {n['source']} count; add a row for each thing that its own text asks for")
             if c["also"]:
                 out.append(f"  its description lists {c['also']} more criteria: add a row for each that is not a copy of one below")
+            up = kept["tickets"].get(kept["tickets"][n["source"]]["parent"])
             if c["prose"]:
                 out.append("  the criteria are a paragraph: split the rows yourself")
+                if up and up["criteria"]["items"]:
+                    out.append(f"  its parent {up['key']} lists {len(up['criteria']['items'])} criteria: they count too when this text points there")
             for i in c["items"]:
                 out.append(f"  {i['id']}  {i['text']}")
                 out += [f"    {x['id']}  {x['text']}" for x in i["children"]]
+            if c["rest"]:
+                out.append(f"  not in the list, so nobody counts it: \"{c['rest'][:300]}{chr(8230) if len(c['rest']) > 300 else ''}\" - add a row for each criterion in it")
+        left = [x for k in dict.fromkeys((n["key"], n["source"])) if k in kept["tickets"] for x in kept["tickets"][k]["criteria"]["left"]]
+        if left:
+            out.append("  left out of the count: " + ", ".join(f"\u201c{x}\u201d" for x in left) + " - add a row for each criterion that stands there")
     out += [f"not a ticket - {x}" for x in kept["ignored"]]
     for t in kept["tickets"].values():
         out += ["", f"===== {t['key']} [{t['type']}, {t['state']}] {t['title']}", t["url"]]
@@ -551,6 +700,7 @@ def main(argv):
         json.dump(kept, fh, indent=1, ensure_ascii=False)
     print(f"ticket file: {path}")
     print(kept.get("error") or show(kept))
+    print("--- end ---")
     return code
 
 

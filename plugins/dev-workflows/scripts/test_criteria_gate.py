@@ -1,5 +1,5 @@
-"""Tests of the criteria gate and its table writer (ADRs 0491, 0492, D-065 to D-074)."""
-import copy, json, os, pathlib, subprocess, sys
+"""Tests of the criteria gate and its table writer (ADRs 0491, 0492, D-065 to D-085)."""
+import copy, importlib.util, json, os, pathlib, shutil, subprocess, sys
 
 import pytest
 
@@ -19,9 +19,9 @@ def ticket(key, criteria, parent=None):
             "parent": parent, "children": [], "comments": []}
 
 
-def name(key, *places, source="", read=True, why="", closes=False):
+def name(key, *places, source="", read=True, why="", closes=False, missing=""):
     return {"key": key, "places": list(places or ["title"]), "closes": closes, "read": read, "why": why,
-            "source": (source or key) if read and source is not None else None}
+            "source": (source or key) if read and source is not None else None, "missing": missing}
 
 
 def kept(named=None, tickets=None, **more):
@@ -93,8 +93,8 @@ def shown(out):
     return out.split("--- show this in the report ---\n", 1)[1].split("\n--- end ---", 1)[0]
 
 
-def made(out, i="r1"):
-    return [use(i, "Bash", {"command": 'python -I "x/scripts/criteria_table.py" --input criteria.json'}), result(i, out)]
+def made(out, i="r1", before="cd x && "):       # agents nearly always run it after another command
+    return [use(i, "Bash", {"command": before + 'python -I "x/scripts/criteria_table.py" --input criteria.json'}), result(i, out)]
 
 
 def run(tmp_path, entries, event="Stop", agent=None, background=(), **payload):
@@ -140,9 +140,37 @@ def test_the_table_has_the_count_and_the_problems_first(tmp_path):
 
 
 def test_a_long_line_of_the_ticket_is_cut_and_a_pipe_does_not_break_the_table(tmp_path):
-    t = kept(tickets=[ticket("AB#812", crit("a|b " + "word " * 80, "two"))])
-    row = next(x for x in shown(table(tmp_path, tickets=t)).splitlines() if "AC-1" in x)
-    assert len(row) < 300 and row.replace("\\|", "").count("|") == 5
+    most = ("word " * 38).strip()       # as long as most criteria of a real ticket
+    t = kept(tickets=[ticket("AB#812", crit("a|b " + "word " * 80, most))])
+    row, whole = [next(x for x in shown(table(tmp_path, tickets=t)).splitlines() if i in x) for i in ("AC-1", "AC-2")]
+    assert len(row) < 400 and row.replace("\\|", "").count("|") == 5
+    assert f"| {most} |" in whole
+
+
+def test_a_long_path_keeps_its_file_name_and_its_line(tmp_path):
+    path = "Application/shop-server.IntegrationTests/Tests/Messages/Orders/OrderMessageReadingTests.cs:291"
+    out = shown(table(tmp_path, {"rows": rows((1, {"evidence": [{"file": path}]}))}))
+    assert "(`\u2026/Tests/Messages/Orders/OrderMessageReadingTests.cs:291`)" in out
+    name = "a" * 90 + ".cs:7"       # one name that is longer than the cell
+    assert "a.cs:7`)" in shown(table(tmp_path, {"rows": rows((1, {"evidence": [{"file": name}]}))}))
+
+
+def test_a_criterion_with_parts_shows_them_in_its_row(tmp_path):
+    """One row may answer for all parts; the reader must see what it answers for."""
+    c = crit("the export", "an empty range is refused")
+    c["items"][0]["children"] = [{"id": "AC-1.1", "text": "has a header row"}, {"id": "AC-1.2", "text": "is in UTC"}]
+    assert "| the export: has a header row; is in UTC |" in shown(table(tmp_path, tickets=kept(tickets=[ticket("AB#812", c)])))
+
+
+def test_the_table_quotes_the_ticket_and_not_the_reviewer(tmp_path):
+    out = table(tmp_path, {"rows": rows((0, {"text": "one of the days counts"}))})
+    assert "| AB#812 AC-1 | both days count |" in out and "one of the days" not in out
+
+
+def test_a_task_that_is_closed_does_not_answer_for_its_whole_story(tmp_path):
+    k = kept([name("AB#813", source="AB#800", closes=True)], [ticket("AB#813", crit(), "AB#800"), ticket("AB#800", crit("a", "b"))])
+    left = [{**ROWS[1], "ticket": "AB#800"}, {**ROWS[1], "ticket": "AB#800", "id": "AC-1"}]
+    assert "add this finding" not in table(tmp_path, {"rows": left}, k)
 
 
 def test_the_closing_words_of_the_pr_make_a_finding(tmp_path):
@@ -191,13 +219,152 @@ def test_the_persons_next_words_are_not_held(tmp_path):
     assert run(tmp_path, [typed(CMD), *READ, typed("leave it"), say("ok")]) is None
 
 
+ASK = "What do you want done with these findings - (a) send back, (b) fix it, or (c) chat only?"
+BY_TOOL = [use("q", "AskUserQuestion", {"questions": [{"question": "What now?", "options": [{"label": "Send back"}, {"label": "Chat only"}]}]}),
+           result("q", "Chat only")]
+
+
+def test_the_closing_question_is_the_end_also_without_the_word_verdict(tmp_path):
+    held(run(tmp_path, [typed(CMD), *READ, say("Two findings. " + ASK)]), "no criteria record")
+    lines = "What now?\n- (a) **Send back**: one review on the PR\n- (b) **Fix it**\n- (c) **Chat only**"
+    held(run(tmp_path, [typed(CMD, "u1"), *READ, say(lines)]), "no criteria record")
+    held(run(tmp_path, [typed(CMD, "u2"), *READ, *BY_TOOL, say("Nothing leaves this chat.")]), "no criteria record")
+    held(run(tmp_path, [typed(CMD, "u3"), *READ, say("Verdict: ship"), *BY_TOOL, say("Done.")], background=BG), "no criteria record")
+    for i, early in enumerate(("Which organization is it: (a) contoso, (b) fabrikam or (c) another one?",
+                               "Where do the comments go later: (a) on the PR, (b) chat only or (c) both?",
+                               "Shall I approve the waiting CI run first: (a) yes or (b) no?")):
+        assert run(tmp_path, [typed(CMD, f"q{i}"), say(early)]) is None
+    first = [use("q", "AskUserQuestion", {"questions": [{"question": "Post it, or chat only?"}]}), result("q", "chat only")]
+    assert run(tmp_path, [typed(CMD, "u5"), *first, say("Three areas are under review.")], background=BG) is None
+
+
+def ask(tmp_path, turn, question="What now?", *labels, call="q9"):
+    asked = {"questions": [{"question": question, "options": [{"label": x} for x in labels or ("Send back", "Chat only")]}]}
+    return asked, lambda entries=turn: run(tmp_path, entries, event="PreToolUse", tool_name="AskUserQuestion", tool_use_id=call, tool_input=asked)
+
+
+def refused(out, *words):
+    assert out and out["hookSpecificOutput"]["permissionDecision"] == "deny", out
+    for w in words:
+        assert w in out["hookSpecificOutput"]["permissionDecisionReason"], out
+
+
+def test_the_question_tool_is_checked_before_the_person_answers(tmp_path):
+    """The answer is carried out in the same turn: the review would be on GitHub before the turn ends."""
+    turn = [typed(CMD), *READ, say("Verdict: ship")]
+    refused(ask(tmp_path, turn)[1](), "no criteria record", "ask again")
+    assert ask(tmp_path, turn, "Which organization is AB#812 in?", "contoso", "fabrikam")[1]() is None
+    assert ask(tmp_path, [typed("hello")])[1]() is None
+    problem = review(tmp_path, record={"rows": [ROWS[0]]})
+    refused(ask(tmp_path, [typed(CMD, "u2"), *problem[1:]])[1](), "AB#812 AC-2")
+
+
+def test_the_report_before_a_question_is_checked_when_it_is_in_the_transcript(tmp_path):
+    """The transcript may lag; what stands before the call is there when the call is."""
+    turn = [*review(tmp_path)[:-1], say("Two findings.")]
+    asked, hook = ask(tmp_path, turn)
+    assert hook() is None
+    refused(hook([*turn, use("q9", "AskUserQuestion", asked)]), "does not show the row")
+    good = review(tmp_path)
+    assert hook([typed(CMD, "u2"), *good[1:], use("q9", "AskUserQuestion", asked)]) is None
+    held(run(tmp_path, [typed(CMD, "u3"), *turn[1:], use("q9", "AskUserQuestion", asked), result("q9", "Chat only"), say("Done.")]), "does not show the row")
+
+
+def look(n, i="p1", repo="contoso/shop", out="ticket file: t.json\n--- end ---", url=None):
+    """The run of pr_tickets.py for a pull request."""
+    url = url or f"https://github.com/{repo}/pull/{n}"
+    return [use(i, "Bash", {"command": f'cd x && python -I "y/scripts/pr_tickets.py" {url} > t.txt'}), result(i, out)]
+
+
+def test_a_second_look_in_the_same_conversation_needs_its_own_table(tmp_path):
+    first = review(tmp_path, before=(*READ, *TEST, *look(14)))
+    assert run(tmp_path, first) is None
+    later = [*first, typed("he pushed a fix, look again", "u2")]
+    held(run(tmp_path, [*later, *look(14, "p2"), say(END)]), "contoso-shop#14", "no criteria record")
+    held(run(tmp_path, [*later, *look(15, "p2"), say(END)]), "contoso-shop#15")
+    held(run(tmp_path, [*later, *look(15, "p2", url='"$URL"'), say(END)]), "no criteria record")
+    out = table(tmp_path)
+    assert run(tmp_path, [*later, *look(14, "p2"), *made(out, "r2"), say(shown(out) + END)]) is None
+    assert run(tmp_path, [*later, *look(15, "p2"), say("The ticket says so.")]) is None       # no verdict: an answer
+    assert run(tmp_path, [*later, say("Posted, with the verdict.")]) is None
+
+
+def test_two_pull_requests_in_one_review_need_two_tables(tmp_path):
+    turn = review(tmp_path, before=(*READ, *TEST, *look(14), *look(15, "p2")))
+    held(run(tmp_path, turn), "contoso-shop#15")
+    files = "".join(f"ticket file: C:\\T\\criteria-table\\tickets-contoso-shop-{n}-20261225-100500-7.json\n--- end ---\n" for n in (14, 15))
+    loop = look(14, out=files, url='"https://github.com/contoso/shop/pull/$n"')       # the files say which ones were read
+    held(run(tmp_path, [typed(CMD, "u5"), *loop, *turn[1:5], *turn[9:]]), "contoso-shop#15")
+    wait = [typed(CMD, "u2"), *look(15, "p2"), say("Which organization is AB#812 in?"), typed("contoso", "u3")]
+    held(run(tmp_path, [*wait, *turn[1:]]), "contoso-shop#15")
+    test = [use("p3", "Bash", {"command": "python -m pytest scripts/test_pr_tickets.py contoso/shop#16"}), result("p3", "ok")]
+    assert run(tmp_path, [typed(CMD, "u4"), *test, *review(tmp_path)[1:]]) is None
+
+
+def test_a_table_that_a_subagent_wrote_is_found(tmp_path):
+    out = table(tmp_path)
+    sub = tmp_path / "sess" / "subagents" / "agent-a1.jsonl"
+    sub.parent.mkdir(parents=True, exist_ok=True)
+    turn = [typed(CMD), *look(14), *READ, *TEST, say(shown(out) + END)]
+    for at, ok in (("2026-12-25T09:59:00.000Z", False), ("2026-12-25T10:03:00.000Z", True)):      # before and after the review began
+        sub.write_text("\n".join(json.dumps({**e, "timestamp": at}) for e in made(out)), encoding="utf-8")
+        assert (run(tmp_path, turn) is None) == ok
+
+
+def test_the_end_of_a_review_with_no_findings(tmp_path):
+    clean = say("I traced the filter and found nothing. Verdict: ship. Shall I (a) approve it, or (b) is it chat only?")
+    held(run(tmp_path, [typed(CMD), *READ, clean], background=BG), "no criteria record")     # a server of the review still runs
+    short = say("I traced the filter and found nothing.\n\nVerdict: ship\n\n**Approve it on GitHub, or chat only?**")
+    held(run(tmp_path, [typed(CMD, "u2"), *READ, short], background=BG), "no criteria record")
+    later = say("Two areas are open. After the verdict the choice is: approve, or chat only.\nShall I go on?")
+    assert run(tmp_path, [typed(CMD, "u3"), *READ, later], background=BG) is None
+
+
+def test_a_report_with_a_table_is_checked_while_something_runs(tmp_path):
+    turn = [typed(CMD), *READ, *TEST, *made(table(tmp_path)), say("Verdict: ship. Shall I post it?")]
+    held(run(tmp_path, turn, background=BG), "does not show the row")
+
+
+def test_the_letters_of_a_list_are_not_the_closing_question(tmp_path):
+    wait = say("Under review: (a) the server, (b) the client, (c) the scripts. The verdict comes when they report.")
+    assert run(tmp_path, [typed(CMD), *READ, wait], background=BG) is None
+
+
+def test_another_skill_after_a_review_that_was_left(tmp_path):
+    def command(name, uuid):
+        return [typed(f"<command-message>{name}</command-message>\n<command-name>/{name}</command-name>", uuid),
+                {"type": "user", "isMeta": True, "message": {"content": [{"type": "text", "text": f"Base directory for this skill: C:\\x\\{name}"}]}}]
+    left = [typed(CMD), *READ, say("Which organization is AB#812 in?")]
+    assert run(tmp_path, [*left, *command("scrutinize", "u2"), say("Verdict: rework")]) is None
+    held(run(tmp_path, [*left, typed("contoso", "u3"), say(END)]), "no criteria record")
+    model = typed("<command-name>/model</command-name>", "u4")       # not a skill: the review goes on
+    held(run(tmp_path, [*left, model, say(END)]), "no criteria record")
+
+
 def test_only_the_last_review_counts(tmp_path):
     held(run(tmp_path, [*review(tmp_path), typed(CMD, "u2"), say(END)]), "no criteria record")
+
+
+def test_a_second_review_opens_the_code_again(tmp_path):
+    """D-069: every row is checked again, against the newest code."""
+    first, out = review(tmp_path), table(tmp_path)
+    end = [*made(out, "r2"), say(shown(out) + END)]
+    held(run(tmp_path, [*first, typed(CMD, "u2"), *end]), "shop/orders.py:14", "since this review began")
+    assert run(tmp_path, [*first, typed(CMD, "u3"), *READ, *TEST, *end]) is None
+    sub = tmp_path / "sess" / "subagents" / "agent-a1.jsonl"
+    sub.parent.mkdir(parents=True, exist_ok=True)
+    for at, ok in (("2026-12-25T09:59:00.000Z", False), ("2026-12-25T10:03:00.000Z", True)):     # before and after u4 began
+        sub.write_text("\n".join(json.dumps({**e, "timestamp": at}) for e in (*READ, *TEST)), encoding="utf-8")
+        assert (run(tmp_path, [*first, typed(CMD, f"u4{ok}"), *end]) is None) == ok
+    sub.unlink()
+    # the skill loaded again in one review, before there was a table: what was opened still counts
+    assert run(tmp_path, [typed(CMD), *READ, *TEST, use("s", "Skill", {"skill": "review-pr"}), result("s", "ok"), *end]) is None
 
 
 # ---- what it holds
 
 def problem(tmp_path, *words, **kw):
+    shutil.rmtree(tmp_path / "state", ignore_errors=True)       # each one is a first hold
     held(run(tmp_path, review(tmp_path, **kw)), *words)
 
 
@@ -216,13 +383,20 @@ def test_a_criterion_may_be_split_and_may_be_covered_by_its_parts(tmp_path):
     problem(tmp_path, "AB#812 AC-1", record={"rows": kids[:1]}, tickets=t)
 
 
+def test_half_of_a_split_criterion_does_not_cover_it(tmp_path):
+    half = {**ROWS[0], "id": "AC-1a", "text": "the first day counts"}
+    problem(tmp_path, "AB#812 AC-1a", "other part", record={"rows": [half, ROWS[1]]})
+
+
 @pytest.mark.parametrize("change, words", [
-    ({"result": None}, "result"), ({"result": "ok"}, "result"), ({"does": None}, "what the PR does"),
+    ({"result": None}, "result"), ({"result": "ok"}, "result"), ({"result": ["passes"]}, "result"), ({"does": None}, "what the PR does"),
     ({"evidence": []}, "no evidence"), ({"how": None}, "how"), ({"test": None}, "test"),
     ({"how": "test", "evidence": [{"file": "shop/orders.py"}]}, "command"),
+    ({"how": "test", "evidence": [{"command": "git fetch -q; git show abc:tests/test_filter.py | head -40"}]}, "no command that runs a test"),
     ({"result": "does-not-pass"}, "why"), ({"result": "not-checked"}, "why"), ({"result": "not-in-this-pr", "written": "the PR body"}, "rest"),
     ({"evidence": [{"command": "python -m pytest tests/other.py"}]}, "never run"),
     ({"evidence": [{"file": "shop/other.py:3"}], "how": "read"}, "never opened"),
+    ({"evidence": [{"file": "x"}], "how": "read"}, "never opened"),
 ])
 def test_a_row_that_is_not_complete_or_not_proved(tmp_path, change, words):
     problem(tmp_path, "AC-1", words, record={"rows": rows((0, change))}) if "never" not in words else \
@@ -233,6 +407,50 @@ def test_work_left_out_on_purpose_is_not_held(tmp_path):
     r = rows((1, {"result": "not-in-this-pr", "written": "the PR body", "rest": "AB#815", "evidence": None, "why": None}))
     out = review(tmp_path, record={"rows": r})
     assert run(tmp_path, out) is None and "not in this PR - written in the PR body; the rest: AB#815" in json.dumps(out)
+
+
+def test_a_line_that_is_no_criterion_needs_only_its_why(tmp_path):
+    r = rows((1, {"result": "not-checked", "why": "a list of screens, no criterion", "does": None, "evidence": None}))
+    assert run(tmp_path, review(tmp_path, record={"rows": r})) is None
+
+
+def test_what_the_script_does_not_count_is_told_to_the_person(tmp_path):
+    c = {**crit("both days count", "an empty range is refused", also=2), "left": ["Comments", "Links"], "rest": "It must work offline. " * 9}
+    t = kept(tickets=[ticket("AB#812", c)])
+    line = shown(table(tmp_path, tickets=t)).splitlines()[-1]
+    assert line.startswith("AB#812: the script does not count \u201cComments\u201d, \u201cLinks\u201d, \u201cIt must work offline.")
+    assert "2 more criteria in its description" in line and len(line) < 330
+    assert run(tmp_path, review(tmp_path, tickets=t)) is None
+    problem(tmp_path, "the script does not count", tickets=t, report="\n".join(shown(table(tmp_path, tickets=t)).splitlines()[:-1]))
+    assert "does not count" not in shown(table(tmp_path))
+    own = {**crit(), "left": ["How to test"]}       # the ticket's own text, when its parent's criteria are used; the parent once
+    two = kept([name("AB#812", source="AB#800"), name("AB#813", source="AB#800")],
+               [ticket("AB#812", own, "AB#800"), ticket("AB#813", crit(), "AB#800"), ticket("AB#800", {**crit("a"), "left": ["Notes"]})])
+    out = shown(table(tmp_path, {"rows": [{**ROWS[0], "ticket": "AB#800"}]}, two))
+    assert "AB#812: the script does not count \u201cHow to test\u201d" in out and out.count("AB#800: the script does not count \u201cNotes\u201d") == 1
+
+
+def test_the_state_of_ci_is_a_run_of_the_tests(tmp_path):
+    for i, cmd in enumerate(("gh pr view 14 --json statusCheckRollup --jq .", "gh pr view 14 --json title,statusCheckRollup", "gh pr checks 14")):
+        r = rows((0, {"evidence": [{"command": cmd}]}))
+        turn = review(tmp_path, record={"rows": r}, before=(*READ, use("c", "Bash", {"command": cmd}), result("c", "SUCCESS")))
+        assert run(tmp_path, [typed(CMD, f"c{i}"), *turn[1:]]) is None, cmd
+    r = rows((0, {"evidence": [{"command": "gh pr view 14 --json title"}]}))
+    problem(tmp_path, "no command that runs a test", record={"rows": r})
+
+
+def test_a_file_that_is_read_with_its_name_in_quotes_was_opened(tmp_path):
+    for i, cmd in enumerate(('head -80 "C:/x/shop/orders.py"', "grep -n 'def' \"shop/orders.py\"", 'cd x && tail -5 "shop/orders.py"')):
+        turn = review(tmp_path, before=(*TEST, use("h", "Bash", {"command": cmd}), result("h", "def in_range")))
+        assert run(tmp_path, [typed(CMD, f"h{i}"), *turn[1:]]) is None, cmd
+    names = [use("h", "Bash", {"command": 'git ls-files | grep "orders" | head -5'}), result("h", "shop/orders.py")]
+    problem(tmp_path, "never opened", before=(*TEST, *names))
+
+
+def test_a_link_to_the_code_counts_when_the_file_was_opened(tmp_path):
+    link = "https://github.com/contoso/shop/blob/abc/shop/{}.py#L14"
+    assert run(tmp_path, review(tmp_path, record={"rows": rows((1, {"evidence": [{"page": link.format("orders")}]}))})) is None
+    problem(tmp_path, "never opened", record={"rows": rows((1, {"evidence": [{"page": link.format("other")}]}))})
 
 
 def test_a_table_that_is_not_in_the_report_is_held(tmp_path):
@@ -250,6 +468,13 @@ def test_a_ticket_named_only_in_the_body_must_be_sorted(tmp_path):
     assert "AB#815: only mentioned - the follow-up" in shown(table(tmp_path, only, t))
     problem(tmp_path, "AB#815", "why", record={"rows": ROWS, "sorted": [{"ticket": "AB#815", "fixes": False}]}, tickets=t)
     problem(tmp_path, "AB#815 AC-1", record={"rows": ROWS, "sorted": [{"ticket": "AB#815", "fixes": True}]}, tickets=t)
+
+
+def test_a_ticket_in_the_text_of_a_commit_is_sorted_too(tmp_path):
+    k = kept([name("AB#812"), name("AB#607", "commit text")], [ticket("AB#812", crit("a", "b")), ticket("AB#607", crit("c"))])
+    problem(tmp_path, "AB#607 is named only in", tickets=k)
+    said = {"rows": ROWS, "sorted": [{"ticket": "AB#607", "fixes": False, "why": "its code is the pattern"}]}
+    assert run(tmp_path, review(tmp_path, said, k)) is None
 
 
 def test_a_ticket_in_the_title_cannot_be_dropped(tmp_path):
@@ -286,6 +511,14 @@ def test_an_unread_ticket_ends_with_the_line(tmp_path):
     problem(tmp_path, "criteria not read", record={"rows": []}, tickets=t, report="nothing")
 
 
+def test_an_unread_parent_ends_with_the_line_too(tmp_path):
+    t = kept(named=[name("AB#812", source=None, missing="its parent AB#800 could not be read: HTTP 503")], tickets=[ticket("AB#812", crit())])
+    good = shown(table(tmp_path, {"rows": []}, t))
+    assert "criteria not read: AB#812 - its parent AB#800 could not be read: HTTP 503" in good and "no list" not in good
+    assert run(tmp_path, review(tmp_path, record={"rows": []}, tickets=t)) is None
+    problem(tmp_path, "criteria not read", record={"rows": []}, tickets=t, report="nothing")
+
+
 def test_no_ticket_named_and_a_pull_request_not_read(tmp_path):
     t = kept(named=[], tickets=[])
     assert run(tmp_path, review(tmp_path, record={}, tickets=t)) is None
@@ -302,15 +535,106 @@ def test_a_ticket_file_of_an_earlier_review_does_not_count(tmp_path):
 def test_the_evidence_may_come_from_a_subagent_but_not_from_the_record_itself(tmp_path):
     turn = review(tmp_path, before=TEST)
     held(run(tmp_path, turn), "shop/orders.py:14")
-    shell = [use("w", "Bash", {"command": "cat > criteria.json <<E\n" + json.dumps({"rows": ROWS}) + "\nE"}), result("w", "")]
-    held(run(tmp_path, [turn[0], *shell, *turn[1:]]), "shop/orders.py:14")
+    record = json.dumps({"tickets": "t.json", "rows": ROWS})
+    for own in ([use("w", "Bash", {"command": f"cat > criteria.json <<E\n{record}\nE"}), result("w", "")],
+                [use("w", "Bash", {"command": f"python - <<E\nrows = {ROWS}\nE"}), result("w", "")],
+                [use("w", "Read", {"file_path": "criteria.json"}), result("w", "1\t" + record)],
+                [use("w", "Read", {"file_path": "tool-results/a.txt"}), result("w", "     1\tticket file: t.json\n     2\tsee shop/orders.py")],
+                [use("w", "Bash", {"command": "cd x; python -I y/pr_tickets.py contoso/shop#14"}),
+                 result("w", "ticket file: t.json\nThe bug is in shop/orders.py\n--- end ---")]):
+        shutil.rmtree(tmp_path / "state")       # each form is a first hold
+        held(run(tmp_path, [turn[0], *own, *turn[1:]]), "shop/orders.py:14")
     sub = tmp_path / "sess" / "subagents" / "agent-a1.jsonl"
     sub.parent.mkdir(parents=True, exist_ok=True)
     sub.write_text("\n".join(json.dumps(e) for e in READ), encoding="utf-8")
     assert run(tmp_path, turn) is None
 
 
+def test_the_run_that_read_the_tickets_proves_a_row_about_a_ticket(tmp_path):
+    url = "https://dev.azure.com/contoso/shop/_workitems/edit/812"
+    t = kept(tickets=[{**ticket("AB#812", crit("merged before #815 starts", "an empty range is refused")), "url": url}])
+    ran = 'python -I "y/scripts/pr_tickets.py" https://github.com/contoso/shop/pull/14'
+    look = [use("p", "Bash", {"command": f"cd x && {ran} > t.txt; cat t.txt"}), result("p", "ticket file: t.json\nAB#815 [Task, New]\n--- end ---")]
+    for proof in ({"command": ran}, {"page": url}):
+        one = {"rows": rows((0, {"how": "read", "test": "none", "evidence": [proof]}))}
+        assert run(tmp_path, review(tmp_path, one, t, before=(*READ, *look))) is None
+    own = {"rows": rows((0, {"evidence": [{"command": 'python -I "x/scripts/criteria_table.py" --input criteria.json'}]}))}
+    problem(tmp_path, "never run", record=own, tickets=t)       # the table does not prove itself
+
+
+@pytest.mark.parametrize("spec", [
+    "shop/orders.py:14-20", "shop/orders.py#L14-L20", "shop/orders.py line 14", "shop/orders.py:14 (in_range)", "shop/orders.py (line 14)",
+    "shop/orders.py::in_range", "`shop/orders.py:14`", "shop/orders.py:14, shop/orders.py:20", "shop/orders.py:14; :20",
+    "shop/orders.py:14 and 20", "shop/orders.py @ abc123", "shop/orders.py:14 in_range", "shop/orders.py#L14 in_range", "shop/orders.py - in_range"])
+def test_a_real_file_counts_however_its_line_is_written(tmp_path, spec):
+    assert run(tmp_path, review(tmp_path, record={"rows": rows((1, {"evidence": [{"file": spec}]}))})) is None
+
+
+@pytest.mark.parametrize("spec", ["`python -m pytest tests/test_filter.py`", "$ python -m pytest tests/test_filter.py",
+                                  "python -m pytest tests/test_filter.py -q (2 passed)", "python -m pytest tests/test_filter.py -> 2 passed"])
+def test_a_real_command_counts_also_with_a_remark(tmp_path, spec):
+    assert run(tmp_path, review(tmp_path, record={"rows": rows((0, {"evidence": [{"command": spec}]}))})) is None
+
+
+def test_a_command_with_an_echo_in_it_is_found_as_it_was_run(tmp_path):
+    whole = 'cd shop\necho "== tests =="\npython -m pytest tests/test_range.py -q; echo done'
+    ran = [use("m", "Bash", {"command": whole}), result("m", "3 passed")]
+    for i, cited in enumerate((whole, whole.replace("\n", " "), "python -m pytest tests/test_range.py -q")):
+        out = review(tmp_path, record={"rows": rows((0, {"evidence": [{"command": cited}]}))}, before=(*READ, *ran))
+        assert run(tmp_path, [typed(CMD, f"e{i}"), *out[1:]]) is None, cited
+
+
+def test_a_name_that_was_only_mentioned_is_no_evidence(tmp_path):
+    cited = "dotnet test Shop.sln"
+    for i, only in enumerate((use("m", "Bash", {"command": "ls tests", "description": f"See if {cited} can run"}),
+                              use("m", "Grep", {"pattern": cited, "path": ".github"}), use("m", "Agent", {"prompt": f"run {cited}"}),
+                              use("m", "Bash", {"command": f'echo "next: {cited}"; ls'}))):
+        out = review(tmp_path, record={"rows": rows((0, {"evidence": [{"command": cited}]}))}, before=(*READ, only, result("m", "ok")))
+        held(run(tmp_path, [typed(CMD, f"u{i}"), *out[1:]]), "never run")
+    page = "https://docs.contoso.com/spec/filter"
+    out = {"rows": rows((1, {"evidence": [{"page": page}]}))}
+    asked = [use("m", "Agent", {"prompt": f"see {page}"}), result("m", "ok")]
+    held(run(tmp_path, [typed(CMD, "p1"), *review(tmp_path, out, before=(*READ, *TEST, *asked))[1:]]), "never opened")
+    opened = [use("m", "WebFetch", {"url": page, "prompt": "p"}), result("m", "both days count")]
+    assert run(tmp_path, [typed(CMD, "p2"), *review(tmp_path, out, before=(*READ, *TEST, *opened))[1:]]) is None
+
+
+def test_a_look_in_the_same_command_as_a_script_counts(tmp_path):
+    out = table(tmp_path)
+    before = made("12 def in_range\n" + out, before="cat shop/orders.py; ")
+    assert run(tmp_path, [typed(CMD), *TEST, *before, say(shown(out) + END)]) is None
+    after = [use("d", "Bash", {"command": "python -I y/pr_tickets.py contoso/shop#14; gh pr diff 14"}),
+             result("d", "ticket file: t.json\nthe text\n--- end ---\n+++ b/shop/orders.py\n+x")]
+    assert run(tmp_path, [typed(CMD), *TEST, *after, *made(out), say(shown(out) + END)]) is None
+
+
+def test_the_scripts_of_this_skill_can_be_reviewed_themselves(tmp_path):
+    own = [{"ticket": "AB#812", "id": f"AC-{i}", "does": "d", "result": "passes", "how": "test", "test": "t", "evidence": ev}
+           for i, ev in ((1, [{"file": "scripts/pr_tickets.py:9"}, {"command": "python -m pytest scripts/test_pr_tickets.py"}]),
+                         (2, [{"file": "hooks/criteria-gate.py:9"}, {"command": "python -m pytest scripts/test_pr_tickets.py"}]))]
+    looks = [use("g", "Bash", {"command": "git show abc:scripts/pr_tickets.py abc:hooks/criteria-gate.py"}), result("g", "9 import re"),
+             use("t", "Bash", {"command": "python -m pytest scripts/test_pr_tickets.py -q"}), result("t", "32 passed")]
+    assert run(tmp_path, review(tmp_path, record={"rows": own}, before=looks)) is None
+
+
 # ---- the holds
+
+def test_a_review_whose_skill_did_not_know_the_table_is_not_held(tmp_path):
+    def loaded(text):
+        return {"type": "user", "isMeta": True, "message": {"content": [{"type": "text", "text": f"Base directory for this skill: C:\\x\\skills\\review-pr\n\n{text}"}]}}
+    end = [say("Verdict: ship"), typed("post it"), say("Posted, with the verdict.")]
+    assert run(tmp_path, [typed(CMD), loaded("the text from before the table"), *end]) is None
+    now = (ROOT / "skills" / "review-pr" / "SKILL.md").read_text(encoding="utf-8")
+    held(run(tmp_path, [typed(CMD), loaded(now), *end]), "no criteria record")
+
+
+def test_a_record_that_is_gone_holds_only_the_turn_that_wrote_it(tmp_path):
+    turn = review(tmp_path)
+    for f in (tmp_path / "criteria-table").glob("criteria-*.json"):     # the temp folder was cleaned
+        f.unlink()
+    held(run(tmp_path, turn), "could not be read")
+    assert run(tmp_path, [*turn, typed("post it"), say("Posted, with the verdict.")]) is None
+
 
 def test_three_holds_then_a_warning_that_names_what_is_missing(tmp_path):
     turn = review(tmp_path, record={"rows": [ROWS[0]]})
@@ -323,11 +647,73 @@ def test_three_holds_then_a_warning_that_names_what_is_missing(tmp_path):
     assert len(state) == 1 and state[0]["released"] and state[0]["problems"]
 
 
+def test_the_count_begins_again_when_the_person_types(tmp_path):
+    turn = [typed(CMD), *READ, say(END)]
+    for _ in range(2):
+        held(run(tmp_path, turn), "no criteria record")
+    turn += [typed("go on", "u2"), say(END)]
+    for _ in range(3):
+        held(run(tmp_path, turn), "no criteria record")
+    assert "let go" in run(tmp_path, turn)["systemMessage"]
+    assert run(tmp_path, [*turn, typed("and now?", "u3"), say(END)]) is None        # let go: the whole review
+
+
 def test_a_review_in_a_subagent_is_checked_before_it_is_handed_back(tmp_path):
     turn = [typed(CMD), *READ]
     out = run(tmp_path, turn, event="PreToolUse", agent="a9", tool_name="SubagentHandback", tool_input={"message": END})
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     held(run(tmp_path, [*turn, say(END)], event="SubagentStop", agent="a9"), "no criteria record")
+
+
+def handback(tmp_path, turn, message, agent="a9"):
+    return run(tmp_path, turn, event="PreToolUse", agent=agent, tool_name="SubagentHandback", tool_input={"message": message})
+
+
+def test_the_caller_of_a_subagent_must_get_the_table(tmp_path):
+    """Its caller reads only the hand-back: a table shown on the way is lost."""
+    turn = review(tmp_path)
+    out = handback(tmp_path, turn, "No findings. Verdict: ship. The Criteria table is above.")
+    assert "does not show the row" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    good = turn[-1]["message"]["content"][0]["text"]
+    assert handback(tmp_path, turn[:-1], good) is None
+    after = [*turn[:-1], use("h", "SubagentHandback", {"message": good}), result("h", "ok")]
+    assert run(tmp_path, after, event="SubagentStop", agent="a9") is None
+    assert run(tmp_path, turn, event="SubagentStop", agent="a9") is None        # with no hand-back: its last text
+
+
+def test_a_big_review_in_a_subagent_may_use_what_its_own_agents_opened(tmp_path):
+    turn = review(tmp_path, before=TEST)
+    good = turn[-1]["message"]["content"][0]["text"]
+    assert "shop/orders.py" in handback(tmp_path, turn, good)["hookSpecificOutput"]["permissionDecisionReason"]
+    (tmp_path / "sess" / "subagents" / "agent-b1.jsonl").write_text("\n".join(json.dumps(e) for e in READ), encoding="utf-8")
+    assert handback(tmp_path, turn, good) is None
+
+
+def test_the_person_hears_that_a_subagents_review_was_let_go(tmp_path):
+    turn = [typed(CMD), *READ]
+    for _ in range(4):
+        handback(tmp_path, turn, "Verdict: ship")
+    main = [typed("review PR 14 in a subagent"), use("g", "Agent", {"prompt": "/review-pr 14"}), result("g", "Verdict: ship"), say("Done.")]
+    out = run(tmp_path, main)
+    assert "decision" not in out and "not checked" in out["systemMessage"] and run(tmp_path, main) is None
+
+
+def test_a_locked_count_file_is_tried_again(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("gate", GATE)
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    monkeypatch.setenv("CRITERIA_GATE_STATE", str(tmp_path / "state"))
+    real, tries = os.replace, []
+
+    def replace(a, b):      # Windows refuses while another program looks at the file
+        tries.append(a)
+        if len(tries) < 3:
+            raise PermissionError(5, "Access is denied")
+        real(a, b)
+
+    monkeypatch.setattr(gate.os, "replace", replace)
+    gate.save_state(str(tmp_path / "state" / "x.json"), {"n": 1})
+    assert gate.load_state(str(tmp_path / "state" / "x.json")) == {"n": 1} and len(tries) == 3
 
 
 def test_a_broken_payload_never_holds(tmp_path):
@@ -343,5 +729,7 @@ def test_install_twice_leaves_one_entry_for_each_event(tmp_path):
         subprocess.run([sys.executable, "-I", str(GATE), "--install"], check=True, capture_output=True, env=env(tmp_path))
     s = json.loads((tmp_path / ".claude" / "settings.json").read_text(encoding="utf-8"))
     assert s["x"] == 1 and s["hooks"]["Stop"][0] == other and len(s["hooks"]["Stop"]) == 2
-    assert len(s["hooks"]["SubagentStop"]) == 1 and s["hooks"]["PreToolUse"][0]["matcher"] == "SubagentHandback"
+    assert len(s["hooks"]["SubagentStop"]) == 1 and s["hooks"]["PreToolUse"][0]["matcher"] == "SubagentHandback|AskUserQuestion"
+    shipped = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+    assert [e["matcher"] for e in shipped if "criteria-gate" in json.dumps(e)] == ["SubagentHandback|AskUserQuestion"]
     assert (tmp_path / ".claude" / "hooks" / "criteria-gate.py").exists() and (tmp_path / ".claude" / "hooks" / "criteria_table.py").exists()

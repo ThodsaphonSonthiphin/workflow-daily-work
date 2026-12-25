@@ -11,7 +11,7 @@ flowchart TD
     that skips two of five criteria would pass"]
 ```
 
-- **Status:** Accepted; the details: ADR 0492, D-065 to D-074
+- **Status:** Accepted; the details: ADR 0492, D-065 to D-085
 - **Date:** 2026-12-25
 - **Builds on:** ADR 0420 (the tickets are the criteria), ADR 0488 (the scrutinize hook, which does
   not know tickets), ADRs 0316 and 0319 (the resolve check and its rows)
@@ -53,7 +53,16 @@ the ticket, with one more column: what the PR does. The hook does not let the re
 - Agents fetch tickets in loops and through script files, so the ticket's number is often not in the
   command that fetched it. A hook that looks for it there would hold good reviews.
 - The hook can prove that a row has a result. It cannot prove that the result is right.
-- Tried on 2026-12-25 on the 169 measured runs, reading only: it starts to check in all 154 that gave
-  a verdict and in none of the 15 that did not finish, and it finds 2,016 of the 2,017 `file:line`
-  places that the reports cite. Two real reviews with their rows written by hand: the one that covered
-  all five criteria ends, the one that covered 2, 3 and 5 is held for 1 and 4.
+- What the two scripts print, their files read back, and the run that writes the table are not
+  evidence: they name every file that the rows cite, so the table would prove itself. Agents nearly
+  always run a script after a `cd` or with other commands (16 of 17 measured runs), so the hook takes
+  that part out of the command. The run that read the tickets is evidence, and so is a link to one of
+  them: a row can be about a ticket ("#815 is still New").
+- Tried on 2026-12-25 on the 169 measured runs, reading only: it starts to check in 155 that gave
+  a verdict and in one that only asked the closing question, in none of the 13 that did not finish, and it
+  finds 2,017 of the 2,018 `file:line` places that the reports cite. Nine real review records, all from the
+  scrutinize skill or a practice review: it finds each of their 426 pieces of evidence. Two real reviews with their rows written by hand: the
+  one that covered all five criteria ends, the one that covered 2, 3 and 5 is held for 1 and 4.
+- What it does not see: a second look, or a second pull request, whose tickets were not read with the
+  script (D-085); that the rows of a second look in the same review cite what was opened for the first; and
+  a report with neither the word "verdict" nor the closing question (all 14 finished Thai reports had it).
