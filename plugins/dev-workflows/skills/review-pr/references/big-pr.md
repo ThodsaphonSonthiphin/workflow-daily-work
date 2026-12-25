@@ -58,6 +58,7 @@ Rules:
 - Do not commit, push, post to GitHub or change any file.
 - Do not dispatch subagents. Nobody will answer a question: decide, and say what you assumed.
 - Report in scrutinize's own shape (blocker / major / nit), every finding with file:line.
+- For each ticket criterion above: say what this area does for it, with file:line, and the test that covers it.
 - Also list every type, function, table, endpoint or setting this area's diff changes that code outside the area uses, with the file:line of each use.
 ```
 
@@ -68,6 +69,7 @@ Use the human-facing `scrutinize`, not `scrutinize-dispatch`: review-pr shows th
 1. Collect each area's findings.
 2. Drop duplicates: same root cause at the same `file:line` is one finding; keep the stronger weight and name every area that found it.
 3. **Seam check, by review-pr itself:** from the subagents' lists, every changed interface used by more than one area is a seam. Trace each seam across its areas (callers, types, serialisation, tables), check every claim or ticket criterion that touches no single area, and report seam findings under their own heading.
-4. **Verdict:** the worst of the areas' verdicts, the seam check's, and the behind-or-conflict finding's (SKILL.md step 1, item 5).
+4. **One Criteria table for the whole PR** ([criteria-table.md](criteria-table.md)), made by review-pr itself from the areas' answers and the seam check. What a subagent opened or ran counts as evidence. A criterion that no area answered is yours to check.
+5. **Verdict:** the worst of the areas' verdicts, the seam check's, and the behind-or-conflict finding's (SKILL.md step 1, item 5).
 
 In step 4 the overview picture shows the areas and only the seams the diff itself shows (a changed part in one area that another area's changed lines use); the seam check finds the rest. In the report (SKILL.md step 6), each area comes with its own picture ([pr-picture.md](pr-picture.md)) and then its findings, then the seam findings.

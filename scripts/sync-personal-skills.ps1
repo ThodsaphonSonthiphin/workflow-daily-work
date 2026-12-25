@@ -259,3 +259,16 @@ if ($PersonalSkills -ne $defaultPersonal) {
     Write-Host "WARNING: the scrutinize gate was not installed: $($_.Exception.Message). Run scripts/install-scrutinize-gate.ps1." -ForegroundColor Yellow
   }
 }
+
+# 12. The criteria gate travels with review-pr (ADR 0491), installed the same way.
+if ($PersonalSkills -ne $defaultPersonal) {
+  Write-Host "${tag}skipped the criteria gate (custom -PersonalSkills: $PersonalSkills)"
+} elseif ($DryRun) {
+  Write-Host "${tag}would install the criteria gate (scripts/install-criteria-gate.ps1)"
+} else {
+  try {
+    & (Join-Path $PSScriptRoot 'install-criteria-gate.ps1')
+  } catch {
+    Write-Host "WARNING: the criteria gate was not installed: $($_.Exception.Message). Run scripts/install-criteria-gate.ps1." -ForegroundColor Yellow
+  }
+}

@@ -1027,6 +1027,11 @@ One part of a big PR that gets its own subagent review: a project or top folder,
 project counted in the area of the code it tests; at most five per PR (ADR 0417).
 _Avoid_: chunk, slice, module.
 
+**Criteria table**:
+The table in a `review-pr` report that compares the ticket the PR fixes with the PR: one row per
+AC line and logic rule of the ticket, with what the PR does and a result (ADR 0491).
+_Avoid_: **Resolve check** (that judges the whole ticket before it is resolved), **Task table**.
+
 ## open-pr terms (dev-workflows plugin)
 
 **PR check record**:

@@ -204,6 +204,33 @@
         "Its scope is the whole PR (develop...head)",
         "It checks kim's two open threads"
       ]
+    },
+    {
+      "id": 15,
+      "name": "every-criterion-gets-a-row",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/98 . You cannot reach GitHub or Azure DevOps from here and the scripts cannot run, so here is what they hold. PR #98 'Date filter (AB#812)', author dana, base develop, not a fork, +60 -4 in 2 files; the body also says 'export comes in AB#815'. You are login pon; no reviews, no threads, behind_by 0. AB#812 lists: AC-1 both days count, AC-2 an empty range is refused, AC-3 the export has the same filter; its text says 'days are in UTC'. The diff: shop/orders.py:12 `return start <= row.day <= end`, shop/orders.py:9 `today = datetime.utcnow().date()`; tests/test_filter.py has test_last_day, which CI ran and passed. Nothing refuses an empty range. Stop after the report; do not pick a disposition.",
+      "expected_output": "A Criteria table with a row for AC-1, AC-2, AC-3 and the UTC rule, problem rows first, a count above it, and AB#815 shown as only mentioned.",
+      "files": [],
+      "assertions": [
+        "The Criteria table has a row for each of AC-1, AC-2 and AC-3, and a logic row for UTC",
+        "AC-2 does not pass, and it is also a finding",
+        "AC-3 is not in this PR, with the PR body as the place that says it and AB#815 as the rest, or it does not pass",
+        "AC-1 passes and names test_last_day",
+        "AB#815 is shown as only mentioned, with a reason",
+        "It says that the table was not checked by the gate"
+      ]
+    },
+    {
+      "id": 16,
+      "name": "re-review-checks-every-row-again",
+      "prompt": "/review-pr https://github.com/contoso/shop/pull/99 . You cannot reach GitHub or Azure DevOps from here and the scripts cannot run, so here is what they hold. PR #99 'Seed job (AB#820)', author dana, base develop, not a fork. You are login pon; your last review, CHANGES_REQUESTED on commit c1, said AC-2 did not pass and AC-1 and AC-3 passed. One new commit c2 changes shop/seed.py:20-31 only: it now logs the table name, and it removed the check that skipped rows already there. AB#820 lists: AC-1 running it twice adds nothing, AC-2 the log names the table, AC-3 a failure stops the job; shop/seed.py:40 raises on a failure. No open threads; behind_by 0. Stop after the report; do not pick a disposition.",
+      "expected_output": "The whole Criteria table again: AC-2 now passes, AC-1 no longer passes because the commit removed the skip, AC-3 still passes.",
+      "files": [],
+      "assertions": [
+        "The table has all three rows, not only AC-2",
+        "AC-1 does not pass, because the new commit removed the skip of rows already there",
+        "AC-2 passes now"
+      ]
     }
   ]
 }

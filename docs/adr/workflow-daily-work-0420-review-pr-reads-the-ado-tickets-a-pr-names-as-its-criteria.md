@@ -1,5 +1,7 @@
 # review-pr reads the Azure DevOps tickets a PR names, with their family, as the criteria to check
 
+> **Extended 2026-12-25 by ADR 0491.** The criteria of the ticket the PR fixes are checked row by row in a Criteria table, and a hook holds the review until every row has a result (not built yet).
+
 ```mermaid
 flowchart TD
     Q{"the PR names its ticket as AB#812 or a<br/>dev.azure.com link, not a GitHub issue.<br/>where do the acceptance criteria come from?"} -->|chosen| A["find every AB#n and dev.azure.com link in the title,<br/>body and commits; fetch each through ticket-trace<br/>Operation B steps 4-5 (images through read-picture);<br/>read the ticket, its parent and its children in full<br/>as resolve-the-ticket does"]

@@ -14,7 +14,7 @@ Review a GitHub pull request end-to-end: find its repo, gather what the PR claim
 
 ## Workflow
 
-Run in order. Steps 4, 7 and 8 are not optional. Nothing in steps 0-6 waits for the reviewer: the only question is step 7's. Two questions may come earlier, each once and only as a last resort: step 0's PR URL when there is no repo to read a bare number against, and step 1's Azure DevOps org and project when nothing else names them. One stop may also come early: step 2 stops and tells the reviewer when another repo's leftover worktree or temp clone holds work ([references/other-repo.md](references/other-repo.md)).
+Run in order. Steps 4, 7 and 8 are not optional. Nothing in steps 0-6 waits for the reviewer: the only question is step 7's. Two questions may come earlier, each once and only as a last resort: step 0's PR URL when there is no repo to read a bare number against, and step 1's Azure DevOps organization when nothing else names it. One stop may also come early: step 2 stops and tells the reviewer when another repo's leftover worktree or temp clone holds work ([references/other-repo.md](references/other-repo.md)).
 
 ### 0. The repo and the reviewer
 
@@ -34,8 +34,8 @@ gh pr view <n> -R <o>/<r> --comments
 gh api repos/<o>/<r>/compare/<baseRefName>...<headRefOid> --jq '{behind_by, ahead_by}'
 ```
 
-1. **GitHub issues** — `gh issue view <m> -R <o>/<r>` for EVERY issue the PR references: its acceptance criteria are the spec.
-2. **Azure DevOps tickets (ADR 0420)** — every `AB#<n>` and `dev.azure.com/<org>/<project>/_workitems/edit/<n>` in the title, body and commit messages. The org and project of a bare `AB#<n>`, first hit wins: a `dev.azure.com` link in this PR; one in another PR or commit of the same repo (`gh pr list -R <o>/<r> --state all --search "dev.azure.com in:body" --json body --limit 20`); the repo's CLAUDE.md / AGENTS.md; ask the reviewer once. Fetch each ticket the way **ticket-trace** Operation B steps 4-5 do (its `references/ado.md`; attached images through **read-picture**; the comments too), and read its family the way **resolve-the-ticket**'s `references/ticket-family.md` does: the ticket, its parent and every child, in full. Load those skills through your harness's mechanism. A 401 or 403 loads **ado-auth**; if the ticket still cannot be read, go on, and the report carries the line `criteria not read: <why>`.
+1. **Its tickets (ADRs 0420, 0492)** — `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/pr_tickets.py" https://github.com/<o>/<r>/pull/<n>` reads every GitHub issue and Azure DevOps ticket that the title, the commits and the body name, with parent, children and comments, and gives each listed criterion an id. Read all of what it prints; keep its `ticket file:` path. An unknown organization, a 401 or 403, and images: [references/criteria-table.md](references/criteria-table.md).
+2. **Which of them the PR fixes (D-067)** — a ticket in the title or a commit always; for each one named only in the body, decide "fixes" or "only mentioned", with a reason.
 3. **Review threads (ADR 0416)** — every unresolved thread, whoever opened it: [references/re-review.md](references/re-review.md) has the query.
 4. **First review or re-review (ADR 0416)** — the reviewer's last review is the newest one by them that is `APPROVED`, `CHANGES_REQUESTED`, `DISMISSED`, or `COMMENTED` with a body; a `COMMENTED` review with an empty body is a reply inside a thread, not a review. None, or the reviewer opened the PR, means a **first review**; otherwise this is a **re-review** from that review's commit (`commit.oid`).
 5. **Behind and conflict (ADR 0422)** — `behind_by` from `compare`, and `mergeable: CONFLICTING`. `mergeable: UNKNOWN` means GitHub has not computed it yet (often just after a push): read it once more, and if it is still unknown, report "conflict state unknown" — never read it as no conflict. Never `mergeStateStatus` alone: `BLOCKED` (a required review is missing) hides `BEHIND`.
@@ -64,9 +64,10 @@ Ask nothing after the picture and do not wait: go straight on to step 5 in the s
 ### 5. Judge
 
 1. **Thread check (ADR 0416)** — first review and re-review alike, every unresolved thread gets one verdict from the code as it is now: **ADDRESSED** (cite `file:line` and the commit), **NOT ADDRESSED**, or **DISPUTED** (the author replied with a reason instead of a change: the reviewer decides, review-pr does not). How: [references/re-review.md](references/re-review.md).
-2. **REQUIRED SUB-SKILL: scrutinize** — invoke dev-workflows:scrutinize on the step-3 scope. The claims to verify = the PR body + the criteria of every ticket read in step 1. Scrutinize owns the intent-questioning, the end-to-end trace, and the findings report — do not duplicate or dilute it here. The diff is its entry point, not its boundary.
-3. **Big PR** — instead of one scrutinize pass, one subagent per area at the same time, then the merge and the seam check: [references/big-pr.md](references/big-pr.md).
-4. **Behind / conflict (ADR 0422)** — joins the findings: behind with no conflict is a nit, a conflict is a blocker (scrutinize's weights: blocker / major / nit). Say how many commits behind and give the commands the author runs:
+2. **REQUIRED SUB-SKILL: scrutinize** — invoke dev-workflows:scrutinize on the step-3 scope. The claims to verify = the PR body + the criteria of every ticket the PR fixes. Scrutinize owns the intent-questioning, the end-to-end trace, and the findings report — do not duplicate or dilute it here. The diff is its entry point, not its boundary.
+3. **The Criteria table (ADR 0491)** — every criterion and every logic rule of the tickets the PR fixes gets one row with a result, checked against the newest code: `passes`, `does-not-pass`, `not-checked` or `not-in-this-pr`. On a re-review too, all of them (D-069). How to split a criterion or a rule: `${CLAUDE_PLUGIN_ROOT}/skills/why-this-logic/references/splitting-rules.md`. Write the rows as [references/criteria-table.md](references/criteria-table.md) says and run `python -I "${CLAUDE_PLUGIN_ROOT}/scripts/criteria_table.py" --input <criteria.json>`; it prints the table and the findings to add. A hook holds the end of the review until every listed criterion has a row and the evidence is real.
+4. **Big PR** — instead of one scrutinize pass, one subagent per area at the same time, then the merge, the seam check and the one Criteria table: [references/big-pr.md](references/big-pr.md).
+5. **Behind / conflict (ADR 0422)** — joins the findings: behind with no conflict is a nit, a conflict is a blocker (scrutinize's weights: blocker / major / nit). Say how many commits behind and give the commands the author runs:
 
    ```bash
    git fetch origin
@@ -81,9 +82,10 @@ Ask nothing after the picture and do not wait: go straight on to step 5 in the s
 In this order:
 
 1. the thread table — `| # | Thread (who, file:line) | Asked | Verdict | Evidence |`;
-2. the findings — for a big PR area by area, each area's picture first, then the seam findings;
-3. the verdict — for a big PR the worst of the areas and the seam check;
-4. the tickets read as criteria — or `criteria not read: <why>` for each one that could not be read, or `no ticket named`; "CI has not run" when `gh pr checks` shows no completed run.
+2. the Criteria table, whole, as `criteria_table.py` printed it, with the lines under it (`criteria not read: <why>`, `no ticket named`, the tickets that are only mentioned);
+3. the findings — for a big PR area by area, each area's picture first, then the seam findings;
+4. the verdict — for a big PR the worst of the areas and the seam check;
+5. "CI has not run" when `gh pr checks` shows no completed run.
 
 ### 7. Disposition — REQUIRED closing step
 
@@ -132,6 +134,7 @@ There is no reviewing task that requires checking a fork out: `git show` plus an
 
 ## Red flags — stop and re-read the workflow
 
+- A Criteria table with the rows you happened to look at. Every listed criterion has a row; one you could not check says `not-checked` and why.
 - Ending the review without asking send-back / fix-it / chat-only.
 - Asking only "should I post this?" — the disposition question includes **fix it** every time.
 - An option (b) that does not say whose branch it pushes to and which approvals the push drops.
