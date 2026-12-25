@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 criteria-gate.py - dev-workflows hook on Stop, SubagentStop, SubagentHandback and AskUserQuestion
-(ADRs 0491, 0492, D-065 to D-085).
+(ADRs 0491, 0492, D-065 to D-086).
 
 A run of the review-pr skill ends only when the Criteria table checks out: every line of the
 ticket that the pull request fixes has a result.
@@ -29,6 +29,7 @@ Standard library only: it runs as `python -I`.
 Environment: CRITERIA_GATE_STATE names the folder of the hold counts.
 """
 import argparse
+import functools
 import glob
 import hashlib
 import json
@@ -368,7 +369,7 @@ def check_rows(record, kept):
     problems += more
     for r in rows:
         problems += check_row(r)
-    have, done = {row_name(r) for r in rows}, set()
+    have = {row_name(r) for r in rows}
 
     def parts(key, item):
         return sorted(h for h in have if re.fullmatch(re.escape(f"{key} {item['id']}") + "[a-z]", h))
@@ -379,9 +380,8 @@ def check_rows(record, kept):
     excused = {find_key(x.get("ticket"), kept["tickets"]) for x in _l(record.get("noRows")) if _s(x.get("why"))}
     for n in fixes:
         source = n["source"] or n["key"]
-        if not n["read"] or n.get("missing") or source in done:
+        if not n["read"] or n.get("missing"):
             continue
-        done.add(source)
         items = kept["tickets"][source]["criteria"]["items"]
         for it in items:
             if covered(source, it) or it["children"] and all(covered(source, c) for c in it["children"]):
@@ -392,7 +392,7 @@ def check_rows(record, kept):
         if not items and not any(r["ticket"] in (source, n["key"]) for r in rows) and not (n["source"] is None and n["key"] in excused):
             problems.append(f"{n['key']} has no row: split its text into rows yourself"
                             + (", or say in `noRows` why there is nothing to check" if n["source"] is None else ""))
-    return problems
+    return list(dict.fromkeys(problems))        # two tickets can have the criteria of one parent
 
 
 # ---- the table ----------------------------------------------------------------------------------
@@ -512,8 +512,9 @@ def check(record, kept, entries, load, report, others):
         problems.append("the report has no line `criteria not read: <ticket> - <why>`")
     if not kept.get("error") and not kept["named"] and "no ticket named" not in report.lower():
         problems.append("the report does not say `no ticket named`")
-    if UNCOUNTED in show(record, kept) and UNCOUNTED not in report.lower():
-        problems.append(f"the report has no line `<ticket>: {UNCOUNTED} ...`: paste the lines under the table too")
+    for key in re.findall(rf"(?m)^(\S+): {UNCOUNTED}", show(record, kept)):
+        if not re.search(rf"(?i){re.escape(key)}\W{{1,6}}{UNCOUNTED}", report):
+            problems.append(f"the report has no line `{key}: {UNCOUNTED} ...`: paste the lines under the table too")
     for key in sort_tickets(record, kept)[1]:
         if not re.search(re.escape(key) + r"(?!\d)", report):
             problems.append(f"the report does not say that {key} is only mentioned")
@@ -698,6 +699,18 @@ def pr_key(repo, number):
     return repo.replace("/", "-").lower(), int(number)
 
 
+def tables(paths):
+    """{pull request: its newest criteria record}; for a record that cannot be read {its path: why}."""
+    out = {}
+    for path in paths:
+        try:
+            got = load_json(path)
+            out[pr_key(got["kept"]["pr"]["repo"], got["kept"]["pr"]["number"])] = got
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            out[path] = f"the criteria record could not be read ({type(e).__name__}: {e})"
+    return out
+
+
 def judge(entries, load, final, waiting, others, alone, asks=False, lags=False):
     """The problems of the review that started at entries[load]; None when it is not time to check.
     alone: the reader gets only the final words, not what was said on the way. asks: the closing
@@ -711,29 +724,26 @@ def judge(entries, load, final, waiting, others, alone, asks=False, lags=False):
     stated = closed or bool(STATED.search(words))
     if waiting and not (closed or stated and wrote) or not stated and not wrote or typed and not wrote and is_another_skill(now):
         return None         # a question, a wait for work that still runs, or the person's next subject
-    read, theirs = tickets_read(now), []
-    if not alone and not wrote and (read or not records(review)):       # one of its subagents may have written the table
-        since = _s((now if records(review) else review)[0].get("timestamp"))[:19]
-        theirs = records([e for e in others() if _s(e.get("timestamp"))[:19] >= since])
-    paths, wrote = records(review) + theirs, wrote + theirs
-    if not paths:
+    read, known, fresh, last = tickets_read(now), tickets_read(review), tables(wrote), tables(records(review))
+
+    def theirs(part, prs):
+        """The tables that its subagents wrote since then, of the pull requests whose tickets it read itself; all when it wrote none."""
+        since = _s(part[0].get("timestamp"))[:19]
+        found = tables(records([e for e in others() if _s(e.get("timestamp"))[:19] >= since]))
+        return {pr: got for pr, got in found.items() if not last or pr in prs or None in prs}
+
+    if not alone and not (last and known <= set(last) and read <= set(fresh)):
+        fresh = {**theirs(now, read), **fresh}
+        last = {**theirs(review, known), **last, **fresh}
+    if not last:
         return ["there is no criteria record in this review: read the tickets with pr_tickets.py, check each criterion, "
                 "and write the table with criteria_table.py (review-pr, references/criteria-table.md)"]
-    last, fresh, gone = {}, set(), False
-    for path in paths:
-        try:
-            got = load_json(path)
-            pr = pr_key(got["kept"]["pr"]["repo"], got["kept"]["pr"]["number"])
-            last[pr] = got
-            fresh |= {pr} if path in wrote else set()
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            gone = True
-            if path in wrote:       # one of an earlier turn may be gone: the temp folder is cleaned
-                last[path] = f"the criteria record could not be read ({type(e).__name__}: {e})"
+    gone = any(isinstance(got, str) for got in last.values())
+    last = {pr: got for pr, got in last.items() if pr in fresh or not isinstance(got, str)}     # an old one may be gone: the temp folder is cleaned
     report, problems = None if lags else final if alone else said(review) + "\n" + final, []
     if stated:      # each pull request whose tickets were read has a table, and a second look has a new one
-        lacks = {pr for pr in read if (pr not in fresh if pr else not wrote)}
-        lacks |= set() if gone else {pr for pr in tickets_read(review) if pr and pr not in last}
+        lacks = {pr for pr in read if (pr not in fresh if pr else not fresh)}
+        lacks |= set() if gone else {pr for pr in known if pr and pr not in last}
         problems += [f"the tickets of {f'{pr[0]}#{pr[1]}' if pr else 'the pull request'} were read, but there is no criteria record of it"
                      + (" since then" if pr in last else "") + ": write its table with criteria_table.py" for pr in sorted(lacks, key=str)]
     for got in last.values():
@@ -782,12 +792,14 @@ def check_end(payload):
     # the list is the whole session's: a subagent sees itself and its siblings in it, so it does not wait on it
     waiting = not agent and any(t.get("status") in (None, "running", "pending") for t in _l(payload.get("background_tasks")))
 
+    @functools.lru_cache(maxsize=None)      # asked for more than once, and a long session has 70 MB of them
     def others():       # for a subagent too: its own agents write their transcripts in the same folder
         return [e for f in sorted(glob.glob(os.path.join(glob.escape(folder), "agent-*.jsonl")))
                 if os.path.basename(f) != os.path.basename(path) for e in parse(read_file(f))]
 
-    # the transcript may lag behind the call; what stands before the call is there when the call is
-    lags = asks and not any(b.get("id") == payload.get("tool_use_id") for e in entries for b in blocks_of(e))
+    # the transcript may lag behind the call; what stands before the call is there when the call is.
+    # The report of a subagent is its hand-back, which comes after the question
+    lags = asks and (bool(agent) or not any(b.get("id") == payload.get("tool_use_id") for e in entries for b in blocks_of(e)))
     problems = judge(entries, load, final, waiting, others, bool(agent), asks, lags)
     if not problems:
         return None

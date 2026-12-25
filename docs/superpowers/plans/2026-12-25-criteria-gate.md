@@ -11,22 +11,23 @@ flowchart LR
     H -->|no| A
 ```
 
-Design: ADRs 0491 and 0492, D-065 to D-085. Branch `criteria-gate`; the AI Driver part is on a
+Design: ADRs 0491 and 0492, D-065 to D-086. Branch `criteria-gate`; the AI Driver part is on a
 branch of its own repository.
 
 ## The pieces
 
 | file (under `plugins/dev-workflows/`) | what it does |
 |---|---|
-| `scripts/pr_tickets.py` | reads the PR through `gh`; finds the tickets it names and where (title, first line or text of a commit, body); reads each with its parent and children; gives every listed criterion an id (`AC-1`); keeps all of it in one file and prints it |
+| `scripts/pr_tickets.py` | reads the PR through `gh`; finds the tickets it names and where (title, first line or text of a commit, body, linked on GitHub); reads each with its parent and children; gives every listed criterion an id (`AC-1`); keeps all of it in one file and prints it |
 | `scripts/criteria_table.py` | thin entry: runs the gate's `--record` mode, which checks the rows, keeps the record and prints the finished table |
 | `hooks/criteria-gate.py` | Stop, SubagentStop, SubagentHandback, AskUserQuestion: compares the record with the ticket file, with what was opened and run, and with the report |
 | `skills/review-pr/` | step 1 reads tickets with the script; step 5 checks the rows; step 6 shows the table |
 
 ## Rules the tests must prove
 
-1. A ticket in the title or the first line of a commit counts; one named only elsewhere holds the review
-   until it is sorted (D-067, D-075). `#215` in a title counts when the body links Azure DevOps ticket 215.
+1. A ticket in the title or the first line of a commit counts; one named only elsewhere, or only linked
+   on GitHub, holds the review until it is sorted (D-067, D-075, D-086). `#215` in a title counts when
+   the body links Azure DevOps ticket 215.
 2. `#64` that is a pull request, or that GitHub does not know, is not a ticket.
 3. Criteria are found in the Acceptance Criteria field and under "Acceptance Criteria" or "Done when"
    in the description, in HTML and in Markdown; a paragraph is reported as not countable, and each part

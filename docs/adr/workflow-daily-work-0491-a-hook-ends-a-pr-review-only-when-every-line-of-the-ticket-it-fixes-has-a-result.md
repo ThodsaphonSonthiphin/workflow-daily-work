@@ -11,7 +11,7 @@ flowchart TD
     that skips two of five criteria would pass"]
 ```
 
-- **Status:** Accepted; the details: ADR 0492, D-065 to D-085
+- **Status:** Accepted; the details: ADR 0492, D-065 to D-086
 - **Date:** 2026-12-25
 - **Builds on:** ADR 0420 (the tickets are the criteria), ADR 0488 (the scrutinize hook, which does
   not know tickets), ADRs 0316 and 0319 (the resolve check and its rows)
@@ -66,3 +66,5 @@ the ticket, with one more column: what the PR does. The hook does not let the re
 - What it does not see: a second look, or a second pull request, whose tickets were not read with the
   script (D-085); that the rows of a second look in the same review cite what was opened for the first; and
   a report with neither the word "verdict" nor the closing question (all 14 finished Thai reports had it).
+  Nor a ticket that only Azure DevOps links to the pull request, or that only a commit after the first 250
+  names: GitHub lists no more of them (the largest of 165 real ones has 79).

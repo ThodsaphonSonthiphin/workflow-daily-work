@@ -199,7 +199,6 @@ def test_an_own_number_in_a_part_about_something_else_is_no_criterion():
             assert texts(inside, True) == ["days", "states"] and left(inside, True) == [part]
 
 
-
 def test_a_label_has_no_end_so_a_line_with_the_next_number_goes_on():
     assert texts("AC1: days\n\nNotes:\n- x\n\nAC2: states") == ["days", "states"]
     assert texts("AC1: days\n\nHow to test:\n- AC2: open the list") == ["days"]
@@ -208,6 +207,8 @@ def test_a_label_has_no_end_so_a_line_with_the_next_number_goes_on():
         assert texts(text) == [] and left(text) == ["How to test"], text
     close = "Figma:\nhttps://x/1\nAC1: days"        # no blank line: it may still belong to the label
     assert texts(close) == [] and left(close) == ["Figma"]
+    again = "## Acceptance criteria\n- AC1: days\n- AC2: states\n\nNotes:\nAC1: agreed with Dana"       # about one that is there
+    assert texts(again) == ["days", "states"] and left(again) == ["Notes"]
     plain = "## Acceptance criteria\n- days\n\nHow to test:\nOpen it.\n\nAC1: open the list"        # the test of the first one
     assert texts(plain) == ["days"] and left(plain) == ["How to test"]
 
@@ -366,7 +367,8 @@ class World:
         if a[:2] == ["pr", "view"]:
             if self.pr is None:
                 raise pt.Unread("gh: HTTP 404")
-            return json.dumps({"number": 14, "url": "https://github.com/contoso/shop/pull/14", "headRefOid": "abc", "title": "", "body": "", **self.pr})
+            all_of_it = {"number": 14, "url": "https://github.com/contoso/shop/pull/14", "headRefOid": "abc", "title": "", "body": "", **self.pr}
+            return json.dumps({k: v for k, v in all_of_it.items() if k in a[a.index("--json") + 1].split(",")})
         if a[:2] == ["pr", "list"]:
             return json.dumps([{"body": self.bodies}])
         path = next(x for x in a if x.startswith("repos/"))
@@ -564,6 +566,28 @@ def test_a_pull_request_or_an_unknown_number_is_not_a_ticket(monkeypatch, tmp_pa
     _, kept, out = read(monkeypatch, tmp_path, w)
     assert [n["key"] for n in kept["named"]] == ["#7"] and len(kept["ignored"]) == 2
     assert kept["tickets"]["#7"]["criteria"]["items"][0]["text"] == "a file" and "also csv" in out
+
+
+def test_an_issue_that_is_only_linked_on_github_is_read(monkeypatch, tmp_path):
+    """In the sidebar of the pull request: no text names it, and GitHub closes it at the merge."""
+    issue = {"number": 7, "title": "Export", "state": "open", "body": "## Acceptance criteria\n- a file", "html_url": "u"}
+    pr = {"title": "export", "closingIssuesReferences": [{"number": 7, "url": "https://github.com/contoso/shop/issues/7"},
+                                                         {"number": 3, "url": "https://github.com/contoso/plans/issues/3"}]}
+    w = World(pr, issues={"7": issue, "3": {**issue, "number": 3}})
+    _, kept, out = read(monkeypatch, tmp_path, w)
+    assert [(n["key"], n["places"], n["closes"], n["read"]) for n in kept["named"]] == [
+        ("#7", ["linked issues"], True, True), ("contoso/plans#3", ["linked issues"], True, True)]
+    assert "#7 (named in: linked issues) - say if this PR fixes it or only mentions it; the PR says it closes it" in out
+    real = w.gh
+
+    def old(*a):        # an older gh does not know the field
+        if "closingIssuesReferences" in " ".join(a):
+            raise pt.Unread('gh: Unknown JSON field: "closingIssuesReferences"')
+        return real(*a)
+
+    w.gh = old
+    code, kept, out = read(monkeypatch, tmp_path, w)
+    assert code == 0 and kept["named"] == [] and "linked" in out and "Unknown JSON field" in out
 
 
 def test_no_ticket_and_no_pull_request(monkeypatch, tmp_path):

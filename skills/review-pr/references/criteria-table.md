@@ -7,9 +7,10 @@ review until every line of the ticket has one.
 ## 1. Read the tickets (step 1)
 
 `pr_tickets.py`, with the command in SKILL.md step 1, finds every ticket that the title, the commits
-and the body name, reads each with its parent, children and comments, and gives each listed criterion
-an id (`AC-1`). It prints `ticket file: <path>` first; keep that path. Run it in every review, also in
-a re-review: the hook does not accept the file of an earlier one.
+and the body name, and every issue that is linked to the PR on GitHub (D-086), reads each with its
+parent, children and comments, and gives each listed criterion an id (`AC-1`). It prints
+`ticket file: <path>` first; keep that path. Run it in every review, also in a re-review: the hook
+does not accept the file of an earlier one.
 
 Do not cut its output (`head`, `grep`): the logic rules are in the text. About one in six is longer
 than a shell shows at once; then write it to a file in `<temp>` and read that file whole.
@@ -24,9 +25,9 @@ than a shell shows at once; then write it to a file in `<temp>` and read that fi
 ## 2. Which tickets the PR fixes (D-067, D-075)
 
 A ticket in the title or in the first line of a commit message always counts. For each ticket named
-**only elsewhere** (the body of the PR, the text of a commit), say in `sorted` whether the PR fixes it
-or only mentions it (a follow-up, a stacked PR, background), with a short reason that the reader will
-see.
+**only elsewhere** (the body of the PR, the text of a commit, an issue linked on GitHub), say in
+`sorted` whether the PR fixes it or only mentions it (a follow-up, a stacked PR, background), with a
+short reason that the reader will see.
 
 The parent and the children are context and give no rows, except when the PR also fixes them. A
 ticket with no criteria of its own uses its parent's (the script says so), and what its own text asks

@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 """pr_tickets.py - read every ticket a pull request names, with its criteria (ADRs 0420, 0492).
 
-It reads the pull request through `gh`, finds the tickets it names and where (title, commit,
-body), reads each one with its parent and its children, and gives each listed criterion an id
-(AC-1, AC-2 ...). Everything is kept in one file in the temp folder: the criteria gate reads that
-file, so it is also the proof that a ticket was opened. It only reads: nothing is changed.
+It reads the pull request through `gh`, finds the tickets it names and where (title, commit, body,
+the issues linked to it on GitHub), reads each one with its parent and its children, and gives each
+listed criterion an id (AC-1, AC-2 ...). Everything is kept in one file in the temp folder: the
+criteria gate reads that file, so it is also the proof that a ticket was opened. It only reads:
+nothing is changed.
 
   Azure DevOps   AB#812, a dev.azure.com or visualstudio.com link
   GitHub         #7, owner/repo#7, a link to an issue; a number that is a pull request, or that
@@ -395,13 +396,15 @@ NAMES = re.compile(r"(?i)" + ADO_LINK.pattern.replace("(?i)", "") +
 CLOSES = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*\[?$")
 
 
-def named(title, body, commits, repo):
-    """{key: {places, closes, sure, org}} for everything in the PR that reads like a ticket."""
+def named(title, body, commits, repo, linked=()):
+    """{key: {places, closes, sure, org}} for everything in the PR that reads like a ticket.
+    linked: the addresses of the issues that GitHub closes with it."""
     body = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
     found, texts = {}, [("title", title or ""), ("body", body)]
     for c in commits:
         first, _, rest = c.partition("\n")
         texts += [("commit", first), ("commit text", rest)]
+    texts += [("linked issues", f"closes {url}") for url in linked]
     for place, text in texts:
         for m in NAMES.finditer(text):
             org1, org2, link, ab, r1, n1, r2, n2, bare = m.groups()
@@ -571,12 +574,20 @@ def has_criteria(t):
 
 
 def read_all(repo, number, org):
-    pr = json.loads(gh("pr", "view", str(number), "-R", repo, "--json", "number,title,body,url,headRefOid"))
+    def view(fields):
+        return json.loads(gh("pr", "view", str(number), "-R", repo, "--json", fields))
+
+    fields, notes = "number,title,body,url,headRefOid", []
+    try:
+        pr = view(fields + ",closingIssuesReferences")
+    except Unread as e:         # an older gh does not know the field; when it is the pull request, this fails too
+        pr = view(fields)
+        notes = [f"the issues that are linked to it on GitHub could not be read: {e}"]
     commits = [c["message"] for c in rows(gh("api", "--paginate", f"repos/{repo}/pulls/{number}/commits?per_page=100",
                                              "--jq", ".[] | {sha: .sha, message: .commit.message}"))]
     kept = {"pr": {"repo": repo, "number": pr["number"], "url": pr["url"], "title": pr["title"], "head": pr["headRefOid"]},
-            "named": [], "tickets": {}, "ignored": []}
-    names = named(pr["title"], pr["body"], commits, repo)
+            "named": [], "tickets": {}, "ignored": [], "notes": notes}
+    names = named(pr["title"], pr["body"], commits, repo, [x["url"] for x in pr.get("closingIssuesReferences") or []])
     bare = [e for k, e in names.items() if k.startswith("AB#") and not e["org"]]
     if bare:
         org = org or find_org([pr["body"] or "", *commits], repo)
@@ -600,7 +611,7 @@ def read_all(repo, number, org):
 
     with ThreadPoolExecutor(6) as pool:
         got = dict(zip(names, pool.map(one, names)))
-    order = ("title", "commit", "commit text", "body")
+    order = ("title", "commit", "commit text", "body", "linked issues")
     for key, e in names.items():
         family, why = got[key]
         if family is None:
@@ -662,7 +673,7 @@ def show(kept):
         left = [x for k in dict.fromkeys((n["key"], n["source"])) if k in kept["tickets"] for x in kept["tickets"][k]["criteria"]["left"]]
         if left:
             out.append("  left out of the count: " + ", ".join(f"\u201c{x}\u201d" for x in left) + " - add a row for each criterion that stands there")
-    out += [f"not a ticket - {x}" for x in kept["ignored"]]
+    out += [f"not a ticket - {x}" for x in kept["ignored"]] + (kept.get("notes") or [])
     for t in kept["tickets"].values():
         out += ["", f"===== {t['key']} [{t['type']}, {t['state']}] {t['title']}", t["url"]]
         out += [f"parent: {t['parent'] or 'none'}; children: {', '.join(t['children']) or 'none'}"] if t["parent"] or t["children"] else []

@@ -1,4 +1,4 @@
-"""Tests of the criteria gate and its table writer (ADRs 0491, 0492, D-065 to D-085)."""
+"""Tests of the criteria gate and its table writer (ADRs 0491, 0492, D-065 to D-086)."""
 import copy, importlib.util, json, os, pathlib, shutil, subprocess, sys
 
 import pytest
@@ -253,6 +253,7 @@ def test_the_question_tool_is_checked_before_the_person_answers(tmp_path):
     """The answer is carried out in the same turn: the review would be on GitHub before the turn ends."""
     turn = [typed(CMD), *READ, say("Verdict: ship")]
     refused(ask(tmp_path, turn)[1](), "no criteria record", "ask again")
+    refused(ask(tmp_path, [typed(CMD, "u1"), *READ, say("Two findings.")])[1](), "no criteria record")      # the question itself is the end
     assert ask(tmp_path, turn, "Which organization is AB#812 in?", "contoso", "fabrikam")[1]() is None
     assert ask(tmp_path, [typed("hello")])[1]() is None
     problem = review(tmp_path, record={"rows": [ROWS[0]]})
@@ -268,6 +269,16 @@ def test_the_report_before_a_question_is_checked_when_it_is_in_the_transcript(tm
     good = review(tmp_path)
     assert hook([typed(CMD, "u2"), *good[1:], use("q9", "AskUserQuestion", asked)]) is None
     held(run(tmp_path, [typed(CMD, "u3"), *turn[1:], use("q9", "AskUserQuestion", asked), result("q9", "Chat only"), say("Done.")]), "does not show the row")
+
+
+def test_a_subagent_that_asks_with_the_question_tool_is_not_asked_for_its_report(tmp_path):
+    """Its report is its hand-back, which comes after the question."""
+    def hook(turn, uuid):
+        return run(tmp_path, [typed(CMD, uuid), *turn], event="PreToolUse", agent="a9", tool_name="AskUserQuestion", tool_use_id="q9",
+                   tool_input={"questions": [{"question": ASK}]})
+    good = [*review(tmp_path)[1:], use("q9", "AskUserQuestion", {"questions": [{"question": ASK}]})]
+    assert hook(good, "u1") is None
+    refused(hook([*READ, say("Verdict: ship")], "u2"), "no criteria record")
 
 
 def look(n, i="p1", repo="contoso/shop", out="ticket file: t.json\n--- end ---", url=None):
@@ -296,19 +307,71 @@ def test_two_pull_requests_in_one_review_need_two_tables(tmp_path):
     loop = look(14, out=files, url='"https://github.com/contoso/shop/pull/$n"')       # the files say which ones were read
     held(run(tmp_path, [typed(CMD, "u5"), *loop, *turn[1:5], *turn[9:]]), "contoso-shop#15")
     wait = [typed(CMD, "u2"), *look(15, "p2"), say("Which organization is AB#812 in?"), typed("contoso", "u3")]
-    held(run(tmp_path, [*wait, *turn[1:]]), "contoso-shop#15")
+    held(run(tmp_path, [*wait, *turn[1:7], *turn[9:]]), "contoso-shop#15")
+    out = table(tmp_path)
+    assert run(tmp_path, [typed(CMD, "u6"), *turn[1:9], *made(out), say(shown(out) + "\n\nShall I go on with 15?")]) is None      # no verdict yet
     test = [use("p3", "Bash", {"command": "python -m pytest scripts/test_pr_tickets.py contoso/shop#16"}), result("p3", "ok")]
     assert run(tmp_path, [typed(CMD, "u4"), *test, *review(tmp_path)[1:]]) is None
 
 
-def test_a_table_that_a_subagent_wrote_is_found(tmp_path):
-    out = table(tmp_path)
+def by_subagent(tmp_path, *outs, at="2026-12-25T10:10:00.000Z"):
+    """The transcript of a subagent that wrote these tables."""
     sub = tmp_path / "sess" / "subagents" / "agent-a1.jsonl"
     sub.parent.mkdir(parents=True, exist_ok=True)
+    sub.write_text("\n".join(json.dumps({**e, "timestamp": at}) for i, out in enumerate(outs) for e in made(out, f"s{i}")), encoding="utf-8")
+
+
+def later(text, uuid="u2"):
+    return {**typed(text, uuid), "timestamp": "2026-12-25T10:09:00.000Z"}
+
+
+def another(tmp_path, n):
+    """The table of another pull request, whose ticket is AB#8<n>."""
+    k = kept([name(f"AB#8{n}")], [ticket(f"AB#8{n}", crit("the export"))], pr={**kept()["pr"], "number": n})
+    return table(tmp_path, {"rows": [{**ROWS[0], "ticket": f"AB#8{n}"}]}, k)
+
+
+def test_a_table_that_a_subagent_wrote_is_found(tmp_path):
+    out = table(tmp_path)
     turn = [typed(CMD), *look(14), *READ, *TEST, say(shown(out) + END)]
     for at, ok in (("2026-12-25T09:59:00.000Z", False), ("2026-12-25T10:03:00.000Z", True)):      # before and after the review began
-        sub.write_text("\n".join(json.dumps({**e, "timestamp": at}) for e in made(out)), encoding="utf-8")
+        by_subagent(tmp_path, out, at=at)
         assert (run(tmp_path, turn) is None) == ok
+    assert run(tmp_path, [typed(CMD, "u5"), *turn[3:]]) is None       # the subagent read the tickets too
+    held(run(tmp_path, [*turn, later("he pushed a fix, look again"), *look(14, "p2"), say(END)]), "contoso-shop#14", "since then")
+    assert run(tmp_path, [*turn, later("post it"), say("Posted, with the verdict.")]) is None
+    mine = another(tmp_path, 15)        # its own table of another one does not hide the table of the subagent
+    assert run(tmp_path, [*turn, later("and 15"), *look(15, "p2"), *made(mine, "r2"), say(shown(mine) + END)]) is None
+
+
+def test_a_second_look_whose_table_a_subagent_wrote(tmp_path):
+    first = review(tmp_path, before=(*READ, *TEST, *look(14)))
+    new = table(tmp_path, {"rows": rows((1, {"result": "passes", "how": "read", "test": "none", "why": None}))})
+    by_subagent(tmp_path, new)
+    held(run(tmp_path, [*first, later("look again"), *look(14, "p2"), say(END)]), "does not show the row of AB#812 AC-2")      # the first table shows it as it was
+    for url in (None, '"$URL"'):
+        assert run(tmp_path, [*first, later("look again"), *look(14, "p2", url=url), say(shown(new) + END)]) is None
+
+
+def test_the_review_of_another_pull_request_by_a_subagent_is_its_own(tmp_path):
+    """Its own end is checked. The person's conversation answers for what it read itself."""
+    old = table(tmp_path, {"rows": rows((0, {"result": "not-checked", "why": "no access"}))})
+    out = another(tmp_path, 15)
+    by_subagent(tmp_path, old, out, another(tmp_path, 16))
+    turn = review(tmp_path, before=(*READ, *TEST, *look(14)))
+    assert run(tmp_path, turn) is None
+    turn.append(later("and 15, in a subagent"))
+    assert run(tmp_path, [*turn, say("Verdict on 15: ship.")]) is None
+    held(run(tmp_path, [*turn, *look(15, "p2"), say(END)]), "does not show the row of AB#815 AC-1")       # read here: shown here
+    assert run(tmp_path, [*turn, *look(15, "p2"), say(shown(out) + END)]) is None
+
+
+def test_the_newest_table_counts(tmp_path):
+    """The usual way: the script names what is missing, and the agent runs it again."""
+    turn = review(tmp_path)
+    first = made(table(tmp_path, {"rows": [ROWS[0]]}), "r0")
+    assert run(tmp_path, [turn[0], *first, *turn[1:]]) is None
+    held(run(tmp_path, [*turn[:-1], *first, turn[-1]]), "AB#812 AC-2")
 
 
 def test_the_end_of_a_review_with_no_findings(tmp_path):
@@ -426,8 +489,12 @@ def test_what_the_script_does_not_count_is_told_to_the_person(tmp_path):
     own = {**crit(), "left": ["How to test"]}       # the ticket's own text, when its parent's criteria are used; the parent once
     two = kept([name("AB#812", source="AB#800"), name("AB#813", source="AB#800")],
                [ticket("AB#812", own, "AB#800"), ticket("AB#813", crit(), "AB#800"), ticket("AB#800", {**crit("a"), "left": ["Notes"]})])
-    out = shown(table(tmp_path, {"rows": [{**ROWS[0], "ticket": "AB#800"}]}, two))
+    one = {"rows": [{**ROWS[0], "ticket": "AB#800"}]}
+    out = shown(table(tmp_path, one, two))
     assert "AB#812: the script does not count \u201cHow to test\u201d" in out and out.count("AB#800: the script does not count \u201cNotes\u201d") == 1
+    problem(tmp_path, "`AB#800: the script does not count", record=one, tickets=two, report="\n".join(out.splitlines()[:-1]))     # the line of each
+    bold = out.replace("AB#800: the", "- **AB#800**: the")
+    assert bold != out and run(tmp_path, review(tmp_path, one, two, report=bold)) is None
 
 
 def test_the_state_of_ci_is_a_run_of_the_tests(tmp_path):
@@ -486,6 +553,7 @@ def test_the_parents_criteria_and_two_tickets_with_one_parent(tmp_path):
              tickets=[ticket("AB#812", crit(), "AB#800"), ticket("AB#813", crit(), "AB#800"), ticket("AB#800", crit("wide"))])
     assert run(tmp_path, review(tmp_path, record={"rows": [{**ROWS[0], "ticket": "AB#800"}]}, tickets=t)) is None
     problem(tmp_path, "AB#800 AC-1", record={"rows": []}, tickets=t)
+    assert table(tmp_path, {"rows": []}, t).count("AB#800 AC-1 has no row") == 1
 
 
 def test_criteria_that_cannot_be_counted_need_a_row_and_say_so(tmp_path):
@@ -611,9 +679,9 @@ def test_a_look_in_the_same_command_as_a_script_counts(tmp_path):
 def test_the_scripts_of_this_skill_can_be_reviewed_themselves(tmp_path):
     own = [{"ticket": "AB#812", "id": f"AC-{i}", "does": "d", "result": "passes", "how": "test", "test": "t", "evidence": ev}
            for i, ev in ((1, [{"file": "scripts/pr_tickets.py:9"}, {"command": "python -m pytest scripts/test_pr_tickets.py"}]),
-                         (2, [{"file": "hooks/criteria-gate.py:9"}, {"command": "python -m pytest scripts/test_pr_tickets.py"}]))]
+                         (2, [{"file": "hooks/criteria-gate.py:9"}, {"command": "python -m pytest scripts/test_criteria_table.py"}]))]
     looks = [use("g", "Bash", {"command": "git show abc:scripts/pr_tickets.py abc:hooks/criteria-gate.py"}), result("g", "9 import re"),
-             use("t", "Bash", {"command": "python -m pytest scripts/test_pr_tickets.py -q"}), result("t", "32 passed")]
+             use("t", "Bash", {"command": "python -m pytest scripts/test_pr_tickets.py -q; python -m pytest scripts/test_criteria_table.py -q"}), result("t", "32 passed")]
     assert run(tmp_path, review(tmp_path, record={"rows": own}, before=looks)) is None
 
 
@@ -629,7 +697,7 @@ def test_a_review_whose_skill_did_not_know_the_table_is_not_held(tmp_path):
 
 
 def test_a_record_that_is_gone_holds_only_the_turn_that_wrote_it(tmp_path):
-    turn = review(tmp_path)
+    turn = review(tmp_path, before=(*READ, *TEST, *look(14)))
     for f in (tmp_path / "criteria-table").glob("criteria-*.json"):     # the temp folder was cleaned
         f.unlink()
     held(run(tmp_path, turn), "could not be read")
