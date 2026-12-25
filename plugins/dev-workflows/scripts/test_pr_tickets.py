@@ -421,6 +421,27 @@ def read(monkeypatch, tmp_path, world, *more):
     return code, json.loads(pathlib.Path(out[0][13:]).read_text(encoding="utf-8")), "\n".join(out)
 
 
+def test_the_title_and_the_first_line_of_a_commit_always_count(monkeypatch, tmp_path):
+    w = World({"title": "seed (AB#812)", "body": "AB#815"}, ["AB#813 x\n\nlike AB#814"], work={str(n): item(n, ac="- a") for n in range(812, 816)})
+    out = read(monkeypatch, tmp_path, w, "--org", "contoso")[2]
+    for key, place, says in (("AB#812", "title", "this PR fixes it"), ("AB#813", "commit", "this PR fixes it"),
+                             ("AB#814", "commit text", "say if"), ("AB#815", "body", "say if")):
+        assert f"{key} (named in: {place}) - {says}" in out
+
+
+def test_a_second_number_beside_a_ticket_is_not_lost_without_a_word(monkeypatch, tmp_path):
+    for text in ("AB#812, 813", "AB#812/813", "AB#812 and 813"):
+        out = read(monkeypatch, tmp_path, World({"title": text}, work={"812": item(812, ac="- a")}), "--org", "contoso")[2]
+        assert f"\u201c{text}\u201d: only AB#812 was read" in out
+    out = read(monkeypatch, tmp_path, World({"title": "AB#812, AB#813 and 2 fixes"}, work={"812": item(812, ac="- a")}), "--org", "contoso")[2]
+    assert "was read" not in out
+
+
+def test_the_path_of_the_ticket_file_can_be_copied_into_json(monkeypatch, tmp_path):
+    out = read(monkeypatch, tmp_path, World({"title": "x"}))[2]
+    assert "\\" not in out.splitlines()[0]
+
+
 def test_a_ticket_is_read_with_its_family_and_kept(monkeypatch, tmp_path):
     w = World({"title": "seed (AB#812)", "body": LINK + "815"},
               work={"812": item(812, "Seed", ac="<ul><li>runs twice</li></ul>", parent=800, children=[820]),
@@ -481,7 +502,7 @@ def test_text_beside_the_list_is_shown_to_the_reviewer(monkeypatch, tmp_path):
     _, _, out = read(monkeypatch, tmp_path, w)
     top = out.split("=====")[0]
     assert "It must also work offline." in top and "not in the list" in top
-    long = {"key": "#7", "criteria": {"items": [{"id": "AC-1", "text": "a", "children": []}], "prose": False, "rest": "x" * 390, "left": [], "also": 0},
+    long = {"key": "#7", "criteria": {"items": [{"id": "AC-1", "text": "a", "children": []}], "prose": False, "rest": "x" * 390, "left": [], "also": []},
             "parent": None, "children": [], "comments": [], "title": "", "type": "", "state": "", "url": "", "text": ""}
     kept = {"pr": {"repo": "contoso/shop", "number": 14, "title": ""}, "ignored": [], "tickets": {"#7": long},
             "named": [{"key": "#7", "places": ["title"], "closes": False, "read": True, "why": "", "source": "#7", "missing": ""}]}
@@ -629,9 +650,21 @@ def test_escaped_characters_in_markdown_are_read():
 
 def test_the_criteria_field_wins_and_the_other_list_is_named():
     c = pt.ticket_criteria([("- opens the rail", True), ("## Acceptance criteria\n- the rail opens\n- b", False)])
-    assert [i["text"] for i in c["items"]] == ["opens the rail"] and c["also"] == 2
+    assert [i["text"] for i in c["items"]] == ["opens the rail"] and c["also"] == ["the rail opens", "b"]
     assert pt.ticket_criteria([("", True), ("Done when:\n- b", False)]) == {
-        "items": [{"id": "AC-1", "text": "b", "children": []}], "prose": False, "rest": "", "left": [], "also": 0}
+        "items": [{"id": "AC-1", "text": "b", "children": []}], "prose": False, "rest": "", "left": [], "also": []}
+
+
+def test_a_line_of_the_other_list_is_named_once_and_only_when_it_is_another_one(monkeypatch, tmp_path):
+    """Azure DevOps often shows one text as the description and as the repro steps."""
+    same = "## Acceptance criteria\n- Two  approvals give 409.\n- the answer names who\n  - with the time\n- a test covers both"
+    c = pt.ticket_criteria([("- two approvals give 409", True), (same, False), (same, False)])
+    assert c["also"] == ["the answer names who: with the time", "a test covers both"]
+    assert pt.ticket_criteria([("- a\n- b", True), ("Done when:\n- a\n- b", False)])["also"] == []
+    formats = {"System.Description": "markdown"}
+    w = World({"title": "AB#812"}, work={"812": item(812, ac="- two approvals give 409", desc=same, formats=formats)}, bodies=LINK + "1")
+    top = read(monkeypatch, tmp_path, w)[2].split("=====")[0]
+    assert "2 more criteria" in top and "\u201cthe answer names who: with the time\u201d" in top and "\u201ca test covers both\u201d" in top
 
 
 PICTURE = '<img width="800" height="600" alt="image" src="https://github.com/user-attachments/assets/1" />'

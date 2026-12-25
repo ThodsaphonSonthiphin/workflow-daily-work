@@ -10,7 +10,8 @@ review until every line of the ticket has one.
 and the body name, and every issue that is linked to the PR on GitHub (D-086), reads each with its
 parent, children and comments, and gives each listed criterion an id (`AC-1`). It prints
 `ticket file: <path>` first; keep that path. Run it in every review, also in a re-review: the hook
-does not accept the file of an earlier one.
+does not accept the file of an earlier one. Run it only for the pull request under review: each one that
+it is run for needs a table (D-090). Look at another one with `gh pr view`.
 
 Do not cut its output (`head`, `grep`): the logic rules are in the text. About one in six is longer
 than a shell shows at once; then write it to a file in `<temp>` and read that file whole.
@@ -36,7 +37,8 @@ for gets a row too.
 ## 3. The rows
 
 - **`AC-<n>`** - every criterion the script lists, with the script's id. One line that holds two
-  obligations may be split into `AC-1a` and `AC-1b`, each with its `text`.
+  or more obligations may be split into `AC-1a`, `AC-1b` ..., one for **each**, each with its `text`. The
+  table then shows the ticket's own words too, so a part that you left out is seen (D-087).
 - **`L-<n>`** - every logic rule in the ticket's text and comments: a filter, a threshold, a mapping,
   a default, a `Do not` line. A step of the work itself (a branch name, who reviews) is none. Quote it
   in `text`. How to split: the *Split*, *Do not split* and *Splitting a requirement text* parts of the
@@ -44,7 +46,7 @@ for gets a row too.
   these rows: they rest on you.
 - **Criteria written as a paragraph**: split them into `AC-1`, `AC-2` ... yourself, each with its
   `text` quoted. The table says that you did.
-- **What the script names as `not in the list` or `left out of the count`** (D-079): read it. Each
+- **What the script names as `not in the list`, `left out of the count` or `more criteria`** (D-079, D-088): read it. Each
   criterion that stands there gets the next free `AC-` number and its `text`; notes and background get
   no row. The other way round, a line that the script counts and that is no criterion (a list of the
   screens it touches) is `not-checked`, and `why` says so.
@@ -100,9 +102,8 @@ doing the missing work, never by writing what you did not do.
 ## 5. Show it (step 6)
 
 Paste everything between `--- show this in the report ---` and `--- end ---` as it is, with the lines
-under the table (`the script does not count ...` tells the reader what the count leaves out, D-084). Row
-names, result words and those lines stay in English, whatever the language of the report: the hook
-looks for them. The
+under the table: the hook looks for each of them (D-087), and they tell the reader what the count leaves out. Row
+names, result words and those lines stay in English, whatever the language of the report. The
 detail of a row that does not pass goes into the findings.
 
 The script is missing, or your harness has no hooks: make the same table by hand and put `criteria

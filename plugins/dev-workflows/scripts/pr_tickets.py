@@ -374,14 +374,17 @@ def criteria(text, whole, names=CRITERIA):
 def ticket_criteria(parts):
     """The criteria of a ticket from its texts, [(text, whole)]: the first text that has a list
     wins, because the criteria field and the description often hold two versions of one list.
-    prose: there are criteria, but no list. rest, left: as in criteria(). also: how many criteria
-    the other texts list."""
+    prose: there are criteria, but no list. rest, left: as in criteria(). also: the lines of the
+    other lists that the first one does not have, each once."""
     got = [criteria(text, whole) for text, whole in parts]
     if not any(found or rest for found, rest, _ in got):        # a bug may only say what it expects
         got += [criteria(text, False, EXPECTED) for text, _ in parts]
     lists, rest = [found for found, _, _ in got if found], " ".join(r for _, r, _ in got if r)
+    known, *more = [{" ".join(re.findall(r"\w+", t)).lower(): t for i in found for t in [
+        i["text"] + (": " + "; ".join(c["text"] for c in i["children"]) if i["children"] else "")]} for found in lists or [[]]]
     return {"items": lists[0] if lists else [], "prose": bool(rest) and not lists, "rest": rest[:400] if lists else "",
-            "left": list(dict.fromkeys(x[:80] for _, _, left in got for x in left)), "also": sum(len(x) for x in lists[1:])}
+            "left": list(dict.fromkeys(x[:80] for _, _, left in got for x in left)),
+            "also": list({k: t for x in more for k, t in x.items() if k not in known}.values())}
 
 
 # ---- the names in the pull request --------------------------------------------------------------
@@ -393,6 +396,7 @@ NAMES = re.compile(r"(?i)" + ADO_LINK.pattern.replace("(?i)", "") +
                    r"|https?://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)"
                    r"|(?<![\w/.-])([\w.-]+/(?!AB#)[\w.-]+)#(\d+)\b"
                    r"|(?<![\w/#&])#([1-9]\d{0,6})\b")
+BESIDE = re.compile(r"(?i)(?<!\w)(AB#\d+)(?:\s*(?:[,/&]|and)\s*\d{2,7}\b)+")      # "AB#812, 813": is that one too?
 CLOSES = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*\[?$")
 
 
@@ -587,6 +591,8 @@ def read_all(repo, number, org):
                                              "--jq", ".[] | {sha: .sha, message: .commit.message}"))]
     kept = {"pr": {"repo": repo, "number": pr["number"], "url": pr["url"], "title": pr["title"], "head": pr["headRefOid"]},
             "named": [], "tickets": {}, "ignored": [], "notes": notes}
+    notes += [f"\u201c{m[0]}\u201d: only {m[1]} was read. When a number beside it is a ticket too, read it yourself and name it in the report"
+              for m in {m[0]: m for t in (pr["title"], pr["body"] or "", *commits) for m in BESIDE.finditer(t)}.values()]
     names = named(pr["title"], pr["body"], commits, repo, [x["url"] for x in pr.get("closingIssuesReferences") or []])
     bare = [e for k, e in names.items() if k.startswith("AB#") and not e["org"]]
     if bare:
@@ -659,7 +665,8 @@ def show(kept):
             if n["source"] != n["key"]:
                 out.append(f"  it has no criteria of its own: those of its parent {n['source']} count; add a row for each thing that its own text asks for")
             if c["also"]:
-                out.append(f"  its description lists {c['also']} more criteria: add a row for each that is not a copy of one below")
+                out.append(f"  its description lists {len(c['also'])} more criteria: add a row for each that is not a copy of one below: "
+                           + "; ".join(f"\u201c{x}\u201d" for x in c["also"]))
             up = kept["tickets"].get(kept["tickets"][n["source"]]["parent"])
             if c["prose"]:
                 out.append("  the criteria are a paragraph: split the rows yourself")
@@ -709,7 +716,7 @@ def main(argv):
     path = os.path.join(folder, f"tickets-{repo.replace('/', '-')}-{number}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{os.getpid()}.json")
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(kept, fh, indent=1, ensure_ascii=False)
-    print(f"ticket file: {path}")
+    print(f"ticket file: {path.replace(os.sep, '/')}")     # it is copied into the JSON of the rows, where a backslash is an escape
     print(kept.get("error") or show(kept))
     print("--- end ---")
     return code

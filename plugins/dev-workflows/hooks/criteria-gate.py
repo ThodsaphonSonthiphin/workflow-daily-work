@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 criteria-gate.py - dev-workflows hook on Stop, SubagentStop, SubagentHandback and AskUserQuestion
-(ADRs 0491, 0492, D-065 to D-086).
+(ADRs 0491, 0492, D-065 to D-090).
 
 A run of the review-pr skill ends only when the Criteria table checks out: every line of the
 ticket that the pull request fixes has a result.
@@ -11,7 +11,8 @@ ticket that the pull request fixes has a result.
   2  every criterion that a fixed ticket lists has a row, and every row has a result
   3  every file, command and page that a row names was really opened or run, by this conversation
      or one of its subagents
-  4  the report shows the table, and names the tickets that were not read or are only mentioned
+  4  the report shows the table with the lines under it: the tickets that were not read or are only
+     mentioned, a criterion that was split, and what the script does not count
 
 A row that does not pass does not hold the review. The gate starts to check when a verdict is
 given: a question, a wait for subagents and the person's next subject are not held. The closing
@@ -50,14 +51,18 @@ TAG = "criteria gate (ADR 0491)"
 RESULTS = {"does-not-pass": "does not pass", "not-checked": "not checked", "not-in-this-pr": "not in this PR", "passes": "passes"}
 EVIDENCE = ("file", "command", "page")
 UNCOUNTED = "the script does not count"
+SPLIT, PARENTS, NO_LIST = "split by the reviewer", "it has no criteria of its own", "the ticket has no list of criteria"
+# "Related: #184", "Figma: Badge": it names other work or a picture. The agent is told, the person is not (D-089)
+REFERS = re.compile(r"(?i)(?:related|figma|links?|references?)\s*:\s*\S")
 ROW_ID = re.compile(r"(?:AC|L)-\d+(?:\.\d+)*[a-z]?")
 
 LOADED = re.compile(rb'"skill"\s*:\s*"(?:[\w.-]+:)?review-pr"|/(?:[\w.-]+:)?review-pr</command-name>')
 COMMAND = re.compile(r"<command-name>/(?:[\w.-]+:)?review-pr</command-name>")
 TICKETS_RUN = re.compile(r"(?i)(?<![\w.-])py(?:thon)?[\d.]*(?:\.exe)?[\"']?\s[^\n;&|]*(?<![\w-])pr_tickets\.py[\"']?\s+([^\n;&|]+)")
-TICKET_FILE = re.compile(r"(?m)^ticket file: .*tickets-(.+)-(\d+)-\d{8}-\d{6}-\d+\.json")
+TICKET_FILE = re.compile(r"(?m)^ticket file: .*[\\/]tickets-([^\\/\r\n]+)-(\d+)-\d{8}-\d{6}-\d+\.json")
+NO_SUCH_PR = re.compile(r"(?m)^ticket file: [^\r\n]*\r?\nthe pull request could not be read:[^\r\n]*Could not resolve to a")
 PR_NAME = re.compile(r"(?i)([\w.-]+/[\w.-]+)(?:/pull/|#)(\d+)")
-RECORD_LINE = re.compile(r"(?m)^criteria record: ([^\r\n]+)")
+RECORD_LINE = re.compile(r"(?m)^(?: *\d+\t)?criteria record: ([^\r\n]+)")
 # this skill's own output is not evidence: what the two scripts print, their files read back, and
 # the run that writes the table. It names every file that the rows cite, so the table would prove
 # itself. The run that read the tickets counts: a row can be about a ticket ("#815 is still New").
@@ -424,9 +429,20 @@ def result_words(row):
 def beside(kept, key):
     """What the script left out of its count (D-079). The person is told: no hook can see a row that is missing there."""
     c = _d(_d(kept["tickets"].get(key)).get("criteria"))
-    parts = [f"\u201c{cell(x, 80)}\u201d" for x in [*(c.get("left") or []), c.get("rest")] if _s(x)]
-    parts += [f"{c['also']} more criteria in its description"] if c.get("also") else []
+    parts = [f"\u201c{cell(x, 80)}\u201d" for x in [*(c.get("left") or []), c.get("rest")] if _s(x) and not REFERS.match(x)]
+    if also := c.get("also"):
+        parts.append(f"{len(also)} more criteria in its description (" + "; ".join(f"\u201c{cell(x, 80)}\u201d" for x in also) + ")")
     return f"{key}: {UNCOUNTED} {', '.join(parts)}; a criterion there has a row only when the reviewer added it" if parts else ""
+
+
+def split(rows, kept):
+    """(name, the ticket's words) of each criterion that has rows for its parts (AC-1a, AC-1b). The text of
+    those is the reviewer's, so a part with no row is seen only beside the words of the ticket."""
+    have = {row_name(r) for r in rows}
+    for key in dict.fromkeys(r["ticket"] for r in rows):
+        for x in [y for i in kept["tickets"][key]["criteria"]["items"] for y in (i, *i["children"])]:
+            if any(re.fullmatch(re.escape(f"{key} {x['id']}") + "[a-z]", h) for h in have):
+                yield f"{key} {x['id']}", x["text"]
 
 
 def show(record, kept):
@@ -434,7 +450,8 @@ def show(record, kept):
     if kept.get("error"):
         return f"criteria not read: {kept['error']}"
     if not kept["named"]:
-        return "no ticket named"
+        unknown = [x for x in kept.get("ignored") or [] if "knows no issue" in x]       # it can be a ticket of another tracker
+        return "no ticket named" + (f" ({'; '.join(unknown)})" if unknown else "")
     fixes, mentioned, _ = sort_tickets(record, kept)
     rows, _ = fill(record, kept)
     out = []
@@ -452,11 +469,12 @@ def show(record, kept):
             out.append(f"criteria not read: {n['key']} - {n['why'] or n['missing']}")
             continue
         if n["source"] and n["source"] != n["key"]:
-            out.append(f"{n['key']}: it has no criteria of its own; those of its parent {n['source']} are used")
+            out.append(f"{n['key']}: {PARENTS}; those of its parent {n['source']} are used")
         if not kept["tickets"][n["source"] or n["key"]]["criteria"]["items"]:
             why = next((_s(x.get("why")) for x in _l(record.get("noRows")) if find_key(x.get("ticket"), kept["tickets"]) == n["key"]), "")
             out.append(f"{n['key']}: no rows - {why}" if why and not n["source"] else
-                       f"{n['key']}: the ticket has no list of criteria; the reviewer split its text into rows")
+                       f"{n['key']}: {NO_LIST}; the reviewer split its text into rows")
+    out += [f"{key}: {SPLIT}; the ticket says \u201c{cell(text, 400)}\u201d" for key, text in split(rows, kept)]
     out += [x for k in dict.fromkeys(k for n in fixes if n["read"] for k in (n["key"], n["source"])) if (x := beside(kept, k))]
     out += [f"{k}: only mentioned - {why}" for k, why in mentioned.items()]
     return "\n".join(out).strip()
@@ -503,19 +521,24 @@ def check(record, kept, entries, load, report, others):
     for r in rows:
         if r.get("result") in RESULTS:
             head = re.compile(r"(?i)^\W*" + re.escape(row_name(r)) + r"(?![\w.])")
-            words = re.compile(r"(?i)\|[\s*_`]*" + RESULTS[r["result"]])
+            words = re.compile(r"(?i)\|[^\w|]*" + RESULTS[r["result"]])
             if not any(head.match(x) and words.search(x) for x in lines):
                 lost.append(row_name(r))
     if lost:
         problems.append(f"the report does not show the row of {', '.join(lost)} with its result: paste the table as criteria_table.py printed it")
-    if (kept.get("error") or any(not n["read"] or n.get("missing") for n in sort_tickets(record, kept)[0])) and "criteria not read" not in report.lower():
-        problems.append("the report has no line `criteria not read: <ticket> - <why>`")
+    unread = [x for x in report.splitlines() if "criteria not read" in x.lower()]
+    fixes, mentioned, _ = sort_tickets(record, kept)
+    if kept.get("error") and not unread:
+        problems.append("the report has no line `criteria not read: <why>`")
+    for n in fixes:
+        if (not n["read"] or n.get("missing")) and not any(re.search(re.escape(n["key"]) + r"(?!\d)", x) for x in unread):
+            problems.append(f"the report has no line `criteria not read: {n['key']} - <why>`")
     if not kept.get("error") and not kept["named"] and "no ticket named" not in report.lower():
         problems.append("the report does not say `no ticket named`")
-    for key in re.findall(rf"(?m)^(\S+): {UNCOUNTED}", show(record, kept)):
-        if not re.search(rf"(?i){re.escape(key)}\W{{1,6}}{UNCOUNTED}", report):
-            problems.append(f"the report has no line `{key}: {UNCOUNTED} ...`: paste the lines under the table too")
-    for key in sort_tickets(record, kept)[1]:
+    for key, words in re.findall(rf"(?m)^(\S+(?: AC-\S+)?): ({UNCOUNTED}|{SPLIT}|{PARENTS}|{NO_LIST}|no rows)", show(record, kept)):
+        if not re.search(rf"(?i){re.escape(key)}\W{{1,6}}{words}", report):
+            problems.append(f"the report has no line `{key}: {words} ...`: paste the lines under the table too")
+    for key in mentioned:
         if not re.search(re.escape(key) + r"(?!\d)", report):
             problems.append(f"the report does not say that {key} is only mentioned")
     return problems
@@ -680,16 +703,17 @@ def is_another_skill(turn):
 
 def records(entries):
     """The paths of the criteria records that were written, the oldest first."""
-    return [p.strip() for _, name, _, text in calls(entries) if SHELL.match(name) for p in RECORD_LINE.findall(text)]
+    return [p.strip() for _, name, _, text in calls(entries) if SHELL.match(name) or name == "Read" for p in RECORD_LINE.findall(text)]
 
 
 def tickets_read(entries):
     """The pull requests that pr_tickets.py was run for, as pr_key() gives them, from the ticket files that
-    it printed or else from its command; None when neither names one."""
+    it printed or else from its command; None when neither names one. A number that does not exist is none."""
     out = set()
     for _, name, inp, text in calls(entries):
         runs = TICKETS_RUN.findall(_s(inp.get("command"))) if SHELL.match(name) else []
-        names = TICKET_FILE.findall(text) or [m.groups() if (m := PR_NAME.search(x)) else None for x in runs]
+        real = NO_SUCH_PR.sub("", text)
+        names = TICKET_FILE.findall(real) or [m.groups() if (m := PR_NAME.search(x)) else None for x in runs if real == text]
         out |= {pr_key(*n) if n else None for n in names} if runs else set()
     return out
 

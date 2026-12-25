@@ -1,4 +1,4 @@
-"""Tests of the criteria gate and its table writer (ADRs 0491, 0492, D-065 to D-086)."""
+"""Tests of the criteria gate and its table writer (ADRs 0491, 0492, D-065 to D-090)."""
 import copy, importlib.util, json, os, pathlib, shutil, subprocess, sys
 
 import pytest
@@ -10,8 +10,8 @@ CMD = "<command-message>review-pr</command-message>\n<command-name>/review-pr</c
 END = "\n\nVerdict: fix-then-ship\n(a) send back, (b) fix it, or (c) chat only?"
 
 
-def crit(*texts, prose=False, also=0):
-    return {"items": [{"id": f"AC-{i}", "text": t, "children": []} for i, t in enumerate(texts, 1)], "prose": prose, "also": also}
+def crit(*texts, prose=False, also=()):
+    return {"items": [{"id": f"AC-{i}", "text": t, "children": []} for i, t in enumerate(texts, 1)], "prose": prose, "also": list(also)}
 
 
 def ticket(key, criteria, parent=None):
@@ -310,8 +310,30 @@ def test_two_pull_requests_in_one_review_need_two_tables(tmp_path):
     held(run(tmp_path, [*wait, *turn[1:7], *turn[9:]]), "contoso-shop#15")
     out = table(tmp_path)
     assert run(tmp_path, [typed(CMD, "u6"), *turn[1:9], *made(out), say(shown(out) + "\n\nShall I go on with 15?")]) is None      # no verdict yet
+    gone = files.replace("-15-", "-99-").replace("--- end", "the pull request could not be read: gh: GraphQL: Could not resolve to a PullRequest\n--- end", 2)
+    gone = gone.replace("the pull request could not be read: gh: GraphQL: Could not resolve to a PullRequest\n", "", 1)
+    for i, text in enumerate((gone, gone.split("--- end ---\n", 1)[1])):       # a number that does not exist: no table can be written
+        assert run(tmp_path, [typed(CMD, f"g{i}"), *look(99, "p7", out=text), *turn[1:7], *turn[9:]]) is None
+    held(run(tmp_path, [typed(CMD, "g9"), *look(99, "p7", out=gone.replace("Could not resolve to a PullRequest", "HTTP 503")), *turn[1:7], *turn[9:]]), "contoso-shop#99")
     test = [use("p3", "Bash", {"command": "python -m pytest scripts/test_pr_tickets.py contoso/shop#16"}), result("p3", "ok")]
     assert run(tmp_path, [typed(CMD, "u4"), *test, *review(tmp_path)[1:]]) is None
+
+
+def test_the_name_of_a_repository_may_hold_the_word_tickets(tmp_path):
+    for i, repo in enumerate(("contoso/my-tickets-app", "contoso/tickets-service", "contoso/support-tickets")):
+        out = table(tmp_path, tickets=kept(pr={**kept()["pr"], "repo": repo}))
+        for j, slash in enumerate("\\/"):
+            file = f"ticket file: C:/T/criteria-table/tickets-{repo.replace('/', '-')}-14-20261225-100500-7.json\n--- end ---".replace("/", slash)
+            turn = [typed(CMD, f"r{i}{j}"), *look(14, repo=repo, out=file), *READ, *TEST, *made(out), say(shown(out) + END)]
+            assert run(tmp_path, turn) is None, repo
+            loop = look(14, out=file.replace("-14-", "-15-"), url='"$URL"')       # only the name of the file says which one it was
+            held(run(tmp_path, [typed(CMD, f"s{i}{j}"), *loop, *turn[3:]]), f"{repo.replace('/', '-')}#15")
+
+
+def test_a_table_whose_output_went_to_a_file_is_found(tmp_path):
+    out = table(tmp_path)
+    read = [*made("ok"), use("o", "Read", {"file_path": "C:\\T\\out.txt"}), result("o", "".join(f"{i:6}\t{x}\n" for i, x in enumerate(out.splitlines(), 1)))]
+    assert run(tmp_path, [typed(CMD), *READ, *TEST, *read, say(shown(out) + END)]) is None
 
 
 def by_subagent(tmp_path, *outs, at="2026-12-25T10:10:00.000Z"):
@@ -386,6 +408,24 @@ def test_the_end_of_a_review_with_no_findings(tmp_path):
 def test_a_report_with_a_table_is_checked_while_something_runs(tmp_path):
     turn = [typed(CMD), *READ, *TEST, *made(table(tmp_path)), say("Verdict: ship. Shall I post it?")]
     held(run(tmp_path, turn, background=BG), "does not show the row")
+    held(run(tmp_path, [typed(CMD, "u2"), *turn[1:-1], say("All is checked.")]), "does not show the row")      # a table alone is an end too
+    assert run(tmp_path, [typed(CMD, "u3"), *turn[1:-1], say("The last check still runs.")], background=BG) is None
+
+
+def test_the_verdict_alone_is_an_end(tmp_path):
+    held(run(tmp_path, [typed(CMD), *READ, say("Two problems, so: fix-then-ship.")]), "no criteria record")
+
+
+def test_a_subagent_does_not_wait_for_the_tasks_of_the_session(tmp_path):
+    """The list holds itself and its siblings."""
+    held(run(tmp_path, [typed(CMD), *READ, say("Verdict: ship")], event="SubagentStop", agent="a9", background=BG), "no criteria record")
+
+
+def test_a_notification_is_not_the_persons_next_message(tmp_path):
+    note = {**notification(), "message": {"content": [{"type": "text", "text": "<task-notification>done</task-notification>"}]}}
+    turn = review(tmp_path)
+    held(run(tmp_path, [typed(CMD), say("Verdict: ship"), note, say("The server has stopped.")]), "no criteria record")
+    assert run(tmp_path, [*turn[:-1], note, turn[-1]]) is None
 
 
 def test_the_letters_of_a_list_are_not_the_closing_question(tmp_path):
@@ -478,11 +518,12 @@ def test_a_line_that_is_no_criterion_needs_only_its_why(tmp_path):
 
 
 def test_what_the_script_does_not_count_is_told_to_the_person(tmp_path):
-    c = {**crit("both days count", "an empty range is refused", also=2), "left": ["Comments", "Links"], "rest": "It must work offline. " * 9}
+    c = {**crit("both days count", "an empty range is refused", also=["the file has a header", "it is in UTC"]),
+         "left": ["Comments", "Links"], "rest": "It must work offline. " * 9}
     t = kept(tickets=[ticket("AB#812", c)])
     line = shown(table(tmp_path, tickets=t)).splitlines()[-1]
     assert line.startswith("AB#812: the script does not count \u201cComments\u201d, \u201cLinks\u201d, \u201cIt must work offline.")
-    assert "2 more criteria in its description" in line and len(line) < 330
+    assert "2 more criteria in its description (\u201cthe file has a header\u201d; \u201cit is in UTC\u201d)" in line and len(line) < 380
     assert run(tmp_path, review(tmp_path, tickets=t)) is None
     problem(tmp_path, "the script does not count", tickets=t, report="\n".join(shown(table(tmp_path, tickets=t)).splitlines()[:-1]))
     assert "does not count" not in shown(table(tmp_path))
@@ -495,6 +536,50 @@ def test_what_the_script_does_not_count_is_told_to_the_person(tmp_path):
     problem(tmp_path, "`AB#800: the script does not count", record=one, tickets=two, report="\n".join(out.splitlines()[:-1]))     # the line of each
     bold = out.replace("AB#800: the", "- **AB#800**: the")
     assert bold != out and run(tmp_path, review(tmp_path, one, two, report=bold)) is None
+
+
+def test_a_line_that_only_names_other_work_is_not_told_to_the_person(tmp_path):
+    """Four in ten real tickets have one; a line that is always there is not read."""
+    refs = ["Related: #184, #309.", "Figma: Badge component"]
+    t = kept(tickets=[ticket("AB#812", {**crit("a", "b"), "left": refs})])
+    assert "does not count" not in shown(table(tmp_path, tickets=t))
+    t = kept(tickets=[ticket("AB#812", {**crit("a", "b"), "left": [*refs, "Related", "Design: match the frame"]})])
+    assert "does not count \u201cRelated\u201d, \u201cDesign: match the frame\u201d;" in shown(table(tmp_path, tickets=t))
+
+
+def test_a_split_criterion_is_shown_in_the_tickets_own_words(tmp_path):
+    """A part that got no row is seen only there: the text of a part is the reviewer's."""
+    c = crit("the export has a header, is in UTC, and refuses an empty range")
+    c["items"].append({"id": "AC-2", "text": "the page", "children": [{"id": "AC-2.1", "text": "loads and sorts"}]})
+    t = kept(tickets=[ticket("AB#812", c)])
+    parts = {"rows": [{**ROWS[0], "id": i, "text": i} for i in ("AC-1a", "AC-1b", "AC-2.1a", "AC-2.1b")]}
+    good = shown(table(tmp_path, parts, t))
+    line = "AB#812 AC-1: split by the reviewer; the ticket says \u201cthe export has a header, is in UTC, and refuses an empty range\u201d"
+    assert good.count(line) == 1 and "AB#812 AC-2.1: split by the reviewer; the ticket says \u201cloads and sorts\u201d" in good
+    assert run(tmp_path, review(tmp_path, parts, t)) is None
+    problem(tmp_path, "`AB#812 AC-1: split by the reviewer", record=parts, tickets=t, report=good.replace(line, ""))
+    assert "split by" not in shown(table(tmp_path))
+
+
+def test_every_line_under_the_table_is_shown(tmp_path):
+    def without(words, record, tickets):
+        whole = shown(table(tmp_path, record, tickets))
+        assert run(tmp_path, review(tmp_path, record, tickets)) is None
+        problem(tmp_path, words, record=record, tickets=tickets, report="\n".join(x for x in whole.splitlines() if words not in x))
+    without("the ticket has no list of criteria", {"rows": [{**ROWS[0], "text": "it loads"}]}, kept(tickets=[ticket("AB#812", crit(prose=True))]))
+    without("it has no criteria of its own", {"rows": [{**ROWS[0], "ticket": "AB#800"}]},
+            kept([name("AB#812", source="AB#800")], [ticket("AB#812", crit(), "AB#800"), ticket("AB#800", crit("wide"))]))
+    without("no rows", {"rows": [], "noRows": [{"ticket": "AB#812", "why": "a title only"}]}, kept([name("AB#812", source=None)], [ticket("AB#812", crit())]))
+    without("only mentioned", {"rows": ROWS, "sorted": [{"ticket": "AB#815", "fixes": False, "why": "the follow-up"}]},
+            kept([name("AB#812"), name("AB#815", "body")], [ticket("AB#812", crit("a", "b")), ticket("AB#815", crit("c"))]))
+
+
+def test_each_unread_ticket_is_named(tmp_path):
+    t = kept([name("AB#811", read=False, why="HTTP 404"), name("AB#812"), name("AB#813", read=False, why="HTTP 404")])
+    good = shown(table(tmp_path, tickets=t))
+    problem(tmp_path, "criteria not read: AB#813", tickets=t, report="For AB#813.\n" + good.replace("criteria not read: AB#813 - HTTP 404", ""))
+    one = good.replace("criteria not read: AB#813 - HTTP 404", "").replace("criteria not read: AB#811 - ", "**Criteria not read**: AB#811, AB#813 - ")
+    assert run(tmp_path, review(tmp_path, tickets=t, report=one)) is None
 
 
 def test_the_state_of_ci_is_a_run_of_the_tests(tmp_path):
@@ -524,6 +609,7 @@ def test_a_table_that_is_not_in_the_report_is_held(tmp_path):
     problem(tmp_path, "AB#812 AC-1", "report", report="All good.")
     good = shown(table(tmp_path))
     problem(tmp_path, "AB#812 AC-2", report=good.replace("does not pass", "passes"))
+    assert run(tmp_path, review(tmp_path, report=good.replace("| passes", "| \u2705 **passes**").replace("| does", "| \u274c does"))) is None
 
 
 def test_a_ticket_named_only_in_the_body_must_be_sorted(tmp_path):
@@ -569,6 +655,11 @@ def test_a_ticket_with_nothing_to_check_says_why(tmp_path):
     why = {"rows": [], "noRows": [{"ticket": "AB#812", "why": "it holds a title only"}]}
     assert run(tmp_path, review(tmp_path, record=why, tickets=t)) is None
     problem(tmp_path, "AC-1", record=why)       # not for a ticket that lists criteria
+    problem(tmp_path, "AB#812 has no row", record=why, tickets=kept(tickets=[ticket("AB#812", crit(prose=True))]))     # nor for a paragraph of them
+
+
+def test_two_rows_with_one_name(tmp_path):
+    problem(tmp_path, "AB#812 AC-1 has two rows", record={"rows": [*ROWS, ROWS[0]]})
 
 
 def test_an_unread_ticket_ends_with_the_line(tmp_path):
@@ -591,8 +682,11 @@ def test_no_ticket_named_and_a_pull_request_not_read(tmp_path):
     t = kept(named=[], tickets=[])
     assert run(tmp_path, review(tmp_path, record={}, tickets=t)) is None
     problem(tmp_path, "no ticket named", record={}, tickets=t, report="nothing")
+    odd = kept(named=[], tickets=[], ignored=["#812: GitHub knows no issue with this number", "#5: a pull request"])
+    assert shown(table(tmp_path, {}, odd)) == "no ticket named (#812: GitHub knows no issue with this number)"
     t = kept(named=[], tickets=[], error="the pull request could not be read: HTTP 404")
     assert "criteria not read: the pull request" in shown(table(tmp_path, {}, t))
+    problem(tmp_path, "`criteria not read: <why>`", record={}, tickets=t, report="nothing")
     assert run(tmp_path, review(tmp_path, record={}, tickets=t)) is None
 
 
@@ -659,6 +753,9 @@ def test_a_name_that_was_only_mentioned_is_no_evidence(tmp_path):
                               use("m", "Bash", {"command": f'echo "next: {cited}"; ls'}))):
         out = review(tmp_path, record={"rows": rows((0, {"evidence": [{"command": cited}]}))}, before=(*READ, only, result("m", "ok")))
         held(run(tmp_path, [typed(CMD, f"u{i}"), *out[1:]]), "never run")
+    for i, only in enumerate((use("m", "Grep", {"pattern": "in_range", "path": "tests"}), use("m", "Glob", {"pattern": "**/orders.py"}))):
+        out = review(tmp_path, before=(*TEST, only, result("m", "shop/orders.py")))       # a list of names shows no code
+        held(run(tmp_path, [typed(CMD, f"n{i}"), *out[1:]]), "never opened")
     page = "https://docs.contoso.com/spec/filter"
     out = {"rows": rows((1, {"evidence": [{"page": page}]}))}
     asked = [use("m", "Agent", {"prompt": f"see {page}"}), result("m", "ok")]

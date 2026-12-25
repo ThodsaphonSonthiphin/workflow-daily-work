@@ -2,7 +2,7 @@
 .SYNOPSIS
   Install the criteria gate: copy plugins/dev-workflows/hooks/criteria-gate.py and
   plugins/dev-workflows/scripts/criteria_table.py to ~/.claude/hooks/ and register its entries for
-  Stop, SubagentStop and PreToolUse (SubagentHandback, AskUserQuestion) in ~/.claude/settings.json (ADRs 0490, 0491).
+  Stop, SubagentStop and PreToolUse (SubagentHandback, AskUserQuestion) in ~/.claude/settings.json (ADRs 0491, 0492).
 
 .DESCRIPTION
   The gate holds the end of a review-pr run until its Criteria table checks out. Plugin installs

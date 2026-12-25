@@ -11,7 +11,7 @@ flowchart TD
     that skips two of five criteria would pass"]
 ```
 
-- **Status:** Accepted; the details: ADR 0492, D-065 to D-086
+- **Status:** Accepted; the details: ADR 0492, D-065 to D-090
 - **Date:** 2026-12-25
 - **Builds on:** ADR 0420 (the tickets are the criteria), ADR 0488 (the scrutinize hook, which does
   not know tickets), ADRs 0316 and 0319 (the resolve check and its rows)
@@ -68,3 +68,5 @@ the ticket, with one more column: what the PR does. The hook does not let the re
   a report with neither the word "verdict" nor the closing question (all 14 finished Thai reports had it).
   Nor a ticket that only Azure DevOps links to the pull request, or that only a commit after the first 250
   names: GitHub lists no more of them (the largest of 165 real ones has 79).
+- A review by a subagent also meets the scrutinize hook. Claude Code asks for a refused hand-back three times;
+  when the two hooks refuse one after the other, and not together, the report could be lost. Not seen, and not tried.

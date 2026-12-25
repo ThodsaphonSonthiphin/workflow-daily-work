@@ -11,7 +11,7 @@ flowchart LR
     H -->|no| A
 ```
 
-Design: ADRs 0491 and 0492, D-065 to D-086. Branch `criteria-gate`; the AI Driver part is on a
+Design: ADRs 0491 and 0492, D-065 to D-090. Branch `criteria-gate`; the AI Driver part is on a
 branch of its own repository.
 
 ## The pieces
@@ -42,12 +42,13 @@ branch of its own repository.
    skill) is not held (D-074, D-080), and neither is a review that began with the skill from before the
    table (D-076). After three holds in one turn: let go, with a warning.
 9. The closing question of a question tool is checked before the person sees it (D-083); the person is told
-   what the script did not count (D-084); each pull request and each second look has its own table (D-085).
+   what the script did not count (D-084); each pull request and each second look has its own table (D-085, D-090).
+   Every line under the table is in the report, with the ticket's words for a criterion that was split (D-087).
 
 ## Order
 
 1. Tests and `pr_tickets.py`. 2. Tests, the gate and the recorder. 3. The skill, `hooks.json`, the
-install and sync scripts, README, version, the generated `skills/` tree. 4. Try it on real pull
+install and sync scripts, version, the generated `skills/` tree. 4. Try it on real pull
 requests and real transcripts, reading only. 5. The AI Driver: hold counts, the table on the page,
 the sentence for a re-review. 6. Merge both branches, install, push: Pon ordered them on 2026-12-25 for
 when the review with scrutinize ends in `ship` (D-072).
