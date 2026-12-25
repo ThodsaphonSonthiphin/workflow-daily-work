@@ -661,6 +661,8 @@ def test_a_line_of_the_other_list_is_named_once_and_only_when_it_is_another_one(
     c = pt.ticket_criteria([("- two approvals give 409", True), (same, False), (same, False)])
     assert c["also"] == ["the answer names who: with the time", "a test covers both"]
     assert pt.ticket_criteria([("- a\n- b", True), ("Done when:\n- a\n- b", False)])["also"] == []
+    for one, other in (("score > 80", "score >= 80"), ("below < 5", "below > 5"), ("from 5", "from -5"), ("90 %", "90")):
+        assert pt.ticket_criteria([(f"- {one}", True), (f"Done when:\n- {other}", False)])["also"] == [other]
     formats = {"System.Description": "markdown"}
     w = World({"title": "AB#812"}, work={"812": item(812, ac="- two approvals give 409", desc=same, formats=formats)}, bodies=LINK + "1")
     top = read(monkeypatch, tmp_path, w)[2].split("=====")[0]

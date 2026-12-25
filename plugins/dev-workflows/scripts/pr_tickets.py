@@ -380,7 +380,7 @@ def ticket_criteria(parts):
     if not any(found or rest for found, rest, _ in got):        # a bug may only say what it expects
         got += [criteria(text, False, EXPECTED) for text, _ in parts]
     lists, rest = [found for found, _, _ in got if found], " ".join(r for _, r, _ in got if r)
-    known, *more = [{" ".join(re.findall(r"\w+", t)).lower(): t for i in found for t in [
+    known, *more = [{" ".join(re.findall(r"\w+|[<>=\u2264\u2265%]|-(?=\d)", t)).lower(): t for i in found for t in [
         i["text"] + (": " + "; ".join(c["text"] for c in i["children"]) if i["children"] else "")]} for found in lists or [[]]]
     return {"items": lists[0] if lists else [], "prose": bool(rest) and not lists, "rest": rest[:400] if lists else "",
             "left": list(dict.fromkeys(x[:80] for _, _, left in got for x in left)),

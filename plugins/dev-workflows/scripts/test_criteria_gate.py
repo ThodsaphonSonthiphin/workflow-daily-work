@@ -334,6 +334,9 @@ def test_a_table_whose_output_went_to_a_file_is_found(tmp_path):
     out = table(tmp_path)
     read = [*made("ok"), use("o", "Read", {"file_path": "C:\\T\\out.txt"}), result("o", "".join(f"{i:6}\t{x}\n" for i, x in enumerate(out.splitlines(), 1)))]
     assert run(tmp_path, [typed(CMD), *READ, *TEST, *read, say(shown(out) + END)]) is None
+    for i, text in enumerate(("\ufeff" + out, "     1\t\ufeff" + out)):         # as Windows PowerShell writes a file
+        mark = [*made("ok"), use("o", "Bash", {"command": "cat out.txt"}), result("o", text)]
+        assert run(tmp_path, [typed(CMD, f"m{i}"), *READ, *TEST, *mark, say(shown(out) + END)]) is None
 
 
 def by_subagent(tmp_path, *outs, at="2026-12-25T10:10:00.000Z"):
@@ -545,6 +548,8 @@ def test_a_line_that_only_names_other_work_is_not_told_to_the_person(tmp_path):
     assert "does not count" not in shown(table(tmp_path, tickets=t))
     t = kept(tickets=[ticket("AB#812", {**crit("a", "b"), "left": [*refs, "Related", "Design: match the frame"]})])
     assert "does not count \u201cRelated\u201d, \u201cDesign: match the frame\u201d;" in shown(table(tmp_path, tickets=t))
+    for asks in ("Links: every link opens in a new tab", "Related: #184. The export must also work offline."):
+        assert asks in shown(table(tmp_path, tickets=kept(tickets=[ticket("AB#812", {**crit("a", "b"), "left": [asks]})])))
 
 
 def test_a_split_criterion_is_shown_in_the_tickets_own_words(tmp_path):
@@ -559,6 +564,10 @@ def test_a_split_criterion_is_shown_in_the_tickets_own_words(tmp_path):
     assert run(tmp_path, review(tmp_path, parts, t)) is None
     problem(tmp_path, "`AB#812 AC-1: split by the reviewer", record=parts, tickets=t, report=good.replace(line, ""))
     assert "split by" not in shown(table(tmp_path))
+    c = crit("the export:")
+    c["items"][0]["children"] = [{"id": f"AC-1.{i}", "text": x} for i, x in enumerate(("has a header", "is in UTC", "refuses an empty range"), 1)]
+    out = shown(table(tmp_path, {"rows": parts["rows"][:2]}, kept(tickets=[ticket("AB#812", c)])))
+    assert "the ticket says \u201cthe export: has a header; is in UTC; refuses an empty range\u201d" in out
 
 
 def test_every_line_under_the_table_is_shown(tmp_path):
@@ -569,6 +578,10 @@ def test_every_line_under_the_table_is_shown(tmp_path):
     without("the ticket has no list of criteria", {"rows": [{**ROWS[0], "text": "it loads"}]}, kept(tickets=[ticket("AB#812", crit(prose=True))]))
     without("it has no criteria of its own", {"rows": [{**ROWS[0], "ticket": "AB#800"}]},
             kept([name("AB#812", source="AB#800")], [ticket("AB#812", crit(), "AB#800"), ticket("AB#800", crit("wide"))]))
+    k = kept([name("AB#812", source="AB#800")], [ticket("AB#812", crit(), "AB#800"), ticket("AB#800", crit("wide"))])
+    one = {"rows": [{**ROWS[0], "ticket": "AB#800"}]}
+    link = shown(table(tmp_path, one, k)).replace("AB#812: it", "[AB#812](https://dev.azure.com/contoso/Shop/_workitems/edit/812): it")
+    assert "](https" in link and run(tmp_path, review(tmp_path, one, k, report=link)) is None
     without("no rows", {"rows": [], "noRows": [{"ticket": "AB#812", "why": "a title only"}]}, kept([name("AB#812", source=None)], [ticket("AB#812", crit())]))
     without("only mentioned", {"rows": ROWS, "sorted": [{"ticket": "AB#815", "fixes": False, "why": "the follow-up"}]},
             kept([name("AB#812"), name("AB#815", "body")], [ticket("AB#812", crit("a", "b")), ticket("AB#815", crit("c"))]))
@@ -684,6 +697,8 @@ def test_no_ticket_named_and_a_pull_request_not_read(tmp_path):
     problem(tmp_path, "no ticket named", record={}, tickets=t, report="nothing")
     odd = kept(named=[], tickets=[], ignored=["#812: GitHub knows no issue with this number", "#5: a pull request"])
     assert shown(table(tmp_path, {}, odd)) == "no ticket named (#812: GitHub knows no issue with this number)"
+    out = shown(table(tmp_path, tickets=kept(ignored=["#813: GitHub knows no issue with this number", "#5: a pull request"])))
+    assert out.endswith("\n#813: GitHub knows no issue with this number") and "a pull request" not in out
     t = kept(named=[], tickets=[], error="the pull request could not be read: HTTP 404")
     assert "criteria not read: the pull request" in shown(table(tmp_path, {}, t))
     problem(tmp_path, "`criteria not read: <why>`", record={}, tickets=t, report="nothing")
