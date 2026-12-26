@@ -158,6 +158,48 @@ def test_the_persons_words_and_picture_are_proof(tmp_path):
     blocked(run_gate(tmp_path, [typed("[Image #1]", image=True)] + LOAD + RUNS + write(tmp_path, record(ledger=rows))), "R1: the person did not send")
 
 
+def slash(name="debug-mantra", image=True):
+    """A slash command as Claude Code stores it: the typed command, then an isMeta entry with the
+    picture that was sent with it and the skill's text."""
+    picture = [{"type": "image", "source": {"type": "base64"}}] if image else []
+    text = f"Base directory for this skill: C:\\x\\{name}\n\nBuild a runnable repro first."
+    return [{"type": "user", "uuid": "u3", "origin": {"kind": "human"}, "message": {"role": "user", "content":
+             f"<command-message>{name}</command-message>\n<command-name>/{name}</command-name>"}},
+            {"type": "user", "isMeta": True, "message": {"role": "user", "content": picture + [{"type": "text", "text": text}]}}]
+
+
+def picture_record():
+    rows = record()["ledger"]
+    rows[2] = {"id": "R3", "picture": True, "result": "the setting shows 0", "fits": True}
+    return record(ledger=rows)
+
+
+def test_a_picture_sent_with_a_slash_command_is_proof(tmp_path):
+    done = RUNS + write(tmp_path, picture_record())
+    assert run_gate(tmp_path, slash() + done) is None
+    # any command counts, also one from before the Debug session
+    assert run_gate(tmp_path, slash("read-picture") + LOAD + done) is None
+
+
+def test_the_skill_text_beside_that_picture_is_not_the_persons(tmp_path):
+    rows = record()["ledger"]
+    rows[0] = {"id": "R1", "person": "Build a runnable repro first", "result": "x", "fits": True}
+    blocked(run_gate(tmp_path, slash() + RUNS + write(tmp_path, record(ledger=rows))), "R1: the person did not send")
+    blocked(run_gate(tmp_path, slash() + write(tmp_path, ended="Build a runnable repro first")), "did not type")
+
+
+def test_a_picture_the_person_did_not_send_is_no_proof(tmp_path):
+    done = RUNS + write(tmp_path, picture_record())
+    read = [use("p", "Read", {"file_path": "C:/x/shot.png"}), result("p", "")]
+    read[1]["message"]["content"][0]["content"] = [{"type": "image", "source": {"type": "base64"}}]
+    own = slash()[1]
+    for entries in (slash(image=False) + read,           # the only picture is in a tool result
+                    slash(image=False) + read + [own],   # an isMeta entry that follows something else
+                    LOAD + [own],                        # the agent loaded the skill, nobody typed a command
+                    LOAD + [typed("it says <command-name>/x</command-name>"), own]):  # a command only quoted
+        blocked(run_gate(tmp_path, entries + done), "R3: the person sent no picture")
+
+
 def test_text_the_harness_adds_is_not_the_persons(tmp_path):
     rows = record()["ledger"]
     rows[0] = {"id": "R1", "person": "avoid rabbit holes", "result": "x", "fits": True}

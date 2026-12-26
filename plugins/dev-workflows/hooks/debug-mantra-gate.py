@@ -11,7 +11,8 @@ shows all four steps of debug-mantra, and the record's ledger rows match what re
   4  breadcrumbs   the ledger: one row per run, with its result and whether it fits the cause
 
 A ledger row is proved by a command the agent ran in this Debug session, or by something the
-person sent in this conversation: words, pasted output or a picture (D-056).
+person sent in this conversation: words, pasted output or a picture (D-056), also a picture sent
+together with a slash command (D-091).
 
 A Debug session opens when debug-mantra is loaded. It closes on a record that checks out and
 either names a cause, or quotes the person's own words that ended it (ADR 0487). Loading the
@@ -52,6 +53,8 @@ TAG = "debug-mantra gate (ADR 0484)"
 # only a transcript that may hold a load of the skill is parsed
 LOADED = re.compile(rb'"skill"\s*:\s*"(?:[\w.-]+:)?debug-mantra"|<command-name>/(?:[\w.-]+:)?debug-mantra</command-name>')
 COMMAND = re.compile(r"<command-name>/(?:[\w.-]+:)?debug-mantra</command-name>")
+# any slash command; only at the start, because a person can quote one in a message
+SLASH = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/")
 RECORD_RUN = re.compile(r"debug_mantra_record\.py|debug-mantra-gate\.py[\"']?\s+--record")
 RECORD_LINE = re.compile(r"(?m)^debug record: (\{.*\})\s*$")
 SHELL = re.compile(r"(?i)^(bash|powershell)$")
@@ -133,6 +136,15 @@ def sent_by_person(entry):
     if text.lstrip().startswith("Base directory for this skill:"):
         return None
     return text, any(_d(b).get("type") == "image" for b in _l(content))
+
+
+def sent_with_command(before, entry):
+    """The entry holds a picture the person sent together with a slash command. Claude Code stores
+    such a message as two entries: the typed command, and right after it an isMeta one with the
+    picture and the skill's text. That text is not the person's, so sent_by_person skips the entry."""
+    return bool(entry.get("type") == "user" and entry.get("isMeta") and is_typed(before)
+                and SLASH.match(text_of(_d(before.get("message")).get("content")))
+                and any(b.get("type") == "image" for b in blocks_of(entry)))
 
 
 def tool_uses(entries):
@@ -263,7 +275,9 @@ def check(card, session, before):
         if results[i][1] and NOT_RUN.match(results[i][0]):
             continue
         ran.append(squeeze("\n".join(strings_in(inp))))
-    sent = [m for m in map(sent_by_person, before + session) if m]
+    talk = before + session
+    sent = [m for m in map(sent_by_person, talk) if m]
+    picture = any(m[1] for m in sent) or any(map(sent_with_command, talk, talk[1:]))
     for i, r in rows_of(card).items():
         if r.get("run"):
             q = squeeze(r["run"])
@@ -272,7 +286,7 @@ def check(card, session, before):
         elif r.get("person"):
             if not any(says(m[0], r["person"], 4) for m in sent):
                 out.append(f"ledger row {i}: the person did not send \"{squeeze(r['person'])[:80]}\"")
-        elif r.get("picture") and not any(m[1] for m in sent):
+        elif r.get("picture") and not picture:
             out.append(f"ledger row {i}: the person sent no picture in this conversation")
     return out
 
