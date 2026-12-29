@@ -11,6 +11,9 @@ Stops a tracker create run until the ticket's plan is complete:
     1. the Task table of each ticket exists and every line is complete,
     2. no open or claimed Decision ticket names the ticket,
     3. every item key is named in the table.
+    4. when the ticket's own Tasks are created: the table names the enabling work
+       (an En-n line) or says `En: none`, and its `## Tasks` table says what every
+       Task comes after, with no unknown key and no cycle (ADRs 0493, 0495, 0496).
   - a change to an existing ticket goes only through update-ticket.cs: a direct update
     command is denied, a real update-ticket.cs run answers "ask" and its reason lists the
     operations of the input file (ADR 0476).
@@ -346,6 +349,10 @@ TICKET_NUM = re.compile(r"#(\d+)(?:\s*[-–]\s*#?(\d+))?(?!\d)")
 EMPTY_WAITS = {"-", "—", "–", "none", "n/a"}
 STATUS = re.compile(r"^status:[ \t]*[\"']?(\w+)", re.M)
 MALFORMED = "malformed row:"
+# The second table of a Task table file: one row per Task, with what it comes after.
+TASKS_HEADING = re.compile(r"^##[ \t]+Tasks[ \t]*$", re.M)
+NEXT_HEADING = re.compile(r"^#{1,2}[ \t]+\S", re.M)
+EN_LINE = re.compile(r"^en-\d+$", re.I)
 
 
 def read_text(path):
@@ -374,7 +381,11 @@ def parse_task_table(text):
     row so table_problems reports it instead of dropping it.
     """
     rows = []
-    for raw in text.replace("\r\n", "\n").split("\n"):
+    text = text.replace("\r\n", "\n")
+    m = TASKS_HEADING.search(text)
+    if m:
+        text = text[:m.start()]  # the `## Tasks` table is not a line table (ADR 0496)
+    for raw in text.split("\n"):
         s = raw.strip()
         if not s.startswith("|"):
             continue
@@ -390,6 +401,11 @@ def parse_task_table(text):
 
 def _is_env(line):
     return line.lower().startswith("env:")
+
+
+def _is_en_none(line):
+    """The line `En: none`: the ticket has no enabling work (ADR 0495)."""
+    return re.sub(r"\s+", "", line).lower() == "en:none"
 
 
 def _is_not_needed(task):
@@ -416,10 +432,100 @@ def table_problems(rows):
         if _task_keys(task):
             continue
         if _is_not_needed(task):
-            if not _is_env(line):
+            if not _is_env(line) and not _is_en_none(line):
                 out.append(f"{line}: 'not needed' is allowed only on an Env: line")
         else:
             out.append(f"{line} has no Task")
+    return out
+
+
+def parse_tasks_table(text):
+    """Rows of the `## Tasks` table: (key, after cell), or None when the file has none.
+    A row with no backticked key or fewer than 3 cells is (None, the row)."""
+    text = text.replace("\r\n", "\n")
+    m = TASKS_HEADING.search(text)
+    if not m:
+        return None
+    rest = text[m.end():]
+    nxt = NEXT_HEADING.search(rest)
+    out = []
+    for raw in (rest[:nxt.start()] if nxt else rest).split("\n"):
+        s = raw.strip()
+        if not s.startswith("|"):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if cells[0].lower() == "task" or _is_separator(cells):
+            continue
+        keys = KEY.findall(cells[0])
+        out.append((keys[0], cells[2]) if keys and len(cells) >= 3 else (None, s))
+    return out
+
+
+def order_problems(text, rows):
+    """Why the ticket's Tasks cannot be ordered yet; [] when they can (ADRs 0493, 0495,
+    0496): the enabling work is named or said to be none, and every Task has a row in
+    `## Tasks` that says what it comes after, with no unknown key and no cycle."""
+    out = []
+    if not any(_is_en_none(line) or (EN_LINE.match(line.strip()) and _task_keys(task))
+               for line, task, _ in rows):
+        out.append("the Task table has no En-n line and no `En: none` line: name the work "
+                   "that must exist first, or say there is none (ADR 0495)")
+    tasks = parse_tasks_table(text)
+    if tasks is None:
+        return out + ["the Task table file has no `## Tasks` table: every Task needs a row "
+                      "that says what it comes after (ADR 0496)"]
+    after, seen = {}, set()
+    for key, cell in tasks:
+        if key is None:
+            out.append(f"{MALFORMED} {cell}")
+            continue
+        if key in seen:
+            out.append(f"`{key}` has two rows in ## Tasks")
+            continue
+        seen.add(key)
+        if not cell.strip():
+            out.append(f"`{key}` has no After cell: write `-` when it comes after nothing")
+        elif cell.strip().lower() in EMPTY_WAITS:
+            after[key] = []
+        elif not KEY.findall(cell):
+            out.append(f"`{key}`: the After cell names no backticked key")
+        else:
+            after[key] = KEY.findall(cell)
+    own = set()
+    for line, task, _ in rows:
+        if not _is_env(line):
+            own |= set(_task_keys(task))
+    all_keys = table_keys(rows)[0]
+    out += [f"`{k}` has no row in ## Tasks" for k in sorted(own - seen)]
+    out += [f"`{k}` in ## Tasks is named on no line" for k in sorted(seen - all_keys)]
+    for key, befores in after.items():
+        for b in befores:
+            if b == key:
+                out.append(f"`{key}` comes after itself")
+            elif b not in seen:
+                out.append(f"`{key}` comes after `{b}`, which has no row in ## Tasks")
+    # a cycle: walk each Task's chain of After keys
+    state = {}
+
+    def walk(k, path):
+        if state.get(k) == 2 or k not in after:
+            return None
+        if state.get(k) == 1:
+            return path[path.index(k):] + [k]
+        state[k] = 1
+        for b in after[k]:
+            if b != k:
+                loop = walk(b, path + [k])
+                if loop:
+                    return loop
+        state[k] = 2
+        return None
+
+    for k in list(after):
+        loop = walk(k, [])
+        if loop:
+            out.append("the After cells form a cycle: " + " -> ".join(f"`{x}`" for x in loop))
+            break
     return out
 
 
@@ -549,8 +655,9 @@ def _load_plan(input_path, cwd):
 
 
 PLAN_REASON = re.compile(r"#\d+: ")
-PLAN_TAIL = (". Go back to the plan stage: give every Task table line a Task and close its "
-             "Decision tickets, then run again.")
+PLAN_TAIL = (". Go back to the plan stage: give every Task table line a Task, close its "
+             "Decision tickets, name the enabling work and what each Task comes after, then "
+             "run again.")
 RUN_TAIL = ". Fix the create run's input or command, then run again."
 
 
@@ -617,6 +724,9 @@ def check_run(kind, input_path, command, cwd, home):
             continue
         rows = parse_task_table(text)
         reasons += [f"#{n}: {p}" for p in table_problems(rows)]
+        if any(not has_source for _, _, has_source in items):
+            # the ticket's own Tasks are created: they must be orderable first
+            reasons += [f"#{n}: {p}" for p in order_problems(text, rows)]
         all_keys, env_keys = table_keys(rows)
         for key, typ, has_source in items:
             if not has_source:
