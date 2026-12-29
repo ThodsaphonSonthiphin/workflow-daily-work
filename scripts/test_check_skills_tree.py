@@ -172,8 +172,11 @@ def test_a_bare_ref_that_did_travel_is_not_a_finding():
 
 
 def _repo_with_header(description, command=None):
-    """A one-skill repo whose SKILL.md header holds `description` as written."""
-    repo = tempfile.mkdtemp(prefix="checktree-")
+    """A one-skill repo whose SKILL.md header holds `description` as written.
+
+    Its path has glob characters in it: a search that read them as a pattern
+    would find no file and report a clean tree."""
+    repo = tempfile.mkdtemp(prefix="checktree-[b]-")
     _write(os.path.join(repo, "plugins", "p", "skills", "one", "SKILL.md"),
            "---\nname: one\ndescription: %s\neffort: max\n---\n\nbody\n" % description)
     if command is not None:
@@ -206,6 +209,16 @@ def test_a_doubled_apostrophe_in_a_header_is_clean():
 
 def test_a_command_header_that_is_not_yaml_is_a_finding():
     repo = _repo_with_header("d", command="---\ndescription: use it: now\n---\n\nbody\n")
+    try:
+        findings = c.check(repo)
+        assert len(findings) == 1, findings
+        assert "plugins/p/commands/other.md" in findings[0], findings
+    finally:
+        shutil.rmtree(repo)
+
+
+def test_a_header_that_is_never_closed_is_a_finding():
+    repo = _repo_with_header("d", command="---\ndescription: d\n\nbody\n")
     try:
         findings = c.check(repo)
         assert len(findings) == 1, findings

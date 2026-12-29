@@ -128,13 +128,13 @@ def _header_findings(repo):
     findings = []
     for pattern in ((g.TREE_DIRNAME, "*", "SKILL.md"),
                     (g.PLUGINS_DIRNAME, "*", "commands", "*.md")):
-        for path in sorted(glob.glob(os.path.join(repo, *pattern))):
+        for path in sorted(glob.glob(os.path.join(glob.escape(repo), *pattern))):
             text = g.read_text(path)
-            end = text.find("\n---", 3)
-            if not text.startswith("---") or end == -1:
+            if not text.startswith("---"):
                 continue  # no header at all
             try:
-                yaml.safe_load(text[3:end])
+                # one that is never closed runs on into the body, which is rarely YAML
+                yaml.safe_load(text[3:].split("\n---", 1)[0])
             except yaml.YAMLError as e:
                 mark = getattr(e, "problem_mark", None)
                 where = (" at line %d, column %d" % (mark.line + 1, mark.column + 1)
