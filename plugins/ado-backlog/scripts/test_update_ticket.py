@@ -301,3 +301,69 @@ def test_bad_comment_input_is_refused_before_any_read(tmp_path, ops):
 def test_bad_link_input_is_refused_before_any_read(tmp_path, ops):
     code, out, _ = run(tmp_path, ops, real=True)
     assert code == 1 and out is None
+
+
+# ---- a ticket is not started before its Predecessors are done (ADRs 0493, 0498) ----
+
+STATES = json.dumps({"value": [{"name": "New", "category": "Proposed"}, {"name": "Active", "category": "InProgress"},
+                               {"name": "Resolved", "category": "InProgress"}, {"name": "Closed", "category": "Completed"},
+                               {"name": "Removed", "category": "Removed"}]})
+START = {"ticket": 430, "rev": 4, "op": "set-state", "state": "Active"}
+
+
+def start(tmp_path, pred_state, item_state="New", real=True, op=START, with_pred=True):
+    """#430 (a Task in State New) has Predecessor #460 in State pred_state."""
+    fx = tmp_path / "fx"
+    fx.mkdir(exist_ok=True)
+    item = json.loads(json.dumps(ITEM))
+    item["fields"].update({"System.State": item_state, "System.WorkItemType": "Task"})
+    files = {"states-Task.json": STATES}
+    if with_pred:
+        files["item-460.json"] = json.dumps({"id": 460, "rev": 9, "fields": {
+            "System.State": pred_state, "System.WorkItemType": "Task", "System.TeamProject": "Acme"}})
+    inp = tmp_path / "in.json"
+    inp.write_text(json.dumps({"operations": [op]}), encoding="utf-8")
+    (fx / "item-430.json").write_text(json.dumps(item), encoding="utf-8")
+    for name, text in files.items():
+        (fx / name).write_text(text, encoding="utf-8")
+    env = dict(os.environ, UseAppHost="false", AZDO_ORG="fixture-org", AZDO_DRY_RUN="false" if real else "true")
+    r = subprocess.run(["dotnet", "run", str(SCRIPT), "--", str(inp), "--fixture", str(fx), "--json"],
+                       capture_output=True, text=True, encoding="utf-8", env=env, timeout=900)
+    return r.returncode, (json.loads(r.stdout[r.stdout.index("{"):]) if "{" in r.stdout else None), r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("pred_state", ["New", "Active"])
+def test_start_is_refused_while_a_predecessor_is_not_done(tmp_path, pred_state):
+    code, out, text = start(tmp_path, pred_state)
+    assert code == 4 and out is None
+    assert f"#430 cannot be set to Active: its Predecessor #460 ({pred_state}) is not done. Nothing was written." in text
+    assert "PATCH" not in text
+
+
+def test_start_is_refused_in_a_dry_run_too(tmp_path):
+    code, _, text = start(tmp_path, "New", real=False)
+    assert code == 4 and "its Predecessor #460 (New) is not done" in text
+
+
+@pytest.mark.parametrize("pred_state", ["Closed", "Resolved", "Removed"])
+def test_start_goes_on_when_the_predecessor_is_done_or_removed(tmp_path, pred_state):
+    code, out, _ = start(tmp_path, pred_state)
+    assert code == 0
+    patch = next(r for r in out["requests"] if r["method"] == "PATCH")
+    assert json.loads(patch["body"])[1] == {"op": "add", "path": "/fields/System.State", "value": "Active"}
+    assert [r["path"] for r in out["requests"] if r["method"] == "GET"] == [
+        "/_apis/wit/workitems/430?$expand=relations&api-version=7.1",
+        "/Acme/_apis/wit/workitemtypes/Task/states?api-version=7.1",
+        "/_apis/wit/workitems/460?fields=System.State,System.WorkItemType,System.TeamProject&api-version=7.1"]
+
+
+def test_a_state_that_is_not_in_progress_is_not_a_start(tmp_path):
+    code, out, _ = start(tmp_path, "New", item_state="Active", op=dict(START, state="Closed"))
+    assert code == 0 and any(r["method"] == "PATCH" for r in out["requests"])
+    code, out, _ = start(tmp_path, "New", item_state="Active", op=dict(START, state="Resolved"))
+    assert code == 0  # the State named Resolved is done, whatever its category (ADR 0330)
+
+
+def test_a_predecessor_that_no_longer_exists_holds_nothing(tmp_path):
+    code, out, _ = start(tmp_path, "New", with_pred=False)
+    assert code == 0 and any(r["method"] == "PATCH" for r in out["requests"])
