@@ -878,7 +878,33 @@ _Avoid_: summary, kickoff.
 The table the briefing shows and the plan completes: one line per AC line, logic rule and spec
 item of the ticket, each with the Task that does it, or the open Decision ticket it waits on.
 Tracker items for the ticket's work are created only when every line has a Task (ADR 0454).
+Its file also holds the **Enabling work** lines, the **First run** line and the `## Tasks`
+table: one row per Task with the Tasks it comes after - the plan, before the Tasks exist
+(ADRs 0495, 0496, 0500).
 _Avoid_: task list, coverage matrix, row list (that is the check's input).
+
+**Enabling work**:
+Work that must exist before a Task can be done or tested, and that no line of the ticket
+states: a shared table, a migration, a pipeline, an access request. A line `En-n` of the
+Task table with its own Task; a ticket with none says `En: none` (ADR 0495).
+_Avoid_: setup, prerequisite (that is `architect-and-verify`'s table), tech task.
+
+**Ready Task**:
+A Task that is not done, not in progress, and whose every Predecessor is done. Only ready
+Tasks are ranked (ADR 0499).
+_Avoid_: unblocked task, available task.
+
+**Task order**:
+The rank `task_order.py` gives the ready Tasks: someone else must act, on the first path
+that runs, how many Tasks come after it, how long the chain after it is, risk, id. A
+proposal, never enforced; what is enforced is that a Task does not start before its
+Predecessor is done (ADRs 0493, 0499).
+_Avoid_: priority (that is a field of the tracker), backlog order.
+
+**First run**:
+The thin path of Tasks that must be done before the thing runs, or can be looked at, for the
+first time. Its Tasks carry the Tag `order:first-run` and come before the rest (ADR 0500).
+_Avoid_: walking skeleton, MVP, tracer bullet.
 
 **Resolve check**:
 The last stage, before a person sets the ticket to its done State: one row per AC line,

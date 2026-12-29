@@ -84,8 +84,10 @@ then restart Claude Code."
 The gate is a PreToolUse hook that checks the real run (Step 2) before it starts (ADRs
 0454-0458). It stops the run, with the reason, when the ticket's Task table
 (`<runbook home>/<tracker project>/task-tables/ado-<id>.md`) has a line with no Task, when a
-Decision ticket for the ticket is still open, or when an item's `key` is not named in the
-table. So every item's `key` is the key its Task table names, and every item names its ticket: under
+Decision ticket for the ticket is still open, when an item's `key` is not named in the
+table, or - for a ticket's own Tasks - when the table does not name its enabling work (an
+`En-n` line or `En: none`) or its `## Tasks` table does not say what every Task comes after
+(ADRs 0493, 0495, 0496). So every item's `key` is the key its Task table names, and every item names its ticket: under
 `"parent": {"id": <ticket>}` (a parent created in this same run does not count), or with
 `source` on an Environment Story item. One item that names no ticket stops the whole run.
 A direct REST, `az boards` or `gh issue create` call is stopped too.

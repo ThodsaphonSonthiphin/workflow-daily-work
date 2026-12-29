@@ -19,7 +19,9 @@
 // "htmlFile": "<path>" (a path relative to the input file's folder). One of the two, not both; once per ticket.
 // Every operation carries the revision the draft was made at; a ticket whose revision differs stops the run
 // before anything is written (exit 2). Exit 1: bad input. Exit 3: a write failed.
-// --fixture <dir>: read item-<id>.json (and comment-<id>-<commentId>.json), record every request, send nothing
+// set-state to an in-progress State is refused while a Predecessor of the ticket is not done (exit 4, ADRs 0493, 0498):
+// the Predecessors' States are read from the board at that moment, in a dry run too.
+// --fixture <dir>: read item-<id>.json (and comment-<id>-<commentId>.json, states-<type>.json), record every request, send nothing
 // (the tests); comment-answer-<id>.json, when there, is the tracker's answer to a comment write.
 
 #:property JsonSerializerIsReflectionEnabledByDefault=true
@@ -140,6 +142,52 @@ var moved = ops.Select(o => (id: o.Ticket, now: items[o.Ticket]["rev"]!.GetValue
 if (moved.Count > 0)
     return Fail(2, string.Join("; ", moved.Select(m => $"#{m.id} moved: revision {m.now}, the draft was made at {m.draft}"))
                    + ". Nothing was written. Read the ticket again and redo the draft.");
+
+// a ticket is not started before its Predecessors are done (ADRs 0493, 0498): a set-state to an in-progress State reads
+// each Predecessor's State from the board, now, and stops the run while one is still open
+var stateCategories = new Dictionary<(string, string), Dictionary<string, string>>();
+foreach (var o in ops.Where(o => o.Name == "set-state"))
+{
+    var item = items[o.Ticket];
+    var preds = (item["relations"]?.AsArray() ?? [])
+        .Where(r => r?["rel"]?.GetValue<string>() == "System.LinkTypes.Dependency-Reverse")
+        .Select(r => r?["url"]?.GetValue<string>() ?? "").Select(u => u[(u.LastIndexOf('/') + 1)..])
+        .Where(t => int.TryParse(t, out _)).Select(int.Parse).Distinct().ToList();
+    if (preds.Count == 0) continue;
+    var f = item["fields"]!;
+    var cats = await Categories(f["System.TeamProject"]!.GetValue<string>(), f["System.WorkItemType"]?.GetValue<string>() ?? "");
+    string target = o.State!.Trim();
+    if (!cats.TryGetValue(target, out var targetCat) || targetCat != "InProgress" || IsNamedResolved(target)) continue;
+    var open = new List<string>();
+    foreach (int pid in preds)
+    {
+        string path = $"/_apis/wit/workitems/{pid}?fields=System.State,System.WorkItemType,System.TeamProject&api-version=7.1";
+        requests.Add(new { method = "GET", path, body = "" });
+        string? text = null;
+        if (fixtureDir is not null)
+        {
+            string fp = Path.Combine(fixtureDir, $"item-{pid}.json");
+            if (File.Exists(fp)) text = File.ReadAllText(fp, Encoding.UTF8);
+        }
+        else
+        {
+            var resp = await http!.GetAsync(baseUrl + path);
+            if (resp.StatusCode != HttpStatusCode.NotFound) text = await (await Ok(resp, $"read Predecessor #{pid}")).Content.ReadAsStringAsync();
+        }
+        if (text is null) continue; // a Predecessor that no longer exists holds nothing
+        var pf = JsonNode.Parse(text)!["fields"]!;
+        string pState = pf["System.State"]?.GetValue<string>() ?? "";
+        var pCats = await Categories(pf["System.TeamProject"]?.GetValue<string>() ?? f["System.TeamProject"]!.GetValue<string>(),
+                                     pf["System.WorkItemType"]?.GetValue<string>() ?? "");
+        pCats.TryGetValue(pState, out var pCat);
+        bool finished = pCat is "Resolved" or "Completed" or "Removed" || IsNamedResolved(pState);
+        if (!finished) open.Add($"#{pid} ({pState})");
+    }
+    if (open.Count > 0)
+        return Fail(4, $"#{o.Ticket} cannot be set to {target}: its Predecessor{(open.Count > 1 ? "s" : "")} {string.Join(", ", open)} "
+                       + $"{(open.Count > 1 ? "are" : "is")} not done. Nothing was written. Finish {(open.Count > 1 ? "them" : "it")} first, "
+                       + "or remove the Predecessor link when the order has changed.");
+}
 
 // each comment edit-comment replaces must be on its ticket and not deleted
 var oldComments = new Dictionary<(int, int), JsonNode>();
@@ -352,6 +400,28 @@ void ReportDone(List<object> doneList)
 
 static HashSet<string> TagSet(string t) =>
     t.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+// State name -> category (Proposed, InProgress, Resolved, Completed, Removed) of one work item type; read once per type
+async Task<Dictionary<string, string>> Categories(string project, string type)
+{
+    if (stateCategories.TryGetValue((project, type), out var known)) return known;
+    var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    string path = $"/{Uri.EscapeDataString(project)}/_apis/wit/workitemtypes/{Uri.EscapeDataString(type)}/states?api-version=7.1";
+    requests.Add(new { method = "GET", path, body = "" });
+    string? text = null;
+    if (fixtureDir is not null)
+    {
+        string fp = Path.Combine(fixtureDir, $"states-{type}.json");
+        if (File.Exists(fp)) text = File.ReadAllText(fp, Encoding.UTF8);
+    }
+    else text = await (await Ok(await http!.GetAsync(baseUrl + path), $"read the States of {type}")).Content.ReadAsStringAsync();
+    foreach (var st in (text is null ? null : JsonNode.Parse(text)?["value"]?.AsArray()) ?? [])
+        if (st?["name"]?.GetValue<string>() is { } stName) map[stName] = st["category"]?.GetValue<string>() ?? "";
+    return stateCategories[(project, type)] = map;
+}
+
+// the State named Resolved counts as done whatever its category (ADR 0330)
+static bool IsNamedResolved(string state) => string.Equals(state.Trim(), "Resolved", StringComparison.OrdinalIgnoreCase);
 
 static int Fail(int code, string message) { Console.Error.WriteLine(message); return code; }
 

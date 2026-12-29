@@ -182,7 +182,8 @@ denied by the tracker gate.
    `add-comment` (needs `comment`), `edit-comment` (needs `commentId` and `comment`, the new
    text; it replaces that comment's text), `add-predecessor` or `remove-predecessor` (needs `predecessor`),
    `add-related` (needs `related`; a link the ticket already has is not sent again), `set-state`
-   (needs `state`), `set-description` or `set-acceptance-criteria` (each needs `html`, or
+   (needs `state`; a set to an in-progress State stops with exit 4 while a Predecessor of the
+   ticket is not done, ADR 0498), `set-description` or `set-acceptance-criteria` (each needs `html`, or
    `htmlFile`: a path relative to the operations file; it replaces the whole field, once per
    ticket). A comment is plain text: update-ticket.cs escapes it and turns line breaks into
    `<br>`. A comment written in Markdown (headings, tables) carries `"format": "markdown"` on
