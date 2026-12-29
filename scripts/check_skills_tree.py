@@ -3,8 +3,11 @@
 
 Regenerates the tree into a temporary directory and compares it byte for
 byte against the committed one, then asserts the invariants from ADR 0162 and
-the spec. It REPORTS and never writes to skills/ - a person (or CI) reads the
-findings and runs generate_skills_tree.py to repair them.
+the spec, and that every skill and command header is YAML (D-093). It REPORTS
+and never writes to skills/ - a person (or CI) reads the findings and runs
+generate_skills_tree.py to repair them.
+
+Needs PyYAML (pip install pyyaml).
 
 Usage:
   python3 scripts/check_skills_tree.py [--repo PATH]
@@ -13,6 +16,7 @@ Exit codes: 0 clean, 1 findings, 2 cannot run.
 """
 import argparse
 import collections
+import glob
 import io
 import os
 import posixpath
@@ -24,6 +28,11 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import generate_skills_tree as g
+
+try:
+    import yaml
+except ImportError:
+    yaml = None  # main() says so and exits 2; a skipped check would look clean
 
 # A bare relative path naming a markdown document: at least one directory
 # segment, then a `.md` file. The lookbehind keeps the match off the tail of a
@@ -107,6 +116,39 @@ def _bare_reference_findings(repo, tree_files):
     return findings
 
 
+def _header_findings(repo):
+    """Every skill and command header must parse as YAML (D-093).
+
+    One stray apostrophe inside '...' and Claude Code drops ALL the fields and
+    says nothing: the skill still loads, with no description, effort or
+    argument-hint, so nothing offers it any more. It repairs some other slips
+    (an unquoted value with ": " in it); a strict reader, as Antigravity's is,
+    does not. The other checks here read `name:` by line and pass on both.
+    """
+    findings = []
+    for pattern in ((g.TREE_DIRNAME, "*", "SKILL.md"),
+                    (g.PLUGINS_DIRNAME, "*", "commands", "*.md")):
+        for path in sorted(glob.glob(os.path.join(repo, *pattern))):
+            text = g.read_text(path)
+            end = text.find("\n---", 3)
+            if not text.startswith("---") or end == -1:
+                continue  # no header at all
+            try:
+                yaml.safe_load(text[3:end])
+            except yaml.YAMLError as e:
+                mark = getattr(e, "problem_mark", None)
+                where = (" at line %d, column %d" % (mark.line + 1, mark.column + 1)
+                         if mark else "")
+                findings.append(
+                    "the header of %s is not valid YAML%s - a reader that cannot "
+                    "parse it drops every field. Correct the source under %s/: "
+                    "inside '...' an apostrophe is written twice, and a value "
+                    "with ': ' in it needs quotes (D-093)"
+                    % (os.path.relpath(path, repo).replace(os.sep, "/"), where,
+                       g.PLUGINS_DIRNAME))
+    return findings
+
+
 def check(repo):
     """Return a list of findings. Empty means clean."""
     findings = []
@@ -174,6 +216,7 @@ def check(repo):
                     "skills/%s declares name '%s' - the CLI installs by the "
                     "frontmatter name, so the two must match (ADR 0162)"
                     % (entry, declared))
+    findings.extend(_header_findings(repo))
     return findings
 
 
@@ -184,6 +227,10 @@ def main(argv=None):
     if not os.path.isdir(os.path.join(args.repo, g.PLUGINS_DIRNAME)):
         sys.stderr.write("cannot run: no %s/ under %s\n"
                          % (g.PLUGINS_DIRNAME, args.repo))
+        return 2
+    if yaml is None:
+        sys.stderr.write("cannot run: the headers are read with PyYAML - "
+                         "pip install pyyaml\n")
         return 2
     findings = check(args.repo)
     for f in findings:

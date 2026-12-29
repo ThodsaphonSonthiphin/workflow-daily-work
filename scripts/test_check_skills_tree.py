@@ -171,6 +171,60 @@ def test_a_bare_ref_that_did_travel_is_not_a_finding():
         shutil.rmtree(repo)
 
 
+def _repo_with_header(description, command=None):
+    """A one-skill repo whose SKILL.md header holds `description` as written."""
+    repo = tempfile.mkdtemp(prefix="checktree-")
+    _write(os.path.join(repo, "plugins", "p", "skills", "one", "SKILL.md"),
+           "---\nname: one\ndescription: %s\neffort: max\n---\n\nbody\n" % description)
+    if command is not None:
+        _write(os.path.join(repo, "plugins", "p", "commands", "other.md"), command)
+    g.build(repo, os.path.join(repo, "skills"))
+    return repo
+
+
+def test_a_skill_header_that_is_not_yaml_is_the_one_finding():
+    # The slip that resolve-the-ticket carried from 2026-12-04 (D-093). Exactly one
+    # finding: every other check reads the header by line and passes on this file.
+    repo = _repo_with_header("'the code of a ticket's row'")
+    try:
+        findings = c.check(repo)
+        assert len(findings) == 1, findings
+        assert "skills/one/SKILL.md" in findings[0], findings
+        assert "not valid YAML" in findings[0] and "line 3" in findings[0], findings
+        assert c.main(["--repo", repo]) == 1
+    finally:
+        shutil.rmtree(repo)
+
+
+def test_a_doubled_apostrophe_in_a_header_is_clean():
+    repo = _repo_with_header("'the code of a ticket''s row'")
+    try:
+        assert c.check(repo) == [], c.check(repo)
+    finally:
+        shutil.rmtree(repo)
+
+
+def test_a_command_header_that_is_not_yaml_is_a_finding():
+    repo = _repo_with_header("d", command="---\ndescription: use it: now\n---\n\nbody\n")
+    try:
+        findings = c.check(repo)
+        assert len(findings) == 1, findings
+        assert "plugins/p/commands/other.md" in findings[0], findings
+    finally:
+        shutil.rmtree(repo)
+
+
+def test_main_says_it_cannot_run_without_pyyaml():
+    # A checker that skipped the headers in silence would report a clean tree.
+    repo, had = _repo_with_header("d"), c.yaml
+    try:
+        c.yaml = None
+        assert c.main(["--repo", repo]) == 2
+    finally:
+        c.yaml = had
+        shutil.rmtree(repo)
+
+
 def test_main_exits_1_on_findings_and_0_when_clean():
     repo = _repo_with([("one", "one", "body\n")])
     try:
