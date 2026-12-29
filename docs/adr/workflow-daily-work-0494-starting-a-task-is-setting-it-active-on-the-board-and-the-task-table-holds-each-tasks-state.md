@@ -1,5 +1,7 @@
 # Starting a Task is setting it Active on the board, and the Task table holds each Task's State
 
+> **Superseded in part by ADR 0498 (2026-12-29).** Decision 3 says the skill writes each Task's State into the Task table file and the gate reads it. Now: nothing is copied; `update-ticket.cs` reads the Predecessors' State from the board when a Task is set Active.
+
 ```mermaid
 flowchart TD
     Q{"the hook of ADR 0493 must see a Task start.

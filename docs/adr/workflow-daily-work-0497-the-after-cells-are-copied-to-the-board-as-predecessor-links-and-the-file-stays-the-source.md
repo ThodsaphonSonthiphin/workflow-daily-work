@@ -1,5 +1,7 @@
 # The After cells are copied to the board as Predecessor links, and the file stays the source
 
+> **Superseded in part by ADR 0498 (2026-12-29).** Decision 2 says the file is the source. Now: once a Task exists the board is; when they differ the board is right.
+
 ```mermaid
 flowchart TD
     Q{"the ## Tasks table is a file in the runbook

@@ -1,5 +1,7 @@
 # A second table in the Task table file has one row per Task, with what it comes after and its State
 
+> **Superseded in part by ADR 0498 (2026-12-29).** This says the `## Tasks` table has a State column and that After is read from the file. Now: the table has no State column, and once a Task exists its Predecessor links on the board are what the tools read. After in the file is the plan before the Tasks exist.
+
 ```mermaid
 flowchart TD
     Q{"where is 'this Task comes after that Task'
