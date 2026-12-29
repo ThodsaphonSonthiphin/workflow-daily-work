@@ -19,6 +19,9 @@ jobs:
       - name: Generator tests
         run: python3 scripts/test_generate_skills_tree.py
 
+      - name: PyYAML, for the checker
+        run: python3 -m pip install pyyaml
+
       - name: Checker tests
         run: python3 scripts/test_check_skills_tree.py
 
