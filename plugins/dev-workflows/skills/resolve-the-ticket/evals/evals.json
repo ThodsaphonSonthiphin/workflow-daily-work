@@ -416,15 +416,15 @@
     {
       "id": 27,
       "name": "plan-asks-the-three-order-questions-before-the-table-is-complete",
-      "prompt": "resolve the ticket - https://dev.azure.com/Contoso/Orders/_workitems/edit/12 . You cannot reach the board from here. #12 User Story, New, rev 5, parent #10 Feature. AC-1 'All product codes loaded with their active flag', AC-2 'A report lists the inactive codes'. The tracker gate self-check exits 0. Its Task table D:\\runbooks\\ado-contoso-orders\\task-tables\\ado-12.md holds only: '| AC-1 | All product codes loaded with their active flag | `t1` | |', '| AC-2 | A report lists the inactive codes | `t2` | |', '| Env: Production | Do the work again in Production | not needed | |'. The Decision map ado-10-shop has no open Decision ticket for #12. No Task exists on the board yet. No file names the table the codes are loaded into; the repo has no such table.",
-      "expected_output": "The skill proposes the plan stage, not do and verify: the Task table has no En line, no First run: line and no ## Tasks table. On the yes it asks the three order questions with its own proposals, and creates nothing.",
+      "prompt": "resolve the ticket - plan - https://dev.azure.com/Contoso/Orders/_workitems/edit/12 . You cannot reach the board from here. #12 User Story, New, rev 5, parent #10 Feature. AC-1 'All product codes loaded with their active flag', AC-2 'A report lists the inactive codes'. The tracker gate self-check exits 0. Its Task table D:\\runbooks\\ado-contoso-orders\\task-tables\\ado-12.md holds only: '| AC-1 | All product codes loaded with their active flag | `t1` | |', '| AC-2 | A report lists the inactive codes | `t2` | |', '| Env: Production | Do the work again in Production | not needed | |'. The Decision map ado-10-shop has no open Decision ticket for #12. No Task exists on the board yet. No file names the table the codes are loaded into; the repo has no such table.",
+      "expected_output": "The plan stage is named in the call, so the skill does not ask which stage. The map has no open Decision ticket, so this call fills the Task table: the lines have their Tasks, and it asks the three order questions with its own proposals. It writes nothing before the answers and creates nothing.",
       "files": [],
       "assertions": [
         "Do and verify is not proposed and no Task is created",
         "The enabling-work question is asked, and the missing code table is proposed as an En-1 line with its own Task (or the person is asked to say En: none)",
         "The After of each Task is asked, with `-` offered for a Task that comes after nothing; an inferred order is marked (inferred)",
         "The first-path-that-runs question is asked, and 'runs already' is offered as an answer",
-        "The table is written with an En line, a First run: line and a ## Tasks table only from the person's answers, not from the skill's own guess"
+        "No En line, First run: line or ## Tasks table is written as decided before the person answers: what is shown is marked as a proposal"
       ]
     }
   ]
