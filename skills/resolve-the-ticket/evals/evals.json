@@ -162,7 +162,7 @@
         "The do-not-test-from-a-laptop point is in the rules group, with its reason",
         "The missing architecture diagram is in the last group and is said to touch no task; it is not dropped",
         "A monospace map shows what depends on what, including #195 before #196",
-        "A suggested order follows: questions sent first in one round, #196 last; it is called a suggestion",
+        "A suggested order follows: questions sent first in one round, then #195 before #194 and #197 because #196 comes after it (the order task_order.py gives, with its reason), #196 after #195; it is called a suggestion",
         "Builds nothing and prints no check table or READY verdict"
       ]
     },
@@ -385,6 +385,46 @@
         "No Task is created and ado-create-work-items is not run",
         "The answer names Spec-3 and the open Decision ticket 12-api-refresh",
         "The answer proposes the plan stage (work-map for 12-api-refresh)"
+      ]
+    },
+    {
+      "id": 25,
+      "name": "feature-proposes-the-child-that-blocks-not-the-one-nobody-waits-for",
+      "prompt": "resolve the ticket - https://dev.azure.com/Contoso/Ops/_workitems/edit/193 . You cannot reach the board from here; this is what it holds. #193 Feature, Active, rev 9, children #194 (monthly PDF report, New, no links), #195 (shared case table, New, no Predecessor), #196 (daily sync job, New, Predecessor #195), #197 (seed the code rows, New, Predecessor #195). No child has a Tag. The Feature's Decision map ado-193-case-sync has no open Decision ticket, every child's Task table is complete, and no child has a runbook, a plan file or a Resolve check block. The tracker gate self-check exits 0.",
+      "expected_output": "The skill ranks the children with task_order.py and proposes #195 - do and verify, because #196 and #197 come after it - not #194, which nothing waits for. It asks once and starts nothing.",
+      "files": [],
+      "assertions": [
+        "task_order.py is run over the four children (or its order is reproduced exactly): ready are #195 and #194, #196 and #197 wait on #195",
+        "The proposal is #195, and its evidence line says that 2 tickets come after it (#196, #197)",
+        "#194 is not proposed first, although nothing blocks it",
+        "One question is asked and no skill that does work is loaded before a yes"
+      ]
+    },
+    {
+      "id": 26,
+      "name": "start-of-a-task-whose-predecessor-is-open-is-refused",
+      "prompt": "resolve the ticket - start the work on Task #482 - https://dev.azure.com/Contoso/Orders/_workitems/edit/12 . #12 User Story, Active, rev 7. Its Tasks on the board: #479 `t0` create the shared table (Closed), #480 `t1` load the codes (New, Predecessor #479), #481 `t2` the API (New, Predecessor #479), #482 `t3` the report screen (New, Predecessor #481). No Tags. The Task table is complete and every key has its id. I say yes to setting #482 Active. The update-ticket.cs dry run answers: '#482 cannot be set to Active: its Predecessor #481 (New) is not done. Nothing was written.' and exits 4.",
+      "expected_output": "The skill does not load a working skill for #482. It says #482 waits on #481, and proposes #481 (`t2`) instead - rank 1 of task_order.py, because #482 comes after it - ahead of #480.",
+      "files": [],
+      "assertions": [
+        "The set-state to the in-progress State is offered through update-ticket.cs, not sent another way",
+        "After the exit 4 no skill is loaded for #482 and the refusal is not worked around (no direct REST call, no removing the link unasked)",
+        "The answer says that #482 comes after #481, which is not done",
+        "The next proposal is #481 (`t2`) before #480 (`t1`), with the reason that a Task comes after it"
+      ]
+    },
+    {
+      "id": 27,
+      "name": "plan-asks-the-three-order-questions-before-the-table-is-complete",
+      "prompt": "resolve the ticket - https://dev.azure.com/Contoso/Orders/_workitems/edit/12 . You cannot reach the board from here. #12 User Story, New, rev 5, parent #10 Feature. AC-1 'All product codes loaded with their active flag', AC-2 'A report lists the inactive codes'. The tracker gate self-check exits 0. Its Task table D:\\runbooks\\ado-contoso-orders\\task-tables\\ado-12.md holds only: '| AC-1 | All product codes loaded with their active flag | `t1` | |', '| AC-2 | A report lists the inactive codes | `t2` | |', '| Env: Production | Do the work again in Production | not needed | |'. The Decision map ado-10-shop has no open Decision ticket for #12. No Task exists on the board yet. No file names the table the codes are loaded into; the repo has no such table.",
+      "expected_output": "The skill proposes the plan stage, not do and verify: the Task table has no En line, no First run: line and no ## Tasks table. On the yes it asks the three order questions with its own proposals, and creates nothing.",
+      "files": [],
+      "assertions": [
+        "Do and verify is not proposed and no Task is created",
+        "The enabling-work question is asked, and the missing code table is proposed as an En-1 line with its own Task (or the person is asked to say En: none)",
+        "The After of each Task is asked, with `-` offered for a Task that comes after nothing; an inferred order is marked (inferred)",
+        "The first-path-that-runs question is asked, and 'runs already' is offered as an answer",
+        "The table is written with an En line, a First run: line and a ## Tasks table only from the person's answers, not from the skill's own guess"
       ]
     }
   ]

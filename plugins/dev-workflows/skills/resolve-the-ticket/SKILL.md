@@ -1,6 +1,6 @@
 ---
 name: resolve-the-ticket
-description: 'The one entry for working a ticket (Azure DevOps or GitHub Issues), code too: load it before a TDD or planning skill for a ticket's code. Give it the ticket URL: it reads the ticket, its parent and children and the files in the repo, says which of four stages comes next - BRIEFING, PLAN, DO AND VERIFY, CHECK - and asks once. It does no work itself: at each stage it offers the skill that does (chart-map / work-map, guide-and-verify, sp-writing-plans) and loads it on a yes. CHECK: one row per Acceptance Criteria line, logic rule and child ticket, each with its test and result, then READY or NOT READY and, on READY, a closing comment to paste. Use for "resolve the ticket", "work on this ticket", "start this ticket", "what is next on this ticket", "is this ticket ready to resolve", "check before I resolve", "brief me on this ticket", "ticket นี้ resolve ได้ยัง", "เช็คก่อน resolve", "อ่าน ticket นี้ให้หน่อย", "ทำ ticket นี้ต่อ", "start writing the code", "เริ่มเขียนโค้ดพร้อมเทสต์". Never writes to the tracker.'
+description: 'The one entry for working a ticket (Azure DevOps or GitHub Issues), code too: load it before a TDD or planning skill for a ticket's code. Give it the ticket URL: it reads the ticket, its parent and children and the files in the repo, says which of four stages comes next - BRIEFING, PLAN, DO AND VERIFY, CHECK - and asks once. It does no work itself: at each stage it offers the skill that does (chart-map / work-map, guide-and-verify, sp-writing-plans) and loads it on a yes. CHECK: one row per Acceptance Criteria line, logic rule and child ticket, each with its test and result, then READY or NOT READY and, on READY, a closing comment to paste. Use for "resolve the ticket", "work on this ticket", "start this ticket", "what is next on this ticket", "is this ticket ready to resolve", "check before I resolve", "brief me on this ticket", "ticket นี้ resolve ได้ยัง", "เช็คก่อน resolve", "อ่าน ticket นี้ให้หน่อย", "ทำ ticket นี้ต่อ", "start writing the code", "เริ่มเขียนโค้ดพร้อมเทสต์". Picks the next Task with a script, by what it blocks. Writes to the tracker only on a yes.'
 effort: max
 ---
 
@@ -24,8 +24,13 @@ which skill comes when.
   the ticket and need no yes.
 - It **never writes to the tracker on its own**; a change the user asks for (a tag, a comment,
   State) goes only through `update-ticket.cs`, after the user's yes (ADR 0476). No ticked box.
-  The person does those. A skill it loads follows its own rules: `guide-and-verify` records its
-  readings on the ticket as it goes.
+  The person does those. It offers two writes itself, each through `update-ticket.cs` and each
+  on a yes: the Predecessor links and order Tags after a create run, and the Task's
+  in-progress State when its work starts (section "The order of the work", ADRs 0494, 0497).
+  A skill it loads follows its own rules: `guide-and-verify` records its readings on the
+  ticket as it goes.
+- It **never works an order out itself.** Which Task or child comes next is the output of
+  `task_order.py`, printed with its reason (ADR 0493).
 - It **never writes a runbook.** `guide-and-verify` creates it.
 
 Its only writes are two kinds of dated block appended to the ticket's runbook - one stage
@@ -99,7 +104,7 @@ the stage: steps 1 and 2 still run, step 3 says one line and does not ask.
 |---|---|
 | the ticket | in full |
 | its direct parent | in full |
-| every direct child | in full |
+| every direct child | in full, with its Tags and its Predecessor links |
 | predecessor, successor, related tickets | type, title and State only |
 | the grandparent and above | not read |
 
@@ -189,7 +194,7 @@ Read the table below from the top. The first row that fits is the proposal:
 | the work record is complete - click work: the runbook has steps and every one has an outcome line; code work: every task of the plan has a `Task <N>: complete` line in the executing skill's ledger (no ledger left after a run: ask the person once whether the run finished). Work of both kinds: both records | check | the count of steps |
 | the work record is started and not complete | do and verify, at the first step with no result (code work: the first task with no complete line) | which steps have a result and which is first without one |
 | the ticket's Decision map has open Decision tickets whose `Touches` sentence names the ticket | plan | the count of those tickets |
-| the briefing is known to be done - the ticket's Task table file, a `## Stage` block in the runbook, or a Decision map with no open ticket for the ticket | plan when the Task table is not complete (a line with no Task, or a line that waits on a Decision ticket), or when that block counts open points in group 1 or 2 and no map exists; else say "Plan: skipped, nothing to decide" and propose do and verify | the table's path, the block's date or the map's path |
+| the briefing is known to be done - the ticket's Task table file, a `## Stage` block in the runbook, or a Decision map with no open ticket for the ticket | plan when the Task table is not complete (a line with no Task, a line that waits on a Decision ticket, or - for a ticket whose Tasks are not created yet - no `En` line, no `First run:` line or no `## Tasks` table), or when that block counts open points in group 1 or 2 and no map exists; else say "Plan: skipped, nothing to decide" and propose do and verify | the table's path, the block's date or the map's path |
 | none of the above | briefing | "no runbook and no map found" |
 
 **The work record** is what the loaded skill writes, never a file of this skill
@@ -220,6 +225,72 @@ Go on? Or name another stage.
 
 One question, once. A yes starts the stage. Another stage's name starts that stage. Never
 start a stage on silence.
+
+## The order of the work (ADRs 0493-0501)
+
+Every time this skill names a Task or a child to work on next - the briefing's suggested
+order, the child of a Feature, the Task do and verify starts from - the order comes from one
+script, and the proposal carries the script's reason line. Never rank by reading.
+
+**The rule the script applies.** A Task is *ready* when it is not done, not in progress, and
+every Predecessor is done. Ready Tasks are ordered by, the first that differs deciding:
+
+| # | criterion | where it comes from |
+|---|---|---|
+| 1 | someone else must act - an access request, an approval, an answer | Tag `order:wait` |
+| 2 | it is on the first path that runs | Tag `order:first-run` |
+| 3 | how many Tasks come after it, through the whole chain - more is first | Predecessor links |
+| 4 | how long the longest chain after it is - longer is first | Predecessor links |
+| 5 | nobody knows yet whether it can be done | Tag `order:risk` |
+| 6 | the lower id | the board |
+
+A big Task that blocks nothing is not first for being big; no hour estimate is read (ADR 0499).
+
+**Run it.** Write what step 1 read to a temporary JSON file - one entry per Task (or per child
+of the Feature), and one entry with `"outside": true` for a Predecessor that is not one of them:
+
+```json
+{ "tasks": [
+  { "id": 479, "key": "t0", "title": "Create the shared table", "status": "done", "after": [], "tags": [] },
+  { "id": 481, "key": "t2", "title": "The API", "status": "new", "after": [479], "tags": ["order:first-run"] },
+  { "id": 272, "status": "active", "outside": true }
+] }
+```
+
+`status` is `done` for a done State (`references/ticket-family.md`), `removed` for `Removed`,
+`active` for an in-progress State, else `new`. `after` is the ids of its Predecessor links,
+read from the board - never from the Task table once the Task exists (ADR 0498).
+
+```powershell
+python "${CLAUDE_PLUGIN_ROOT}/scripts/task_order.py" "<the file>"
+```
+
+Before the Tasks exist, the plan is ranked from the Task table file instead:
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/task_order.py" --table "<the Task table file>"`.
+
+Print the script's output as it is. Rank 1 is the proposal, and its reason is the evidence
+line: "`t0` #479 first - 3 Tasks come after it (`t1` #480, `t2` #481, `t3` #482)". Exit 1 (a
+cycle, a Predecessor not in the list): say what it printed and stop - fix the links first.
+
+**The rank is a proposal.** The person may name any other ready Task. What is not a choice is
+a Task whose Predecessor is not done: `update-ticket.cs` refuses to start it (below).
+
+**After a create run - links and Tags (ADRs 0497, 0500).** Offer one `update-ticket.cs` run,
+on the person's yes: `add-predecessor` for every After key of the `## Tasks` table, and
+`add-tag` `order:first-run` for every key of the `First run:` line. Azure DevOps only.
+
+**The board and the file differ.** Once a Task exists the board is right (ADR 0498). At the
+briefing, say each difference in one line - "#482 has no Predecessor #481 on the board; the
+table's After names `t2`" - and offer to bring the file in line. Change neither without an
+answer.
+
+**Starting a Task (ADR 0494).** After the person's yes to the Task, offer one `set-state`
+operation that sets it to its in-progress State (the State whose category is `InProgress`
+and that is not named `Resolved`: `Active`, `In Progress`, `Doing`), through
+`update-ticket.cs`. The script reads the Task's Predecessors from the board at that moment
+and stops with exit 4 when one is not done: "#482 cannot be set to Active: its Predecessor
+#481 (New) is not done". Then load no skill for that Task: say what it waits on and propose
+the script's rank 1 instead. On GitHub there is no in-progress State: skip this step.
 
 ## Stage 1 - the briefing
 
@@ -277,16 +348,19 @@ a ticket's wording with `(inferred)`:
  D + E ticket counts ───────────────▶ #197
 ```
 
-Then **a suggested order** - a short numbered list read off the map: first send every
-question of group 1 in one round (name who gets which letters), then the task nothing
-waits on, then each task as its points close, last the task that waits on the most. It is a
-suggestion: say so in one line, and build nothing.
+Then **a suggested order** - a short numbered list: first send every question of group 1 in
+one round (name who gets which letters), then the tickets and Tasks in the order
+`task_order.py` gives for them (section "The order of the work"; the map's arrows are the
+`after` of each entry), each with the script's reason. A ticket that blocks others comes
+before one nothing waits on (ADR 0501). It is a suggestion: say so in one line, and build
+nothing.
 
 #### The Task table (ADRs 0454, 0455, 0461)
 
 After the open points, show the ticket's **Task table**: one line per AC line, logic rule and
-numbered spec item (an optional spec item too), and one per target environment of the project's
-environment chain after the first (ADR 0429). Each line says which Task does it, or which
+numbered spec item (an optional spec item too), one per piece of **enabling work** (`En-n`,
+below), and one per target environment of the project's environment chain after the first
+(ADR 0429). Each line says which Task does it, or which
 Decision ticket it waits on. Write it to
 `<runbook home>/<tracker project>/task-tables/<tracker>-<id>.md` (`ado-12.md`, `gh-12.md`) -
 the runbook home of section 2 - and commit it there; the commit message names the ticket
@@ -304,11 +378,22 @@ ticket's text for it changed. Keep this shape exactly; the tracker gate reads it
 | AC-1 | All product codes loaded with their active flag | `t1` `t3` | |
 | L-1 | A code is inactive when either source flag says so | `t3` | |
 | Spec-3 | Optional refresh from the live API | | `12-api-refresh` |
+| En-1 | The shared code table exists (AC-1 and L-1 need it) | `t0` | |
 | Env: UAT | Do the work again in UAT | not needed | |
 | Env: Production | Do the work again in Production | `12-production` | |
+
+First run: `t0` `t1`
+
+## Tasks
+
+| Task | What it does | After |
+|---|---|---|
+| `t0` | Create the shared code table | - |
+| `t1` | Load the product codes | `t0` |
+| `t3` | The inactive rule | `t1` |
 ```
 
-- **Line**: `AC-n`, `L-n`, `Spec-n` or `Env: <environment>`, with the locator of section
+- **Line**: `AC-n`, `L-n`, `Spec-n`, `En-n` or `Env: <environment>`, with the locator of section
   "What it asks". `Spec-n` is item n of the numbered spec in the ticket's description
   (locator `#12 description item 3`). **What the ticket asks**: quoted as written, no `|` in it.
 - **Task**: one or more backticked keys - the `key` each Task gets in the create run's input
@@ -321,6 +406,19 @@ ticket's text for it changed. Keep this shape exactly; the tracker gate reads it
   briefing, the key this skill hands `chart-map` (`<child id>-<short name>`, Stage 2). Every
   group 1 and group 2 point is the Waits on of the lines it touches; an `Env:` line nobody
   can decide yet waits on a Decision ticket too.
+- **`En-n` - enabling work (ADR 0495)**: work that must exist first and that no AC line
+  states - a shared table, a migration, a pipeline, an access request. Its *What the ticket
+  asks* cell says what must exist and which lines need it, in the person's words. A ticket
+  with none carries the line `| En: none | No enabling work | not needed | |`. The gate
+  stops the create run for a table with neither. A ticket that is itself a Task has no
+  Tasks to order and needs none of `En`, `First run:` and `## Tasks`.
+- **`First run:`** (ADR 0500): the keys of the Tasks that must be done before the thing runs,
+  or can be looked at, for the first time - or `First run: runs already`.
+- **`## Tasks`** (ADR 0496): one row per Task key of the lines above (an `Env:` line's key
+  needs none). **After** is the backticked keys of the Tasks that must be done first, or `-`
+  for none; an empty cell means "not decided", and the gate stops the create run, as it does
+  for a key with no row, an unknown key or a cycle. This table is the plan: once the Tasks
+  exist, their Predecessor links on the board are what is read (ADR 0498).
 - A line is complete when it has a Task and waits on nothing. While any line is not complete,
   no tracker item for the ticket's work is created: the tracker gate stops the run.
 - **A ticket whose Tasks already exist** (work started before the Task table): write the
@@ -383,7 +481,23 @@ session after charting and `work-map` stops after one decision; this skill ends 
 | does not exist | offer `chart-map`; on a yes load it through your harness's mechanism; when it stops, end |
 | exists, and a child's briefing has a group 1 or 2 point that is not on it | offer `work-map` for that map and hand it the new points as tickets to add through its own gate; when it stops, end (ADR 0355) |
 | has open Decision tickets for the ticket (their `Touches` sentence names it) | offer `work-map` for that map; on a yes load it; when it stops, end |
-| has no open Decision ticket for the ticket | fill the Task table: each line that waited gets its Task from the decision and its Waits on cell is emptied; a line still with no Task gets one now (the person names it) or a Decision ticket when no one can. Show the table complete, commit it, then propose do and verify |
+| has no open Decision ticket for the ticket | fill the Task table: each line that waited gets its Task from the decision and its Waits on cell is emptied; a line still with no Task gets one now (the person names it) or a Decision ticket when no one can. Then ask the three order questions below, show the table complete, commit it, then propose do and verify |
+
+**The three order questions (ADRs 0495, 0496, 0500).** Asked once, when the lines have their
+Tasks, each with your own proposal and its evidence; the person's answer is what is written:
+
+1. **Enabling work** - for each Task: "what must exist before this can be done or tested,
+   that no line covers?" Each answer is an `En-n` line with its own Task. None: `En: none`.
+2. **What comes after what** - for each Task, the Tasks that must be done first: the After
+   cell of its `## Tasks` row. Propose only an order a file or the ticket supports, and mark
+   one you inferred `(inferred)` when you ask; write `-` when it comes after nothing.
+3. **The first path that runs** - "which Tasks must be done before this runs, or can be looked
+   at, for the first time?" Their keys are the `First run:` line. For click work, "runs" is
+   the first end-to-end result measured in the first environment. "It runs already" is an
+   answer: write `First run: runs already`.
+
+Then show the order `task_order.py --table` gives, so the person sees what the answers mean
+before any Task exists.
 
 Say in the offer that the run ends when that skill stops. End the run with one line: the tracker ticket's own open Decision tickets (the ones whose `Touches` sentence names it, as `work-map`'s close report counts them), or the map's open tickets when no tracker ticket was handed (a Feature's URL), and that the next call carries on - "#196: 3 Decision
 tickets are still open on `<the map's folder>`. Call
@@ -450,8 +564,12 @@ created yet), offer `ado-create-work-items` (GitHub: `github-create-issues`) fir
 per Task key of the table, `key` as the table writes it, under the ticket
 (`"parent": {"id": <ticket>}`; GitHub: `"parent": <issue>`), and for an `Env:` line the
 Environment Story Task that `guide-and-verify` drafts. The tracker gate checks that run. After
-the run, write each new id beside its key in the table and commit it. Then name the Task the
-work starts from: "#195 Task #480 (`t4`) - click work, load `guide-and-verify`?"
+the run, write each new id beside its key in the table and commit it, and offer the links and
+Tags run (section "The order of the work"). Then name the Task the work starts from - rank 1
+of `task_order.py`, with its reason: "#195 Task #479 (`t0`) first - 3 Tasks come after it.
+Click work, load `guide-and-verify`?" On the yes, offer to set that Task to its in-progress
+State (same section) before loading the skill; when `update-ticket.cs` refuses, do not load
+it.
 
 **Before loading, write the row list** - the rows of 4.1 (`AC-1`, `L-1` …), quoted as
 written. Then hand the loaded skill four things:
@@ -714,7 +832,7 @@ Details in the runbook: <path>
 Leave out a `###` section that has no line. Then say:
 
 > Paste this on the ticket, tick the acceptance criteria, and set the State yourself (on
-> GitHub: close the issue). I have changed nothing on the board.
+> GitHub: close the issue). The check has changed nothing on the board.
 
 Then record the check (4.6).
 
@@ -790,7 +908,7 @@ A User Story or Bug with child Tasks is one ticket: its Tasks stay rows of its o
 |---|---|
 | briefing | once, for the Feature and every child |
 | plan | once, on the Feature's map |
-| do and verify | per child, one at a time, in the order of the briefing's "what depends on what" map |
+| do and verify | per child, one at a time: rank 1 of `task_order.py` over the children that are not skipped, from the Predecessor links between them and their Tags (ADR 0501) |
 | check | per child; when no child is left, the Feature's own check (a row per child, by State) |
 
 On every call, run step 3 for each child from its own runbook and work record. While the
@@ -800,7 +918,7 @@ that, propose **one** child. A child whose last check is READY, or whose State i
 
 ```
 Next for Feature #193: #195 - do and verify, from the start.
-#194 is READY (checked 2026-11-17). #196 and #197 wait on #195.
+#195 first - 2 tickets come after it (#196, #197). #194 is READY (checked 2026-11-17).
 Go on? Or name another child or stage.
 ```
 
@@ -812,8 +930,12 @@ done - propose that child's own next stage; while it has open ones, propose the 
 
 - **It leads; it does not act.** Every act of the work happens in a skill it loaded on a
   yes.
-- **This skill is read-only on the board, always.** No comment, no State, no tick. A skill
-  it loaded keeps its own rules.
+- **This skill writes to the board only what the order needs, and only on a yes.** The
+  Predecessor links and order Tags after a create run, and a Task's in-progress State at its
+  start - each through `update-ticket.cs`. No comment, no tick, no done State. A skill it
+  loaded keeps its own rules.
+- **The script ranks; the skill prints.** A proposal with no reason line from
+  `task_order.py` is a guess.
 - **One mark on every pass.** A pass with no mark is a row nobody can trust later.
 - **A test about the same thing is not a test of the row.** Given, When and Then all match,
   or the row has no test.

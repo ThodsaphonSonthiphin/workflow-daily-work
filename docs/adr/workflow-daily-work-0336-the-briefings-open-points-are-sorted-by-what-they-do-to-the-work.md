@@ -1,5 +1,7 @@
 # The briefing's open points are sorted by what they do to the work
 
+> **Superseded in part by ADR 0501 (2026-12-29).** This says the suggested order is read off the map: the task nothing waits on first, the task that waits on the most last. Now: the order is the output of `task_order.py` - a ticket that blocks others comes before one nothing waits for (ADRs 0493, 0499-0501). The four groups and the map are unchanged.
+
 ```mermaid
 flowchart TD
     Q{"the briefing ends with open points. A real one had<br/>13, as one flat list of paragraphs. How are they<br/>shown so the person knows what to do first?"} -->|chosen| A["four groups in a fixed order - fix before the work

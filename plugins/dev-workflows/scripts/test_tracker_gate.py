@@ -155,6 +155,22 @@ TABLE = """# Task table - ado-12
 | Env: Production | Do the work again in Production | `e1` | |
 """
 
+# The file as the plan stage leaves it: the lines, the enabling work, and what each Task
+# comes after (ADRs 0495, 0496).
+TASKS = """
+## Tasks
+
+| Task | What it does | After |
+|---|---|---|
+| `t1` | Load the codes | - |
+| `t2` | Load the templates | `t1` |
+| `t3` | The inactive rule | `t1` |
+| `t4` | Link the templates | `t2` |
+| `t5` | The check query | `t3` `t4` |
+"""
+EN_NONE = "| En: none | No enabling work | not needed | |\n"
+FULL = TABLE + EN_NONE + TASKS
+
 
 def test_parse_task_table_reads_rows_and_skips_header_and_separator():
     rows = tg.parse_task_table(TABLE.replace("\n", "\r\n"))
@@ -339,7 +355,7 @@ def world(tmp_path):
         f"Runbooks: {rb}\nDecision maps: {rb}\n", encoding="utf-8")
     tables = rb / "ado-contoso-orders" / "task-tables"
     tables.mkdir(parents=True)
-    (tables / "ado-12.md").write_text(TABLE, encoding="utf-8")
+    (tables / "ado-12.md").write_text(FULL, encoding="utf-8")
     tickets = rb / "ado-contoso-orders" / "decision-map" / "ado-10-shop" / "tickets"
     tickets.mkdir(parents=True)
     _ticket(tickets / "12-done.md", "closed", "Touches #12 AC-1.")
@@ -460,7 +476,7 @@ def test_new_environment_story_denies_when_no_env_line_names_a_task(world):
 def test_github_run_with_parent_is_checked(world):
     tables = world["rb"] / "gh-contoso-shop" / "task-tables"
     tables.mkdir(parents=True)
-    (tables / "gh-12.md").write_text(TABLE, encoding="utf-8")
+    (tables / "gh-12.md").write_text(FULL, encoding="utf-8")
     plan = {"owner": "Contoso", "repo": "shop", "milestone": "m", "parent": 12,
             "items": [{"key": "t1", "title": "x"}]}
     path = world["work"] / "gh.json"
@@ -732,7 +748,7 @@ def test_plan_deny_says_the_plan_is_not_complete(world):
 def test_github_command_with_crlf_backtick_continuations_keeps_its_input(world):
     tables = world["rb"] / "gh-contoso-shop" / "task-tables"
     tables.mkdir(parents=True)
-    (tables / "gh-12.md").write_text(TABLE, encoding="utf-8")
+    (tables / "gh-12.md").write_text(FULL, encoding="utf-8")
     plan = {"owner": "Contoso", "repo": "shop", "parent": 12,
             "items": [{"key": "t1", "title": "x"}]}
     path = world["work"] / "gh.json"
@@ -1276,3 +1292,81 @@ def test_another_mcp_tool_passes(world):
 ])
 def test_the_matcher_covers_the_gated_tools(name):
     assert re.fullmatch(tg.user_entry()["matcher"], name)
+
+
+# ---- the order of the Tasks: En lines and the ## Tasks table (ADRs 0493, 0495, 0496) ----
+
+def _order(text):
+    return tg.order_problems(text, tg.parse_task_table(text))
+
+
+def test_full_file_has_no_order_problems_and_its_lines_stop_at_the_tasks_heading():
+    assert _order(FULL) == []
+    assert [r[0] for r in tg.parse_task_table(FULL)][-1] == "En: none"
+    assert tg.table_problems(tg.parse_task_table(FULL)) == []
+
+
+def test_a_table_that_never_answers_the_enabling_question_is_a_problem():
+    assert _order(TABLE + TASKS) == [
+        "the Task table has no En-n line and no `En: none` line: name the work "
+        "that must exist first, or say there is none (ADR 0495)"]
+
+
+def test_an_en_line_with_a_task_answers_it():
+    t = TABLE + "| En-1 | The shared table | `t0` | |\n" + TASKS + "| `t0` | Create the table | - |\n"
+    assert _order(t) == []
+
+
+def test_an_en_line_with_no_task_does_not_answer_it():
+    t = TABLE + "| En-1 | The shared table | | |\n" + TASKS
+    assert any("no En-n line" in p for p in _order(t))
+
+
+def test_no_tasks_table_is_a_problem():
+    assert _order(TABLE + EN_NONE) == [
+        "the Task table file has no `## Tasks` table: every Task needs a row "
+        "that says what it comes after (ADR 0496)"]
+
+
+def test_an_empty_after_cell_is_not_decided_yet():
+    t = FULL.replace("| `t1` | Load the codes | - |", "| `t1` | Load the codes | |")
+    assert _order(t) == ["`t1` has no After cell: write `-` when it comes after nothing"]
+
+
+def test_a_task_of_a_line_with_no_row_and_a_row_named_on_no_line():
+    t = FULL.replace("| `t3` | The inactive rule | `t1` |\n", "") + "| `t9` | Extra | - |\n"
+    assert _order(t) == ["`t3` has no row in ## Tasks", "`t9` in ## Tasks is named on no line",
+                         "`t5` comes after `t3`, which has no row in ## Tasks"]
+
+
+def test_an_env_line_key_needs_no_row():
+    assert "`e1` has no row in ## Tasks" not in _order(FULL)
+
+
+def test_a_cycle_and_a_self_reference_are_problems():
+    t = FULL.replace("| `t1` | Load the codes | - |", "| `t1` | Load the codes | `t5` |")
+    assert any(p.startswith("the After cells form a cycle: ") for p in _order(t))
+    t = FULL.replace("| `t1` | Load the codes | - |", "| `t1` | Load the codes | `t1` |")
+    assert "`t1` comes after itself" in _order(t)
+
+
+def test_two_rows_for_one_task_and_a_malformed_row():
+    t = FULL + "| `t1` | Again | - |\n| no key | x | - |\n"
+    assert "`t1` has two rows in ## Tasks" in _order(t)
+    assert any(p.startswith("malformed row:") for p in _order(t))
+
+
+def test_create_run_of_the_tickets_own_tasks_is_denied_without_the_order(world):
+    (world["tables"] / "ado-12.md").write_text(TABLE, encoding="utf-8")
+    out = run_hook(world, _real(_input(world, [_item("t1")])))
+    reason = out["permissionDecisionReason"]
+    assert out["permissionDecision"] == "deny"
+    assert "#12: the Task table has no En-n line" in reason
+    assert "#12: the Task table file has no `## Tasks` table" in reason
+
+
+def test_environment_story_run_is_not_asked_for_the_order(world):
+    (world["tables"] / "ado-12.md").write_text(TABLE, encoding="utf-8")
+    path = _input(world, [_item("s1", typ="User Story", source=12), _item("e1", source=12)],
+                  parent=None)
+    assert run_hook(world, _real(path)) is None
