@@ -120,7 +120,7 @@
         "path": "sp-writing-plans/SKILL.md",
         "upstream_path": "writing-plans/SKILL.md",
         "state": "edited",
-        "sha256": "d2d4d0b8624c71f4201a14d9e686f672b5f5bdb1eca4bdec21167ca1d0dddc80"
+        "sha256": "ceaa8489c17f192485e29593ac245ab0e3b011bac0d93403fca91f80ff109b28"
       },
       {
         "path": "sp-writing-plans/plan-document-reviewer-prompt.md",
@@ -271,6 +271,16 @@
       "file": "sp-subagent-driven-development/SKILL.md",
       "text": "the turn count follows the",
       "why": "rewrite class 7 - the paragraph tying a reviewer's turn count to the assignment rather than the diff. The surrounding Model Selection section is native to upstream, so a re-copy restores the section and drops only this paragraph."
+    },
+    {
+      "file": "sp-writing-plans/SKILL.md",
+      "text": "**4. Value provenance:**",
+      "why": "rewrite class 8 - our own fourth Self-Review check (commit a0c7aea, 2026-12-02). Upstream's Self-Review ends at check 3, so a re-copy drops it and a plan again ships values nobody read from their source."
+    },
+    {
+      "file": "sp-writing-plans/SKILL.md",
+      "text": "**5. Recovery round-trip:**",
+      "why": "rewrite class 8 - our own fifth Self-Review check (commit a0c7aea, 2026-12-02). Upstream has no such check, so a re-copy drops it with no other finding."
     }
   ]
 }

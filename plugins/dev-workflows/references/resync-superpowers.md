@@ -3,7 +3,7 @@
 ```mermaid
 graph TD
     A["resolve upstream sha (git ls-remote)"] --> B["re-copy all 21 files"]
-    B --> C["re-apply the seven rewrite classes"]
+    B --> C["re-apply the eight rewrite classes"]
     C --> D["run the checker (upstream mode)"]
     D --> E{"findings other than [hash]?"}
     E -->|"yes"| F["repair per the checker's fix: text"]
@@ -85,9 +85,9 @@ both columns straight out of the manifest (`path` is ours, `upstream_path` is
 upstream's, both relative to their respective skills roots) rather than
 guessing a mapping by hand.
 
-## The seven rewrite classes
+## The eight rewrite classes
 
-After re-copying, seven categories of hand-rewrite get re-applied on top of the
+After re-copying, eight categories of hand-rewrite get re-applied on top of the
 fresh upstream text. Look for these patterns; none of them is a file:line
 location, because upstream can move where they land.
 
@@ -161,6 +161,25 @@ location, because upstream can move where they land.
   fires; the other eight report clean. Re-apply the class by hand on every
   re-copy, across all three files, and let that check tell you if you
   missed one.
+
+- **Class 8 — our own Self-Review checks in `sp-writing-plans/SKILL.md`.** Upstream's
+  *Self-Review* list ends at **3. Type consistency**. Ours adds two checks after it,
+  before the "If you find issues" line: **4. Value provenance** (every value a later
+  step checks or runs is read from its source while the plan is written, or marked
+  `(unverified)`) and **5. Recovery round-trip** (a recovery a message tells a person
+  to type, followed as told, must fix the problem). They were added on 2026-12-02
+  (commit `a0c7aea`) and name no skill, so no permit-list, qualified-ref or routing
+  check sees them.
+
+  Like Class 7, this class is invisible to every check that infers: the file differs
+  from upstream for other reasons, and the re-emit records whatever the file then
+  says. It is asserted directly by two `required_strings` entries. Re-apply both
+  checks by hand on every re-copy.
+
+  **An edit to a copy outside a resync is finished only when the manifest is
+  re-emitted in the same commit.** These two checks were committed without that
+  step, and `--strict` reported a `[hash]` finding on the file from 2026-12-02 until
+  the manifest was re-emitted on 2026-12-29 (D-092).
 
 ## The three upstream traps
 
