@@ -124,8 +124,8 @@ Run this when the last step's outcome is recorded, and at the end of the classif
    1. <do line, in step order> — value: <value> (<runbook path>, Step <n>)
 
    ### Done when
-   - [ ] <a check for each do line>
-   - [ ] <the check of each travels line>
+   - <a check for each do line>
+   - <the check of each travels line>
 
    ### Do not
    - <each this-environment-only line> — <its reason>

@@ -22,8 +22,8 @@ which skill comes when.
   and waits. `ticket-trace` and `read-picture` are read helpers: they are loaded to read
   the ticket and need no yes.
 - It **never writes to the tracker on its own**; a change the user asks for (a tag, a comment,
-  State) goes only through `update-ticket.cs`, after the user's yes (ADR 0476). No ticked box.
-  The person does those. It offers two writes itself, each through `update-ticket.cs` and each
+  State) goes only through `update-ticket.cs`, after the user's yes (ADR 0476). It ticks no box
+  and asks nobody to tick one: the closing comment is the proof (D-096). It offers two writes itself, each through `update-ticket.cs` and each
   on a yes: the Predecessor links and order Tags after a create run, and the Task's
   in-progress State when its work starts (section "The order of the work", ADRs 0494, 0497).
   A skill it loads follows its own rules: `guide-and-verify` records its readings on the
@@ -830,8 +830,9 @@ Details in the runbook: <path>
 
 Leave out a `###` section that has no line. Then say:
 
-> Paste this on the ticket, tick the acceptance criteria, and set the State yourself (on
-> GitHub: close the issue). The check has changed nothing on the board.
+> Paste this on the ticket, then set the State yourself (on GitHub: close the issue). The
+> boxes in the acceptance criteria need no tick: this comment is the proof. The check has
+> changed nothing on the board.
 
 Then record the check (4.6).
 
