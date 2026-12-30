@@ -29,6 +29,6 @@ Decided 2026-12-24 by Pon: "แก้สกิลได้ ให้ตรงก
 ## What stays
 
 - `scrutinize` stays a frozen file: any other edit is still reported by the resync checker and
-  needs its own decision.
+  needs its own decision. The first one since is D-095 (2026-12-30): its `effort` line is removed.
 - `scrutinize-dispatch` is not changed. A dispatched reviewer does not read `scrutinize`, and its
   report is read by a controller, not by this hook.

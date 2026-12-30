@@ -2,6 +2,9 @@
 
 > **Narrowed by ADR 0489 (2026-12-24).** This ADR says `scrutinize` is never edited. It is edited once, to
 > add the evidence record that its hook reads; it stays frozen for every other change.
+>
+> **Narrowed again by D-095 (2026-12-30).** Its `effort: max` line is removed. `scrutinize-dispatch` keeps
+> its own, so what this ADR says about the effort of a dispatched reviewer still holds.
 
 - **Status:** Accepted
 - **Date:** 2026-08-15

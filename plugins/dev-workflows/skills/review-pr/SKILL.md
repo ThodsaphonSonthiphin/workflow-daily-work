@@ -1,7 +1,6 @@
 ---
 name: review-pr
 description: Use when the user asks to review a pull request — "review PR #14", a GitHub PR URL, "รีวิว PR", "ดู PR ให้หน่อย", "re-review", "รีวิวรอบสอง", "เขาแก้แล้ว ดูอีกที", an outside contributor's fork PR, a PR of another repo, a big PR, or a pre-merge second opinion on a PR. Reads the GitHub issues and Azure DevOps tickets (AB#) the PR names as its criteria, shows the reviewer a UML picture of what the PR changes, checks every open review thread, splits a big PR into areas reviewed in parallel, and ends with send back / fix it / chat only. Trigger on /review-pr <number|url>. Not for reviewing a local uncommitted/working diff — invoke scrutinize directly for that.
-effort: max
 ---
 
 # review-pr
